@@ -538,16 +538,24 @@
 
   function packCard(pack) {
     const fresh = verifiedHosts(pack);
+    const resources = pack.resources || [];
+    const chips = resources.length
+      ? resources.slice(0, 3).map(function (resource) {
+          return '<span class="pack-row-chip">' + esc(resource.name) + '</span>';
+        }).join('') + (resources.length > 3 ? '<span class="pack-row-chip">+' + (resources.length - 3) + '</span>' : '')
+      : '<span class="pack-row-empty">还没有资源</span>';
     return '<a class="pack-row" href="#/pack/' + encodeURIComponent(pack.id) + '" data-testid="pack-card">' +
       '<div class="pack-row-main">' +
         '<span class="pack-row-name pack-card-name">' + esc(pack.title) + '</span>' +
         '<p class="pack-row-promise pack-card-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
       '</div>' +
+      '<div class="pack-row-preview" aria-label="包里的资源">' + chips + '</div>' +
       '<div class="pack-row-side">' +
         statusPill(pack) +
         '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
         '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
         (isDirty(pack) ? '<span class="pack-row-note">' + esc(t('ship.dirty', '有未发布改动')) + '</span>' : '') +
+        '<span class="pack-row-open">' + phIcon('arrowRight') + '<span>打开</span></span>' +
       '</div>' +
     '</a>';
   }
