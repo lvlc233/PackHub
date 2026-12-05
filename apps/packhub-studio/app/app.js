@@ -538,17 +538,17 @@
 
   function packCard(pack) {
     const fresh = verifiedHosts(pack);
-    return '<a class="pack-card" href="#/pack/' + encodeURIComponent(pack.id) + '" data-testid="pack-card">' +
-      '<div class="pack-card-head">' +
-        '<span class="pack-card-name">' + esc(pack.title) + '</span>' +
-        statusPill(pack) +
+    return '<a class="pack-row" href="#/pack/' + encodeURIComponent(pack.id) + '" data-testid="pack-card">' +
+      '<div class="pack-row-main">' +
+        '<span class="pack-row-name pack-card-name">' + esc(pack.title) + '</span>' +
+        '<p class="pack-row-promise pack-card-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
       '</div>' +
-      '<p class="pack-card-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
-      '<div class="pack-card-foot">' +
+      '<div class="pack-row-side">' +
+        statusPill(pack) +
         '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
         '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
+        (isDirty(pack) ? '<span class="pack-row-note">' + esc(t('ship.dirty', '有未发布改动')) + '</span>' : '') +
       '</div>' +
-      (isDirty(pack) ? '<span class="pack-card-note">' + esc(t('ship.dirty', '有未发布改动')) + '</span>' : '') +
     '</a>';
   }
 
@@ -594,8 +594,11 @@
           (!sample ? moreMenu() : '') +
         '</div>' +
         '<div class="pack-title-row">' +
-          '<h1 class="pack-title" data-testid="pack-title" tabindex="-1">' + esc(pack.title) + '</h1>' +
-          (sample ? '<span class="status-pill status-pill--sample">示例</span>' : statusPill(pack)) +
+          '<div class="pack-title-main">' +
+            '<h1 class="pack-title" data-testid="pack-title" tabindex="-1">' + esc(pack.title) + '</h1>' +
+            (sample ? '<span class="status-pill status-pill--sample">示例</span>' : statusPill(pack)) +
+          '</div>' +
+          (primary ? '<div class="head-actions" data-testid="primary-action">' + primary + '</div>' : '') +
         '</div>' +
         '<p class="promise" data-testid="promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
         '<div class="pack-sub">' +
@@ -606,7 +609,6 @@
           (stale.length ? '<span class="stale-note">' + phIcon('alert') + '上次试装后内容改过</span>' : '') +
         '</div>' +
         (sample ? sampleBanner(pack) : '') +
-        (primary ? '<div class="head-actions" data-testid="primary-action">' + primary + '</div>' : '') +
       '</header>' +
       (!sample && hasResources && step.kind !== 'published' ? nextStepsCard(pack, step, fresh) : '') +
       '<div class="workspace-layout">' +
@@ -1529,7 +1531,7 @@
             '<a class="btn btn--sm" href="#/pack/' + encodeURIComponent(pack.id) + '">回工作台</a></div>' :
           '<section class="proof-block"><h2 class="section-title">会发生什么</h2><ol class="plan-list">' +
             plan.map(function (line, index) { return '<li class="plan-row"><span class="step-num">' + (index + 1) + '</span><span>' + esc(line) + '</span></li>'; }).join('') +
-          '</ol><button class="btn btn--primary" type="button" data-action="start-proof" data-testid="verify-start">' + phIcon('play') + '<span>' + esc(t('proof.start', '开始试装')) + '</span></button></section>') +
+          '</ol><div class="task-actions"><button class="btn btn--primary" type="button" data-action="start-proof" data-testid="verify-start">' + phIcon('play') + '<span>' + esc(t('proof.start', '开始试装')) + '</span></button></div></section>') +
         (last ? '<div class="callout ' + (fresh ? 'callout--ok' : 'callout--warn') + '">' +
           '<div class="callout-head">' + phIcon(fresh ? 'check' : 'alert') + '<strong>' + (fresh ? '上次通过' : '上次结果已经不算数') + '</strong></div>' +
           '<p>' + esc(last.ranAt ? fmtDate(last.ranAt) : '') + ' · ' + esc(host) + (fresh ? '' : ' · 内容改过，需要重新试装') + '</p></div>' : '') +
@@ -1726,7 +1728,7 @@
         '<div class="field"><span class="field-label">' + esc(t('ship.license', '许可证')) + '</span>' +
           '<p class="mono">' + esc(pack.license) + '</p>' +
           '<p class="field-hint">在「编辑包信息」里改；改许可证要重新试装。</p></div>' +
-        '<div class="head-actions"><button class="btn btn--primary" type="submit" data-testid="ship-submit">' + phIcon('shield') + '<span>' + esc(t('ship.publish', '发布')) + '</span></button></div>' +
+        '<div class="head-actions task-actions"><button class="btn btn--primary" type="submit" data-testid="ship-submit">' + phIcon('shield') + '<span>' + esc(t('ship.publish', '发布')) + '</span></button></div>' +
         '<p class="demo-note">' + esc(t('ship.demoNote', '演示环境：包文件保存在本机；正式安装走 pal。')) + '</p>' +
       '</form>' +
     '</section>';
@@ -1816,13 +1818,12 @@
     const pack = currentPack();
     if (!pack) return;
     S.selected = id;
-    if (isWide()) {
-      const aside = document.querySelector('.inspector');
-      if (aside) aside.innerHTML = inspector(pack, !!pack.sample);
-      $$('.resource-card').forEach(function (card) {
-        card.classList.toggle('is-selected', card.getAttribute('data-res') === S.selected);
-      });
-    } else {
+    const aside = document.querySelector('.inspector');
+    if (aside) aside.innerHTML = inspector(pack, !!pack.sample);
+    $$('.resource-card').forEach(function (card) {
+      card.classList.toggle('is-selected', card.getAttribute('data-res') === S.selected);
+    });
+    if (!isWide()) {
       const resource = resourceById(pack, id);
       if (resource) openResourceDialog(pack, resource);
     }

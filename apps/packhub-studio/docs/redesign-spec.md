@@ -262,6 +262,8 @@ common.copy, common.open, common.next, common.retry
 
 ## 6. 视觉系统
 
+> 布局的专项架构（画布宽度、页面类型、断点契约）见 [layout-architecture.md](layout-architecture.md)；这一节只锁视觉语言。
+
 - 同一只手，不同的房间：PAL 是仪器，Studio 是工作台。共用中性面、单一强调色、状态色；Studio 更安静、更编辑感。
 - 字号五档：12 / 13 / 14 / 16 / 28；包标题可用 32。正文 14，次要 13，标签 12。中文不加负字距。
 - 颜色：暖中性面；强调色只回答「下一步」；健康色只在验证/断点。状态不能只靠颜色。

@@ -51,6 +51,7 @@ app/icons.js     20 网格图标
 app/copy.js      文案
 app/data.js      库与两个示例
 docs/redesign-spec.md   实现合约
+docs/layout-architecture.md   布局架构（一张画布、三种页面、断点契约）
 docs/design-review.md   判决与重设计方向
 ```
 
