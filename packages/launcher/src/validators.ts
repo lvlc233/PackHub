@@ -70,8 +70,7 @@ export function assertHomeNameFree(name: string): void {
 /**
  * attached home 的名字：默认名冲突时自动改用 `<base>-attached`，再冲突才退 2。
  *
- * 只对「没写 --name」的默认名生效：显式起的名字是用户的选择，冲突就该退 2 让他改，
- * 不能背着他换成另一个名字。managed 默认名不走这里（冲突保持原样退 2）。
+ * 只对「没写 --name」的默认名生效：显式起的名字冲突就退 2。managed 默认名不走这里（冲突保持原样退 2）。
  */
 export function resolveAttachedName(
   base: string,

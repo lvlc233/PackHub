@@ -19,8 +19,7 @@ import { watchOnce, type WatchStats } from './watch.ts';
  * CLI 只是它的客户端：发命令、读结果；它退出不影响实例，也不影响看护。
  *
  * 它是单例：抢 `<PAL home>/core.lock`（写 pid），只把 `core.json`（地址 + token）留给客户端发现。
- * 地址是回环 HTTP。为什么不走命名管道：Windows 上命名管道要另一套读法，而这里只需要本机进程之间
- * 说几句 JSON，HTTP 足够，也让「接口可插拔」只剩换 transport 一件事。
+ * 地址是回环 HTTP。
  */
 
 export const CORE_FILE = 'core.json';

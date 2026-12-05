@@ -10,8 +10,7 @@ import { CORE_ENTRY } from './coreEntry.ts';
 /**
  * 让操作系统把 core 拉起来：注册一个当前用户的开机/登录任务，并让它在 core 异常退出后自动重起。
  *
- * 为什么用计划任务而不是「父进程看着」：父进程自己就是客户端，它退出正是 core 要活下来的原因。
- * Windows 只在登录后起（InteractiveToken），所以它管的是「用户在用这台机器」的那段时间；
+ * Windows 只在登录后起（InteractiveToken），管的是「用户在用这台机器」的那段时间；
  * 没有登录时 core 本来也没有实例要守。
  */
 

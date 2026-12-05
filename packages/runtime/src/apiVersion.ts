@@ -2,7 +2,6 @@
  * 带版本 JSON 的统一闸门。
  *
  * 契约：v0 只认当前代际；读方遇到不认识的主版本、或根本没有 `apiVersion` 的文件，一律拒绝。
- * 不再把「缺 apiVersion」当同代际早期文件补上——重构期不认旧格式。
  */
 export function assertApiVersion(file: string, value: unknown, expected: string): void {
   const api = (value as { apiVersion?: unknown } | null)?.apiVersion;

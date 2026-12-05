@@ -2,7 +2,7 @@
 //
 // 本文件只留通用部分（找指令文件、问题文案、跑一次、判回答）；每个宿主「怎么跑」是
 // kernel 注册表里的 ProbeRecipe（命令、参数、命令行预览、stdout 解析、凭证提示），
-// 这里查表执行，不再按宿主分叉。
+// 这里查表执行。
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';

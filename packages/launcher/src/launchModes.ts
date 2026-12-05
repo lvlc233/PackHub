@@ -86,9 +86,8 @@ export function assertModeAvailable(
 /**
  * core 托管的启动只能用 `server` 模式：显式给的 > 记录里上次用的（只认 server）> 宿主第一条 server 模式。
  *
- * 记录里存 `launchMode` 是为了重启 / 看护重起回到同一条模式：opencode 的默认模式是 tui，
- * 用户用 `--mode web` 起的实例若按默认重起会变成前台命令。记录里是前台 / app 模式时不套用
- * （`pal restart` 回到 server 启动，不会把窗口重起成网页），只有显式要一条非 server 模式才报错。
+ * 记录里是前台 / app 模式时不套用（`pal restart` 回到 server 启动，不会把窗口重起成网页），
+ * 只有显式要一条非 server 模式才报错。
  */
 export function resolveServerMode(
   record: Pick<InstanceRecord, 'harness' | 'launchMode'>,

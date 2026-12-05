@@ -16,7 +16,7 @@ import { PalError } from './errors.ts';
  *   3. 便携默认：打包后的 `pal.cjs` 同级 `data/`，目录可写时才用；
  *   4. 系统默认：Windows `%LOCALAPPDATA%\PackHub`，其它平台 `~/.packhub`。
  *
- * 没有旧版兼容层：0.x 还没人用，旧路径不参与解析，少一条分支。
+ * 没有旧版兼容层：旧路径不参与解析。
  */
 
 export type PalHomeSource = 'env' | 'pointer' | 'portable' | 'default';

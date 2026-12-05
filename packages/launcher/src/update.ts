@@ -50,8 +50,8 @@ export interface UpdateInstanceResult {
 
 /**
  * 基线里被本地改过的文件：还在、且内容哈希与基线不一致。
- * 原来这里是 existsSync + createHash，改用 baseline.hashFile 的同一套哈希，语义不变
- * （文件不存在或不是普通文件，hashFile 返回 undefined，按“没改”处理）。
+ * 用 baseline.hashFile 的同一套哈希（文件不存在或不是普通文件，hashFile 返回 undefined，
+ * 按「没改」处理）。
  */
 function localChangesOf(
   root: string,

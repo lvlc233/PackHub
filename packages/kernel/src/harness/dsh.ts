@@ -148,7 +148,7 @@ function attachedMcp(ctx: DestinationContext): Destination {
         ],
       };
     }
-    // 只有一个文件：动作与 state 保持单文件形状（不写 paths）
+    // 只有一个文件：不写 paths
     return { path: rel, base: 'home', mcp: MCP };
   }
 
@@ -175,7 +175,7 @@ function attachedMcp(ctx: DestinationContext): Destination {
   return {
     path: files[0]!,
     base: 'home',
-    // 只有一个文件时不写 paths：动作与 state 保持单文件形状（旧计划逐字节不变）
+    // 只有一个文件时不写 paths
     ...(files.length > 1 ? { paths: files.map((path) => ({ path, base: 'home' as const })) } : {}),
     mcp: MCP,
   };

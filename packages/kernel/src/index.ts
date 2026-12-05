@@ -241,7 +241,7 @@ export function planFor(
     packDir: ctx.dir,
     // 平台在这里默认成宿主机；buildPlan 自己不读 process（测试可注入别的平台）
     platform: opts.platform ?? `${process.platform}-${process.arch}`,
-    // 这个选项在 buildPlan 里支持，planFor 以前把它丢了：全局同步会多写配置并重复登记 MCP
+    // 透传 skipResourceTypes：调用方按资源类型跳过时用
     ...(opts.skipResourceTypes ? { skipResourceTypes: opts.skipResourceTypes } : {}),
   });
   return { plan: built.plan, issues: built.issues };

@@ -68,7 +68,7 @@ export function loadManifest(file: string): LoadResult {
 }
 
 /**
- * 已经从格式里删掉的字段：给出点名报错，而不是让 ajv 报一句「additional properties」。
+ * 已经从格式里删掉的字段：给出点名报错。
  *
  * 形如 `{ where, keys, message }`：where 决定去哪一层找键。只列已删除、且曾经有人写过的字段。
  */

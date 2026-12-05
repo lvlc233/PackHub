@@ -70,7 +70,6 @@ export interface RemoveResult {
    * **不是**「这些 Pack 被逐个卸载成功」的凭据：
    * - managed 默认删除：不逐个卸包，文件随实例根一起消失；根删不掉转归档时，文件仍在归档目录里。
    * - managed keepData / attached：这些 Pack 确实按 state 卸掉了（attached 只摘记录，目录保留）。
-   * 字段名沿用 uninstalled 是为了不动 server/UI 的 JSON；要改名应连同 API 一起升级。
    */
   uninstalled: string[];
   /** keepData 时的去向；managed 默认删除走了归档兜底时也有值 */

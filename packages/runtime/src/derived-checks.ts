@@ -1,7 +1,5 @@
 // 派生检查：计划里已经写明、不需要作者再抄一遍 verify 项的那些检查。
 //
-// 原则：能从计划推出来的交给程序（写入产物的哈希、MCP 能不能握手），
-// 作者只写推不出来的（command / scenario / file-exists / config-key）。
 // 去重口径是「同一个 resource + 同一份期望」：作者手写过的，派生时跳过。
 
 import type { PlanShape, VerifyCheck } from '@packhub/kernel';

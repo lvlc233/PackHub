@@ -3,9 +3,8 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 /**
  * 原子写文件：同目录写临时文件，再 rename 覆盖目标。
  *
- * launcher 里所有「临时文件 + rename」都从这里走，一处维护。各调用点原来的差异
- * （临时文件名格式、mode、失败时删不删临时文件、写前建不建目录）全部走 opts，
- * 调用点不再手写 writeFileSync + renameSync。新增调用点时先看清上面四条：
+ * launcher 里所有「临时文件 + rename」都从这里走，一处维护；临时文件名格式、mode、
+ * 失败时删不删临时文件、写前建不建目录都走 opts。新增调用点时先看清这几条：
  * 不删临时文件的现场是有意的，别顺手统一成删。
  */
 export interface WriteAtomicOptions {

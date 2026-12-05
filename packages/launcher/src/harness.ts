@@ -176,7 +176,7 @@ export function discoverAll(opts: DiscoverOptions = {}): HarnessInfo[] {
   return instanceKinds().map((id) => discoverHarness(id, opts));
 }
 
-/** 解析并校验实例形态（dir | 宿主名）；不认识的名字给可选值，不再拿包声明去挡。 */
+/** 解析并校验实例形态（dir | 宿主名）；不认识的名字给可选值。 */
 export function requireHarness(value: string): InstanceKind {
   const kind = value.trim() || 'dir';
   if (!isInstanceKind(kind)) {

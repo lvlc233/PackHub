@@ -2,7 +2,7 @@
 //
 // hermes 只有全局目录（`~/.hermes`，Windows `%LOCALAPPDATA%\hermes`，`HERMES_HOME` 可改）：
 // 技能在 `<home>/skills`，MCP 在 `<home>/config.yaml` 的 `mcp_servers:`（YAML）。
-// 它没有项目级安装落点，所以 `project: false`——装进项目会被拒绝，要装就装进 home。
+// 它没有项目级安装落点，`project: false`。
 //
 // 落点分两种范围：managed（全部进实例 home 段）与 attached（真实 `~/.hermes`，落点相对它）。
 // 项目范围只留一句「配置与指令在哪」的回答：launcher 在写盘前就拒绝项目安装。

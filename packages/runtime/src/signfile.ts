@@ -18,7 +18,7 @@ export interface SignatureFile {
 
 export const SIGNATURE_FILE = 'packhub.signatures.json';
 
-/** 签名放独立文件，不动 packhub.yaml——版本目录的清单要保持不变。 */
+/** 签名放独立文件，不动 packhub.yaml。 */
 export function readSignatures(dir: string): SignatureEntry[] {
   const file = join(dir, SIGNATURE_FILE);
   if (existsSync(file)) {

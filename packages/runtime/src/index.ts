@@ -2,9 +2,7 @@ import type { PackContext, Plan } from '@packhub/kernel';
 import { applyPlan, type ApplyOptions, type ApplyResult } from './install.ts';
 
 /**
- * 调用方从 @packhub/runtime 拿的 kernel 符号：显式再导出，不再 `export *`。
- *
- * 新代码请直接从 `@packhub/kernel` 导入；这两项保留是因为 launcher 的调用点从 runtime 取。
+ * 显式再导出两个 kernel 符号；新代码直接从 `@packhub/kernel` 导入。
  */
 export { loadManifest, loadPack } from '@packhub/kernel';
 

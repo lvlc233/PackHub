@@ -304,7 +304,7 @@ export const rollbackDir = defineCommand({
 /* ---------- update 的目录分支 ---------- */
 
 /**
- * `pal update --dir <path>`：按目录更新，读 state 里装的包与上次 harness，
+ * `pal update --project <dir>`：按目录更新，读 state 里装的包与上次 harness，
  * 按 registry 最新版重装。这个入口是显式的：目录没装过包直接报用法错。
  */
 export async function updateStateDir(

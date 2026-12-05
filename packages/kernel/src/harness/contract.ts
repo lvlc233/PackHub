@@ -1,8 +1,7 @@
 // 宿主注册表的契约与实现。
 //
-// 宿主不再是「编译期联合 + 一张大表」，而是运行期注册表：每个宿主一个模块（harness/<id>.ts），
-// 由 harness/index.ts import 一遍完成注册。代价是 `HarnessId` 变成 `string`，
-// 换来的是「加宿主 = 新文件 + index 一行 import」，launcher / runtime / 探针都不用动。
+// 宿主是运行期注册表：每个宿主一个模块（harness/<id>.ts），由 harness/index.ts import 一遍完成注册。
+// `HarnessId` 是 `string`；加宿主 = 新文件 + index 一行 import，launcher / runtime / 探针都不用动。
 //
 // 这里只定义形状与查表；每个宿主的静态知识与探针配方在各模块里。
 //
@@ -198,7 +197,6 @@ export interface Destination {
    *
    * 只有 mcp 用得到：dsh 的 MCP 是 per-profile 的，attached 安装要写所有已有 profile 的
    * patch 文件。目录 enumeration 在这里做（适配器读 fs），计划里只留具体文件。
-   * 只有一个文件时不写这个字段：计划动作与 state 保持单文件形状。
    */
   paths?: DestinationPath[];
   /** 仅 mcp：这个宿主的 MCP 方言（条目挂哪个键、什么格式、条目形状） */
@@ -223,7 +221,7 @@ export interface HarnessSpec {
   home?: { dir: string; env: string };
   /**
    * 全局落点（attached home）已验证：`destination` 的 `scope: 'attached'` 分支可用。
-   * 不写 = 「不支持 attached home」，PAL 在写盘之前明确拒绝，而不是把资源写进宿主不会读的目录。
+   * 不写 = 「不支持 attached home」，PAL 在写盘之前明确拒绝。
    */
   attached?: true;
   /** 宿主可执行文件名 */
