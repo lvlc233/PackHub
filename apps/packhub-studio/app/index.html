@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Packhub Studio</title>
+<meta name="description" content="把一套会用的工作方式，做成别人装得上、跑得通的东西。">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+
+<header class="titlebar topbar">
+  <a class="brand" href="#/" aria-label="Packhub Studio">
+    <span class="brand-mark" id="brandMark" aria-hidden="true"></span>
+    <span class="brand-name">Packhub <span class="brand-studio">Studio</span></span>
+  </a>
+  <span class="crumb" id="crumb"></span>
+  <span class="titlebar-grow"></span>
+  <button class="icon-btn btn-icon" id="themeToggle" type="button" data-action="toggle-theme" data-testid="theme-toggle" aria-label="切换到深色模式">
+    <span id="themeIcon" aria-hidden="true"></span>
+  </button>
+</header>
+
+<main id="main" class="app screen" tabindex="-1"></main>
+
+<div id="dialogRoot"></div>
+<div id="toastRoot" class="toast-stack toast-root" role="status" aria-live="polite" aria-atomic="false"></div>
+
+<noscript><p class="noscript">这个界面需要 JavaScript。直接打开 <code>index.html</code> 即可，不用装东西。</p></noscript>
+
+<script src="icons.js" defer></script>
+<script src="copy.js" defer></script>
+<script src="data.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
