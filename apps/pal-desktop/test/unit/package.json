@@ -1,0 +1,5 @@
+{
+  "//": "Node 22.15 的 --test 丢失了目录搜索（nodejs/node#64637 之前回归）。这里用 main 指向 index.js，让 `node --test test/unit` 仍能跑全部用例。新增测试文件时记得同时加进 index.js。",
+  "type": "module",
+  "main": "index.js"
+}

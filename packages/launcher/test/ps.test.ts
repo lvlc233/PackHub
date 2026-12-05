@@ -280,4 +280,29 @@ describe('pal ps CLI', () => {
     expect(report.total.running).toBe(0);
     expect(report.total.stale).toBe(0);
   });
+
+  it('状态列人读用中文、--json 保持记录里的英文值；stale 不在表里原样打', () => {
+    writeRecord('20260103000000-000000000001', {
+      name: 'live',
+      pid: process.pid,
+      port: 43999,
+      startedAt: '2026-01-03T00:00:00.000Z',
+    });
+    writeRecord('20260103000000-000000000002', {
+      name: 'dead',
+      pid: 2_147_483_647,
+      port: 43998,
+      startedAt: '2026-01-03T00:00:00.000Z',
+    });
+
+    const text = runPs({ json: false }).join('\n');
+    expect(text).toContain('运行中\t');
+    expect(text).toContain('stale\t');
+
+    const json = JSON.parse(runPs({ json: true }).join('\n')) as {
+      instances: { name: string; status: string; stale: boolean }[];
+    };
+    expect(json.instances.find((item) => item.name === 'live')?.status).toBe('running');
+    expect(json.instances.find((item) => item.name === 'dead')?.stale).toBe(true);
+  });
 });

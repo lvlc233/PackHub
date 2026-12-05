@@ -90,7 +90,7 @@ describe('pal bin --help', () => {
 });
 
 describe('pal bin 的错误展示', () => {
-  it('普通失败：stderr 只给一行 x <message>，不带调用栈，退出 1', async () => {
+  it('普通失败：stderr 给 x <message> 与 code 行，不带调用栈，退出 1', async () => {
     const result = await pal('show', 'nope');
     expect(result.code, `stderr：${result.stderr}`).toBe(1);
     expect(result.stderr).toMatch(/^x\s/m);
@@ -98,10 +98,25 @@ describe('pal bin 的错误展示', () => {
     expect(result.stderr).not.toContain('    at ');
   }, 30_000);
 
+  it('PalError：最后一行是稳定的 code 行（可被 /^code: ([a-z-]+)$/m 解析）', async () => {
+    const result = await pal('show', 'nope');
+    expect(result.code, `stderr：${result.stderr}`).toBe(1);
+    expect(result.stderr.match(/^code: ([a-z-]+)$/m)?.[1]).toBe('unknown-instance');
+    // code 行在 hint 之后（最后一行）
+    expect(result.stderr.trimEnd().split(/\r?\n/).at(-1)).toBe('code: unknown-instance');
+  }, 30_000);
+
+  it('非 PalError 不编造 code：citty 的缺参数错误没有 code 行', async () => {
+    const result = await pal('show');
+    expect(result.code, `stderr：${result.stderr}`).toBe(1);
+    expect(result.stderr).not.toMatch(/^code:/m);
+  }, 30_000);
+
   it('invalid-input：带上 PalError 的 hint，退出 2，仍不打堆栈', async () => {
     const result = await pal('config', '--set-isolation', 'credentials=shared');
     expect(result.code, `stderr：${result.stderr}`).toBe(2);
     expect(result.stderr).toContain('credentials=instance');
     expect(result.stderr).not.toContain('    at ');
+    expect(result.stderr).toMatch(/^code: invalid-input$/m);
   }, 30_000);
 });

@@ -73,8 +73,16 @@ function safeFiles(dir: string): Array<{ file: string }> {
   }
 }
 
-/** 列出实例；坏记录默认移进隔离区，不再从列表里凭空消失。 */
-export function listInstances(opts: { quarantine?: boolean } = {}): InstanceRecord[] {
+/**
+ * 找记录时的坏记录策略：`quarantine: true` 是写命令的默认（顺手把坏记录移出实例根）；
+ * 只读命令必须显式传 `{ quarantine: false }`——health / show / logs 这类命令跑完不能改盘。
+ */
+export interface InstanceLookupOptions {
+  quarantine?: boolean;
+}
+
+/** 列出实例；坏记录默认移进隔离区（写命令的旧行为），读命令传 `{ quarantine: false }` 只列不动。 */
+export function listInstances(opts: InstanceLookupOptions = {}): InstanceRecord[] {
   const scan = scanInstances();
   if (opts.quarantine === false) return scan.records;
   for (const bad of scan.broken) {
@@ -84,12 +92,12 @@ export function listInstances(opts: { quarantine?: boolean } = {}): InstanceReco
   return scan.records;
 }
 
-export function readInstance(nameOrId: string): InstanceRecord | undefined {
-  return listInstances().find((i) => i.id === nameOrId || i.name === nameOrId);
+export function readInstance(nameOrId: string, opts: InstanceLookupOptions = {}): InstanceRecord | undefined {
+  return listInstances(opts).find((i) => i.id === nameOrId || i.name === nameOrId);
 }
 
-export function requireInstance(nameOrId: string): InstanceRecord {
-  const record = readInstance(nameOrId);
+export function requireInstance(nameOrId: string, opts: InstanceLookupOptions = {}): InstanceRecord {
+  const record = readInstance(nameOrId, opts);
   if (!record) {
     throw new PalError('unknown-instance', `没有这个实例：${nameOrId}`, {
       hint: 'pal list 看现有实例',
@@ -97,6 +105,25 @@ export function requireInstance(nameOrId: string): InstanceRecord {
     });
   }
   return record;
+}
+
+/* ---------- 状态标签（只给人读输出用） ---------- */
+
+/**
+ * 状态列的中文说法：`pal list` / `pal ps` / `pal health` 的人读输出用它。
+ * `--json` 一律保留记录里的原始英文值（脚本与前端按英文判状态）；表里没有的值原样返回，不猜。
+ */
+const STATUS_LABELS: Record<string, string> = {
+  installing: '安装中',
+  installed: '未启动',
+  running: '运行中',
+  stopped: '已停止',
+  failed: '启动失败',
+  broken: '记录损坏',
+};
+
+export function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status;
 }
 
 /** 按根路径找记录（Windows 大小写不敏感）：`--home <路径>` 用它。 */

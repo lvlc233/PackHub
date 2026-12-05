@@ -31,13 +31,14 @@ export function clearActive(harness?: string): void {
   writeActiveMap(map);
 }
 
-/** 某个宿主当前选中的实例。 */
+/** 某个宿主当前选中的实例。只读：不顺手隔离坏记录（pal current 会走这里）。 */
 export function activeInstance(harness: string): InstanceRecord | undefined {
   const id = readActiveMap()[harness];
-  return id ? readInstance(id) : undefined;
+  return id ? readInstance(id, { quarantine: false }) : undefined;
 }
 
+/** 全局只读一览（pal current / start 的默认目标）；读路径不挪坏记录。 */
 export function activeEntries(): Array<{ harness: string; record?: InstanceRecord }> {
   const map = readActiveMap();
-  return Object.entries(map).map(([harness, id]) => ({ harness, record: readInstance(id) }));
+  return Object.entries(map).map(([harness, id]) => ({ harness, record: readInstance(id, { quarantine: false }) }));
 }

@@ -1,7 +1,7 @@
 ---
 kind: concept
 summary: 术语与边界（Pack / 资源 / 计划 / 宿主 / 命名 home（managed / attached）/ 项目 / 隔离 / 可视化启动器）
-verified: 2026-11-28
+verified: 2026-12-05
 decay: 365
 review: 环境模型或安装流程改动后
 ---
@@ -48,7 +48,7 @@ Pack 里的一条能力声明，它相对于 Agent，而不是相对于整个 ha
 
 `needs` 同时是能力依赖和安装顺序：多个资源可以 `provides` 同一令牌（能力叠加），它们全部安装、不互斥；消费者的每个 `needs` 只要至少有一个 provider 就算满足。所有 provider 都排在消费者之前，成环报错。没有单独的 `dependsOn`。
 
-没有 `composition` 块：接线由 `provides` / `needs` 承载，再声明一份等于第二真相。接线图在计划期从清单派生（kernel 的 `describeComposition`，`plan` 打印出来），不落盘。
+没有 `composition` 块：接线由 `provides` / `needs` 承载。接线图在计划期从清单派生（kernel 的 `describeComposition`，`plan` 打印出来），不落盘。
 
 ### Manifest（清单）
 
@@ -113,7 +113,7 @@ remove 对两类 home 不同：managed 删整根（默认直接删根，`--keep-
 
 `pal install` 的 `--host` 与 `packhub plan` / `verify` 的 `--harness` 选的是宿主：写 = 某个宿主名（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes`）；不写 = 平铺目录（中性落点，不属于任何宿主；pal 的 `--host` 必填，不存在「不写」）。`dir` 不是可写的取值，它只是平铺目录这一形态的名字。装到宿主上就是把文件、指令与 MCP 写法落到那个宿主自己声明的落点上：宿主实现 `destination(kind, ctx)`，逐类回答 skill / knowledge / prompt / mcp / instruction / bin / config / cache 落在哪（每条回答带 `path` 与可选的 `base`：`root` 相对安装根、`home` 相对宿主 home 段、`absolute` 必须是绝对路径；MCP 还可以给 `paths` 表示「同一份登记落到多个文件」，目前只有 dsh attached 用），范围只有 `project` / `home`（managed）/ `attached` 三种；dsh attached 的落点上下文还带可选的 `profile`（来自 `--profile`），给了就只回答那一个 profile 的 patch 文件。内核不持有任何「布局表」，只按类别问宿主。宿主对项目落点分三态：`full`（项目里注册技能、指令与 MCP）、`pointer`（dsh：项目里只写指路块，技能留在全局，安装时提示要装进命名 home）、`false`（hermes：没有项目级落点，拒绝项目安装，只能装进 home）。宿主还可以声明自己的 MCP 方言（条目挂在哪个键下面、什么格式、条目长什么样、文件是不是数组；配置文件在哪由 `destination('mcp')` 回答），以及是否已验证 attached 落点（`destination` 的 `scope: 'attached'` 分支可用，`pal install --home` 才允许指过去）；非 root 基准只允许适配器声明，清单不会因此拿到写任意路径的能力。
 
-清单里的 `${layout.*}` 是这套落点回答的派生视图，不是第二份数据：`skillsDir` / `knowledgeDir` / `promptsDir` / `binDir` / `configDir` / `cacheDir` 分别等于对应 `destination(kind)`，`configFile` = `destination('mcp')`、`instructionFile` = `destination('instruction')`，`root` 是包自己的 `.packhub` 状态根（不是安装根）；没有指令面的形态（平铺目录）不派生 `instructionFile`，清单里写了就报未定义变量。带 `base: 'home'` 的落点给 home 下的相对路径，带 `base: 'absolute'` 的落点给绝对路径；宿主改掉自己的回答，插值跟着变。
+清单里的 `${layout.*}` 是这套落点回答的派生视图：`skillsDir` / `knowledgeDir` / `promptsDir` / `binDir` / `configDir` / `cacheDir` 分别等于对应 `destination(kind)`，`configFile` = `destination('mcp')`、`instructionFile` = `destination('instruction')`，`root` 是包自己的 `.packhub` 状态根（不是安装根）；没有指令面的形态（平铺目录）不派生 `instructionFile`，清单里写了就报未定义变量。带 `base: 'home'` 的落点给 home 下的相对路径，带 `base: 'absolute'` 的落点给绝对路径；宿主改掉自己的回答，插值跟着变。
 
 它在 `pal install` 上是**安装参数**（`--host`）；`packhub plan` / `packhub verify` 只拿 `--harness` 算预览与检查计划，不产生安装。它不是 Pack 属性：不进锁、不进内容哈希，`pack` 与 `lock` 都不接受它；同一个 Pack 装到不同宿主，锁与签名不变，变的只是落点与计划（`planFor` 现算）。清单与资源也都不声明安装形态——旧清单带 `targets` 会被判 schema error。
 
@@ -141,11 +141,11 @@ home 的宿主形态用 `--host` 选：`install` 只接受宿主名（`dsh` / `c
 
 启动器对每个 home 维护两份记录：`instance.json` 只存配置，`runtime.json` 只存运行态。
 
-配置里的 `attached` 标出这个 home 是 managed（缺省 `false`，PAL 数据目录下新建、整根归 PAL）还是 attached（`true`，宿主真实全局目录或 `adopt` 登记的目录，PAL 不拥有它）。`managed` 字段仍保留（`false` = 这个根不归 PAL 整根删；attached 一律 `false`）。dsh 的 attached 记录还可以带可选的 `profile`（那次安装选的 profile；缺省不写 = all），`update` / `verify` / `health` 不带 `--profile` 时沿用它；`update` 显式给 `--profile` 可以换范围，`--profile all` 回到全部已有 profile。
+配置里的 `attached` 标出这个 home 是 managed（缺省 `false`，PAL 数据目录下新建、整根归 PAL）还是 attached（`true`，宿主真实全局目录或 `adopt` 登记的目录，PAL 不拥有它）。`managed` 字段仍保留（`false` = 这个根不归 PAL 整根删；attached 一律 `false`）。dsh 的 attached 记录还可以带可选的 `profile`（那次安装选的 profile；缺省不写 = all），`update` / `verify` / `health` 不带 `--profile` 时沿用它；`update` 显式给 `--profile` 可以换范围，`--profile all` 回到全部已有 profile。记录里另有可选的 `launchProfile`：上一次 `pal start` 真正用的 profile（配置侧，与安装范围分开），重启与看护重起按它回到同一条。
 
-两者之和才是「一份环境」；缺运行态就算坏记录，坏记录会被隔离到 `.quarantine/`，不会静默消失。
+两者之和才是「一份环境」；缺运行态就算坏记录。坏记录只在写命令解析记录时被移进 `.quarantine/`（`listInstances` 的默认）；只读命令（`list` / `ps` / `health` / `show` / `logs` / `run` / `current` / `stop`）只列现状、不搬（见 decisions「只读命令不隔离坏记录」）。
 
-`instance.json` 的 `pack` 是可选字段：`pal uninstall` 成功卸干净（state 里已经没有包）后，记录里的 `pack` / `harnessVersion` / `profile` / `origin.kind='pack'` 一起摘掉，home 仍然存在。此后 `pal list` / `pal show` 不再给出 Pack 身份，`update` / `uninstall` 仍按 state 报「这个目录没有安装记录」（不拿记录里残留的身份装作还装着）；`pal install` 可以再往这份空 home 里装一个包。
+`instance.json` 的 `pack` 是可选字段：`pal uninstall` 成功卸干净（state 里已经没有包）后，记录里的 `pack` / `harnessVersion` / `profile` / `origin.kind='pack'` 一起摘掉，home 仍然存在。此后 `pal list` / `pal show` 不再给出 Pack 身份，`update` / `uninstall` 仍按 state 报「这个目录没有安装记录」；`pal install` 可以再往这份空 home 里装一个包。
 
 ### Isolation（隔离）
 
@@ -155,10 +155,10 @@ home 的宿主形态用 `--host` 选：`install` 只接受宿主名（`dsh` / `c
 
 ### Launcher（启动器）
 
-启动器（`pal`）管 home 与安装 target。安装类命令 `install` / `uninstall` / `verify` / `rollback` / `update` 的 target 是 `--home <路径|名字>`（managed / attached home）或 `--project <目录>`（项目）；`install` 不给 target 时在数据目录建 managed 命名 home（`--root <目录>` 可改根，把 home 放到别的盘），`--home` 装进宿主真实全局目录（attached），`--project` 只写项目。home 的写操作（install / uninstall / update / rollback / remove）要求 home 已停，`verify` 允许运行。启动方式由适配器声明为模式（`LaunchMode`，见 contract §0.5）：`pal start <home> --mode <id>` 选，不写用适配器默认；`--list-modes` 只打印模式表（id / kind / 可用性或不可用原因），不启动。模式分三种 kind，各走一条执行路径：`server`（dsh 的 web、opencode 的 web）交给 core 托管、等 URL，起来后默认用系统浏览器打开页面（`--no-open` 关闭；`--json` 或非 TTY 不打开）；`foreground`（claude-code / codex / opencode / workbody / hermes 的 tui）由 PAL 设好该 home 的环境变量后前台 exec 宿主进程，退出即结束（不写 pid、不进 core；attached home 不注入 home 环境变量，工作目录不默认落到全局配置目录、没有 `launch.json` / `--dir` 就用当前目录；managed home 仍注入环境变量；默认 cwd 是当前目录，要落到 home 根用 `--home-root`（只对前台模式），要指定别处用 `--dir`（优先级：`--dir` > `--home-root` > `launch.json` 的 `dir` > 当前目录））；`app`（dsh 的 app、codex 的 app）detached spawn、只记 pid，没有 port / url、不归 core 看护，可执行文件按模式声明的环境变量（`PAL_DSH_APP_BIN` / `PAL_CODEX_APP_BIN`）→ 候选路径查找，找不到退 2。模式可以声明 `available`：例如 dsh 的 app 只对 attached dsh 开放（managed 退 2，理由见 decisions「app 启动只对 attached dsh」）。参数按 kind 收窄：`--port` / `--restart` 只对 server、`--dir` 只对前台模式、`--profile` 只对声明 `usesProfile` 的模式（dsh 的 web），配错都退 2；`--profile` 的解析按「命令行 > 记录 > web 默认」，记录是 `all`（缺省）时用 `web` 并在输出里说明本次用的是哪个（`--json` 不打这行提示），attached dsh 指定的 profile 必须已经存在（`<home>/profiles/<名字>`，由 dsh 第一次启动生成，PAL 不造），不存在退 2、不启动，managed 的实例 home 不核对。`pal run <home>` 是糖：等价于 `pal start <home> --mode <默认前台模式>`，宿主没有前台模式时（dsh 只有 web / app）报错并指向 `start --mode`。每个 home 可以在根下放 `launch.json`（`args` / `env` / `dir`）：`run <home>` 与前台模式会把它合并进去（宿主默认 < `launch.json` < `--dir`），`--init` 生成空模板，`--dry-run` 打印合并后的命令/env/cwd。`adopt` 把已有目录登记成 attached home，`adopt` 与 `install` 默认把新 home 设为它宿主的当前 home；`use` 改当前、`current` 看当前，`start` 不写目标时用当前 home（多个宿主各有当前 home 时要求显式指定）。`list` / `ps` 是纯读：`list` 把坏记录原样列出、不隔离，标出 managed / attached，并给 dsh attached 多一列 profile（记录里的值，缺省 `all`；其它宿主 / managed 是 `-`）；`ps` 默认只出账本（在跑、端口、运行时长、端口冲突、已死的 pid），加 `--refresh` 才按 pid 探测并写回记录。`health` 体检 home（`--hosts` 附带宿主发现；`--leftovers` 只读列出隔离区 / 失败现场 / 归档区，不移动、不删除）；attached dsh 的 MCP 条目会按记录里的 profile（没记就枚举当前磁盘上的所有 profile patch）读回 profile patch 检查，scope 内缺的进 `mcpMissing`，scope 外但当前存在的 profile 进 `mcp.outOfScope`（不是漂移，提示 `pal update --profile <名字>`）。`list --history` 看安装审计；`adopt --scan` 只读扫目录（不接管、不写记录）；`verify --home <名字|路径> --accept` 把当前磁盘状态认作基线；`config <home> --name <新名字>` 只给那份 home 改名。列、复制、迁移、备份、删除与起停看护都在这里：attached home 开放 install / uninstall / update / verify / run 与 remove（只摘记录，目录保留）；clone / backup / restore / migrate 拒绝，因为 PAL 不拥有那个目录。home 是运行入口：要跑起来，就在 home 上发生，不在项目目录里。
+启动器（`pal`）管 home 与安装 target。安装类命令 `install` / `uninstall` / `verify` / `rollback` / `update` 的 target 是 `--home <路径|名字>`（managed / attached home）或 `--project <目录>`（项目）；`install` 不给 target 时在数据目录建 managed 命名 home（`--root <目录>` 可改根，把 home 放到别的盘），`--home` 装进宿主真实全局目录（attached），`--project` 只写项目。home 的写操作（install / uninstall / update / rollback / remove）要求 home 已停，`verify` 允许运行。启动方式由适配器声明为模式（`LaunchMode`，见 contract §0.5）：`pal start <home> --mode <id>` 选，不写用适配器默认；`--list-modes` 只打印模式表（id / kind / 可用性或不可用原因），不启动。模式分三种 kind，各走一条执行路径：`server`（dsh 的 web、opencode 的 web）交给 core 托管、等 URL，起来后默认用系统浏览器打开页面（`--no-open` 关闭；`--json` 或非 TTY 不打开）；`foreground`（claude-code / codex / opencode / workbody / hermes 的 tui）由 PAL 设好该 home 的环境变量后前台 exec 宿主进程，退出即结束（不写 pid、不进 core；attached home 不注入 home 环境变量，工作目录不默认落到全局配置目录、没有 `launch.json` / `--dir` 就用当前目录；managed home 仍注入环境变量；默认 cwd 是当前目录，要落到 home 根用 `--home-root`（只对前台模式），要指定别处用 `--dir`（优先级：`--dir` > `--home-root` > `launch.json` 的 `dir` > 当前目录））；`app`（dsh 的 app、codex 的 app）detached spawn、只记 pid，没有 port / url、不归 core 看护，可执行文件按模式声明的环境变量（`PAL_DSH_APP_BIN` / `PAL_CODEX_APP_BIN`）→ 候选路径查找，找不到退 2。模式可以声明 `available`：例如 dsh 的 app 只对 attached dsh 开放（managed 退 2，理由见 decisions「app 启动只对 attached dsh」）。参数按 kind 收窄：`--port` / `--restart` 只对 server、`--dir` 只对前台模式、`--profile` 只对声明 `usesProfile` 的模式（dsh 的 web），配错都退 2；`--profile` 的解析按「命令行 > 记录里上次启动的 `launchProfile` > 安装记录 `profile`（非 all）> `web` 默认」，落到默认那次会在输出里说明本次用的是哪个（`--json` 不打这行提示），attached dsh 指定的 profile 必须已经存在（`<home>/profiles/<名字>`，由 dsh 第一次启动生成，PAL 不造），不存在退 2、不启动，managed 的实例 home 不核对。`pal run <home>` 是糖：等价于 `pal start <home> --mode <默认前台模式>`，宿主没有前台模式时（dsh 只有 web / app）报错并指向 `start --mode`。每个 home 可以在根下放 `launch.json`（`args` / `env` / `dir`）：`run <home>` 与前台模式会把它合并进去（宿主默认 < `launch.json` < `--dir`），`--init` 生成空模板，`--dry-run` 打印合并后的命令/env/cwd。`adopt` 把已有目录登记成 attached home，`adopt` 与 `install` 默认把新 home 设为它宿主的当前 home；`use` 改当前、`current` 看当前，`start` 不写目标时用当前 home（多个宿主各有当前 home 时要求显式指定）。`list` / `ps` 是纯读：`list` 把坏记录原样列出、不隔离，标出 managed / attached，并给 dsh attached 多一列 profile（记录里的值，缺省 `all`；其它宿主 / managed 是 `-`）；`ps` 默认只出账本（在跑、端口、运行时长、端口冲突、已死的 pid），加 `--refresh` 才按 pid 探测并写回记录。`health` 体检 home（`--hosts` 附带宿主发现；`--leftovers` 只读列出隔离区 / 失败现场 / 归档区，不移动、不删除）；attached dsh 的 MCP 条目会按记录里的 profile（没记就枚举当前磁盘上的所有 profile patch）读回 profile patch 检查，scope 内缺的进 `mcpMissing`，scope 外但当前存在的 profile 进 `mcp.outOfScope`（不是漂移，提示 `pal update --profile <名字>`）。`list --history` 看安装审计；`adopt --scan` 只读扫目录（不接管、不写记录）；`verify --home <名字|路径> --accept` 把当前磁盘状态认作基线；`config <home> --name <新名字>` 只给那份 home 改名。列、复制、迁移、备份、删除与起停看护都在这里：attached home 开放 install / uninstall / update / verify / run 与 remove（只摘记录，目录保留）；clone / backup / restore / migrate 拒绝，因为 PAL 不拥有那个目录。home 是运行入口：要跑起来，就在 home 上发生，不在项目目录里。
 
 
-实现上分两层：常驻的 core 独占启停与看护（CLI 只是它的客户端；core 没有可发现的命令，进程入口只剩 bin 的内部参数），core 被杀了由用户任务计划带回来。
+实现上分两层：常驻的 core 独占启停与看护（CLI 只是它的客户端；core 没有可发现的命令，进程入口只剩 bin 的内部参数）。core 被杀了由登录计划任务带回来（Windows 且注册过任务时）；其余情况由下一条 `pal` 命令按需拉起。轮询看护只重起 `server` 模式，`app` / 前台实例的进程死了只把记录标成 broken。
 
 ### Registry（仓库）
 

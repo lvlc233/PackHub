@@ -9,6 +9,7 @@ import {
   scanInstances,
   type InstanceRecord,
 } from '../index.ts';
+import { statusLabel } from '../catalog.ts';
 import { DEFAULT_SCAN_DEPTH } from '../scan.ts';
 import { PalError } from '../errors.ts';
 import { isPidAlive } from '../process.ts';
@@ -23,8 +24,9 @@ function printRecord(rec: InstanceRecord): void {
   const profile = rec.harness === 'dsh' && rec.attached === true ? (rec.profile ?? 'all') : '-';
   // 卸载干净的 home 没有 pack：写「没有装包」，不拿 unknown@0.0.0 之类的假身份充数
   const pack = rec.pack ? `${rec.pack.name}@${rec.pack.version}` : '-（没有装包）';
+  // 状态列给人读，用中文；--json 仍是记录里的原始英文值（脚本 / 前端按英文判状态）
   console.log(
-    `${rec.id}\t${rec.name}\t${rec.status}\t${rec.harness}\t${pack}\t${rec.attached ? 'attached' : 'managed'}\t${profile}`,
+    `${rec.id}\t${rec.name}\t${statusLabel(rec.status)}\t${rec.harness}\t${pack}\t${rec.attached ? 'attached' : 'managed'}\t${profile}`,
   );
   console.log(`  ${rec.root}`);
   if (rec.url) console.log(`  ${rec.url}`);
@@ -131,7 +133,8 @@ export const show = defineCommand({
     json: { type: 'boolean', default: false, description: '只输出记录 JSON（show 默认已是 JSON）' },
   },
   run({ args }) {
-    const rec = requireInstance(requireTarget(args.target));
+    // 纯读命令：坏记录只报告，不隔离、不移动
+    const rec = requireInstance(requireTarget(args.target), { quarantine: false });
     // show 一直只输出记录 JSON；--json 只是给脚本一个显式开关，两种写法输出一致。
     console.log(JSON.stringify(rec, null, 2));
   },

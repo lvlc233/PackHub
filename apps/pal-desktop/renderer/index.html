@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>PAL</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="titlebar">
+      <div class="titlebar-brand">
+        <!-- 品牌标记与界面同语言：一个状态轨方块，不用旧的暖石位图。 -->
+        <svg class="app-icon" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+          <rect width="14" height="14" rx="3.4" fill="currentColor" />
+          <g fill="var(--surface)">
+            <rect x="3.4" y="3.6" width="7.2" height="1.5" rx="0.75" />
+            <rect x="3.4" y="6.25" width="4.8" height="1.5" rx="0.75" />
+            <rect x="3.4" y="8.9" width="7.2" height="1.5" rx="0.75" />
+          </g>
+        </svg>
+        <span class="titlebar-name">PAL</span>
+      </div>
+      <div class="win-controls">
+        <button
+          type="button"
+          class="win-btn"
+          data-action="window-minimize"
+          data-testid="window-minimize"
+          aria-label="最小化"
+          title="最小化"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 8.5h9" /></svg>
+        </button>
+        <button
+          type="button"
+          class="win-btn"
+          data-action="window-maximize"
+          data-testid="window-maximize"
+          aria-label="最大化 / 还原"
+          title="最大化 / 还原"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="9" height="9" rx="1" /></svg>
+        </button>
+        <button
+          type="button"
+          class="win-btn win-btn--close"
+          data-action="window-close"
+          data-testid="window-close"
+          aria-label="关闭"
+          title="关闭"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <pal-dock id="dock" aria-label="主导航"></pal-dock>
+      <main class="stage" id="stage" data-testid="stage"></main>
+    </div>
+
+    <div id="modalRoot"></div>
+    <div id="toastRoot" class="toast-root" data-testid="toast-root"></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -27,6 +27,7 @@ import { isPidAlive, killTree, waitForExit } from './process.ts';
 import { writeDshMcpPatch } from './mcp.ts';
 import { resolveStartProfile } from './startProfile.ts';
 import { clearStopping, isStopping, markStopping } from './stopMark.ts';
+import { withInstanceLock, withRootMutex } from './lock.ts';
 
 export type SpawnFn = (
   file: string,
@@ -81,7 +82,7 @@ export function spawnPlanFor(commandPath: string, args: string[]): SpawnPlan {
 /* ---------- 宿主环境 ---------- */
 
 /**
- * 传给宿主的变量只从这份清单里挑，不再整份继承 PAL 的 process.env。
+ * 传给宿主的变量只从这份清单里挑。
  * 名字按大小写不敏感匹配（Windows 就是），输出统一用这里写的规范名 —— 这样
  * Windows 上实际叫 `Path`、`SystemRoot` 的那份也能稳定命中。
  *
@@ -184,8 +185,7 @@ function isKeptHostEnv(name: string): boolean {
  * 构造宿主进程的环境：保留项 → 适配器的 homeEnv（实例自己的 home）→ 显式 extra。
  * 纯函数，不读 process.env，规则可以单独测。
  *
- * - 剔除优先于保留：宁可少给一个变量，也不把密钥带进宿主。
- * - extra 是调用方显式给的，最后应用、覆盖前面的结果（包括 homeEnv）—— 显式就是知情。
+ * - extra 是调用方显式给的，最后应用、覆盖前面的结果（包括 homeEnv）。
  */
 export function hostEnv(
   base: Record<string, string | undefined>,
@@ -271,11 +271,23 @@ export async function startInstance(
   return result.record;
 }
 
+/**
+ * start 与 stop 同一实例串行：先进进程内按 root 排队的互斥（`withRootMutex`），再进跨进程的
+ * `.pal-lock.json`（`withInstanceLock`）。锁外的记录快照只用来定位实例根；进锁后重新
+ * requireInstance，避免拿别人已经改过的旧快照做「已运行 / 端口 / profile」判断。
+ */
 export async function startInstanceDetailed(
   idOrName: string,
   opts: StartOptions = {},
 ): Promise<StartResult> {
-  const rec = requireInstance(idOrName);
+  const target = requireInstance(idOrName);
+  return withRootMutex(target.root, () =>
+    withInstanceLock(target.root, 'start', () => startInstanceLocked(target.id, opts)),
+  );
+}
+
+async function startInstanceLocked(id: string, opts: StartOptions): Promise<StartResult> {
+  const rec = requireInstance(id);
   const adapter = requireAdapter(rec.harness);
   // core 只托管 server 模式；前台 / app 模式在命令层直接起，不会走到这里
   const mode = resolveServerMode(rec, opts.mode);
@@ -419,6 +431,9 @@ export async function startInstanceDetailed(
   writeSecrets(rec.root, split.secrets);
 
   const current = readInstance(rec.id)!;
+  // 成功启动重新获得重起预算：保留上次退出的诊断（code / signal / at），只把 restarts 归零，
+  // 否则 on-failure 的实例崩溃次数会终身累积，预算用完后永远不再重起。
+  const lastExit = current.lastExit ? { ...current.lastExit, restarts: 0 } : undefined;
   const next: InstanceRecord = {
     ...current,
     status: 'running',
@@ -432,6 +447,9 @@ export async function startInstanceDetailed(
     harnessVersion: info.version ?? current.harnessVersion,
     // 重启 / 看护重起按这条模式回来（opencode 的默认是 tui，--mode web 起的实例不能按默认重起）
     launchMode: mode.id,
+    // 这条模式没有 profile 概念时不写：profile 是上次启动的事实，不是安装范围
+    ...(startProfile.name ? { launchProfile: startProfile.name } : {}),
+    ...(lastExit ? { lastExit } : {}),
   };
   delete next.lastError;
   writeInstance(next);
@@ -737,8 +755,18 @@ function withoutProcessState<T extends Pick<InstanceRecord, 'pid' | 'spawnPid' |
   return rest;
 }
 
+/** stop 与 start 同一实例串行：与 startInstanceDetailed 同一把进程内互斥 + `.pal-lock.json`。 */
 export async function stopInstance(idOrName: string, opts: StopOptions = {}): Promise<InstanceRecord> {
-  const rec = requireInstance(idOrName);
+  // 停止是「收回运行态」，不整理别人的坏记录：查记录一律纯读，不在 stop 路径挪 .quarantine
+  const target = requireInstance(idOrName, { quarantine: false });
+  return withRootMutex(target.root, () =>
+    withInstanceLock(target.root, 'stop', () => stopInstanceLocked(target.id, opts)),
+  );
+}
+
+async function stopInstanceLocked(id: string, opts: StopOptions): Promise<InstanceRecord> {
+  // 锁内重读：start 可能刚写完 running，锁外的快照不能当证据
+  const rec = requireInstance(id, { quarantine: false });
   if (!rec.pid) {
     throw new PalError('not-running', `实例没有在运行：${rec.name}`, {
       hint: rec.status === 'broken' ? '状态已经是异常，可以直接删或重起' : undefined,
@@ -776,7 +804,7 @@ export async function stopInstance(idOrName: string, opts: StopOptions = {}): Pr
     writeInstance(next);
     clearSecrets(rec.root);
     appendEvent(rec.root, { event: 'stop', pid: stoppingPid });
-    return readInstance(rec.id)!;
+    return readInstance(rec.id, { quarantine: false })!;
   } finally {
     // 成功失败都清：失败时留着标记，后面真实的崩溃会被一直压掉
     clearStopping(rec.root);

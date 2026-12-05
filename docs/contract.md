@@ -1,9 +1,9 @@
 ---
 kind: contract
 summary: 格式 v0 的数据形状与格式层不变量
-verified: 2026-11-28
+verified: 2026-12-05
 decay: 365
-review: 格式升版、字段增删、apiVersion 变化时
+review: 格式升版、字段增删、apiVersion 变化、命令输出形状变化时
 ---
 
 # PackHub 契约
@@ -82,7 +82,7 @@ review: 格式升版、字段增删、apiVersion 变化时
 | `--dir` | `foreground` | server / app 的 cwd 由 PAL 定在 home 根 |
 | `--profile` | `usesProfile` 为 true 的模式（dsh 的 web） | app / 前台模式自己管状态 |
 
-`profile` 现在只有 dsh 的 web 模式读。解析在 launcher，按 `pal start --mode web --profile <名字>` > 记录里的 `profile`（`all` = 没记）> 默认 `web`。`all` 不是可启动的 profile：记录是 `all` 时落回 `web`，显式 `--profile all` 退 2（一次只起一个）；kernel 的 dsh 参数对 `all` 同样落回 `web`。attached dsh 在 spawn 前核对 `<home>/profiles/<名字>` 存在，不存在报 `invalid-input`（退出 2）、不创建、不 spawn；managed 的实例 home 不核对（profile 由实例自己第一次启动生成）。
+`profile` 现在只有 dsh 的 web 模式读。解析在 launcher，按 `pal start --mode web --profile <名字>` > 记录里的 `launchProfile`（上次启动真正用的那条）> 安装记录里的 `profile`（`all` = 没记，跳过）> 默认 `web`。`all` 不是可启动的 profile：记录是 `all` 时落回 `web`，显式 `--profile all` 退 2（一次只起一个）；kernel 的 dsh 参数对 `all` 同样落回 `web`。attached dsh 在 spawn 前核对 `<home>/profiles/<名字>` 存在，不存在报 `invalid-input`（退出 2）、不创建、不 spawn；managed 的实例 home 不核对（profile 由实例自己第一次启动生成）。
 
 dsh 的 web 模式 argv 形状固定为 `--profile <名字> [--patch <文件>] --no-open --port <端口>`：`--profile` / `--patch` 必须在子命令参数之前，否则会被当成 web app 自己的参数。
 
@@ -90,11 +90,13 @@ dsh 的 web 模式 argv 形状固定为 `--profile <名字> [--patch <文件>] -
 
 | kind | 谁托管 | 落进记录的东西 | 起完默认动作 |
 |---|---|---|---|
-| `server` | core（等 URL、按 `--restart` 看护） | `pid` / `spawnPid` / `listenPid` / `port` / `url` / `launchMode` | 用系统浏览器打开 `url`（`--no-open` 关） |
+| `server` | core（等 URL、按 `--restart` 看护） | `pid` / `spawnPid` / `listenPid` / `port` / `url` / `launchMode` / `launchProfile`（模式有 profile 时） | 用系统浏览器打开 `url`（`--no-open` 关） |
 | `foreground` | 当前终端（stdio 继承、退出码透传） | 不写运行记录（进程退出即结束） | 无 |
 | `app` | PAL 只 spawn + 记 pid | `pid` / `spawnPid` / `launchMode`（**没有** `port` / `url` / `listenPid`） | 无（窗口由 app 自己开） |
 
 `app` 模式没有 URL：`pal ps` 的 port / url 为空、`pal logs` 没有启动输出、`pal health` 只看进程在不在。`pal restart` 只走 `server` 模式（记录里的 `launchMode` 是 server 时回到那一条，是 app / 前台模式时退回默认 server 模式），不会把 app 重起成网页。
+
+轮询看护只重起 `server` 模式：记录里的 `launchMode` 指向 `app` / `foreground` 时，进程死了只写 `broken`（清 pid / port / url），并追加 `watch-exit` 事件（`reason: 'not-restartable'`）；`launchMode` 没记或宿主没有这条模式时按 `server` 处理。
 
 
 ## 1 Manifest（`packhub.dev/v0`）
@@ -161,14 +163,14 @@ resources:
 | `delete` | 无 | `to`（`toBase`，缺省 root） | 不撤销 | — | 否 | 目标不存在算 `noop`，不进 `written` |
 | `link.skill` | 本地 `pack` / 远程缓存基准 | `to`（`toBase`，缺省 root） | 删文件 | — | 否 | codex 额外派生 `<to>/agents/openai.yaml` |
 | `link.exec` | 无（`entry` / `module` 各带基准，缺省 root） | `to`（`toBase`，缺省 root）、`to.cmd` | 删文件 | — | 否 | `.cmd` 只在 win32 生成；`platforms` 不匹配由执行器 `skipped` |
-| `register.mcp` | 无（`spec`） | `path`（`toBase`，缺省 root；缺省用 `destination('mcp')` 的落点）；多落点时是 `paths` 里的每一项（各自带基准） | 还原共享配置 | `{path, base?, key, paths?, configPath?, format?, list?}` | 是 | `configPath` / `format` / `list` 由宿主 MCP 方言决定；`.toml` 用托管块；数组文件按条目 `id` 认领 |
+| `register.mcp` | 无（`spec`） | `path`（`toBase`，缺省 root；缺省用 `destination('mcp')` 的落点）；多落点时是 `paths` 里的每一项（各自带基准） | 还原共享配置 | `{path, base?, key, paths?, configPath?, format?, list?}` | 是 | `configPath` / `format` / `list` 由宿主 MCP 方言决定；`.toml` 用托管块；数组文件按条目 `id` 认领；对象文件顶层或 `configPath` 上的父容器不是对象时拒绝覆盖、本次安装失败并按快照回滚 |
 | `exec` | 无 | 无 | 不撤销 | — | 否 | 计划里永远 `approval: required` |
-| `instruction` | 无（`content`） | `file`（`toBase`，缺省 root） | 摘托管块 | `{file, base?, blockId}` | 是 | 只动 `<!-- packhub:begin/end -->` 之间 |
-| `state.dir` | 无 | 无（只建目录） | 不撤销 | — | 否 | 数据目录，不随升级/卸载删除 |
+| `instruction` | 无（`content`） | `file`（`toBase`，缺省 root） | 摘托管块 | `{file, base?, blockId}` | 是 | 只动 `<!-- packhub:begin/end -->` 之间；摘块只删块与追加时写的那个换行，块外字节逐字节保留 |
+| `state.dir` | 无 | 无（只建目录） | 不撤销 | — | 否 | 数据目录；`retain: keep`（缺省）不随升级/卸载删除，`retain: remove` 跟随卸载删除 |
 
-**路径基准**：`Destination.base` 只有三个值——`root`（缺省，相对安装根）、`home`（相对宿主 home 段：managed 是 `<root>/home/<宿主>`，attached 就是 root）、`absolute`（原样使用，必须是绝对路径）。动作上对应可选的 `toBase`（`register.mcp` / `instruction` 也用同一个字段），默认 `root`，**默认值不写进 JSON**：同一份清单在现有宿主 / 现有 scope 下，动作与改造前逐字节一致。撤销载荷里的 `base` 同理，只在非 root 时出现。
+**路径基准**：`Destination.base` 只有三个值——`root`（缺省，相对安装根）、`home`（相对宿主 home 段：managed 是 `<root>/home/<宿主>`，attached 就是 root）、`absolute`（原样使用，必须是绝对路径）。动作上对应可选的 `toBase`（`register.mcp` / `instruction` 也用同一个字段），默认 `root`，**默认值不写进 JSON**。撤销载荷里的 `base` 同理，只在非 root 时出现。
 
-**多落点（只有 mcp）**：`Destination` 还可以给 `paths`——同一类落点对应的完整文件列表（含主文件 `path`，每项带自己的 `base`），用来表达 dsh 那种「MCP 是 per-profile、要写进所有已有 profile」的宿主。目录 enumeration 在适配器的 `destination` 里做（plan 期读 fs），计划里只留具体文件；`register.mcp` 动作对应地带 `paths`（完整列表）。**只有一个文件时不写 `paths`**：动作、撤销载荷与 `state.written` 都保持单文件形状，与改造前逐字节一致。其余落点忽略 `paths`。
+**多落点（只有 mcp）**：`Destination` 还可以给 `paths`——同一类落点对应的完整文件列表（含主文件 `path`，每项带自己的 `base`），用来表达 dsh 那种「MCP 是 per-profile、要写进所有已有 profile」的宿主。目录 enumeration 在适配器的 `destination` 里做（plan 期读 fs），计划里只留具体文件；`register.mcp` 动作对应地带 `paths`（完整列表）。**只有一个文件时不写 `paths`**：动作、撤销载荷与 `state.written` 都保持单文件形状。其余落点忽略 `paths`。
 
 **dsh attached 的 profile（显式选择）**：`DestinationContext` 与 `PlanOptions` 都有可选的 `profile`，只有 dsh 的 attached MCP 读它——显式给了就只给 `<home>/profiles/<名字>/cordis.patch.yml` 一个落点（不写 `paths`）；不写就枚举所有已有 profile（多落点）。计划期在这三种情况下报 error、不出计划：显式 profile 不存在 → `profile-missing`（文案带绝对路径与「先启动一次 dsh 生成 profile」；不创建目录）；一个 profile 都没有且没指定 → `no-profiles`（不再回退 `profiles/web`）；profile 名不是单段目录名（含路径分隔符或 `..`）→ `bad-profile`。适配器自己的 plan 期问题放在 `Destination.issues`（可选），`buildPlan` 原样收进 `issues` 并按 code + message 去重。
 
@@ -178,11 +180,11 @@ resources:
 
 1. 非 root 基准只允许来自适配器的 `destination`；清单没有字段能声明路径基准，`${layout.*}` 插值也只会得到字符串，不能把某条动作的 `toBase` 改成 `absolute`。
 2. 计划期检查：`base: 'absolute'` 的路径不是绝对路径 → `bad-destination-base`（error）；`base: 'home'` 但安装范围没有 home 段同样报 error。绝对路径落在安装根内也按绝对路径处理，不折回相对路径。
-3. 不限制绝对路径的目录（例如 claude-code 的 `~/.claude.json` 在 home 的上一级）；代价是卸载与漂移检查必须精确回退：`state.written` 记下 `{path, base}`，安装前按同一基准快照，rollback 原样恢复。
+3. 不限制绝对路径的目录（例如 claude-code 的 `~/.claude.json` 在 home 的上一级）；卸载与漂移检查必须精确回退：`state.written` 记下 `{path, base}`，安装前按同一基准快照，rollback 原样恢复。
 
 「共享」只由动作决定：`register.mcp` 按 key 合并、`instruction` 按托管块追加；落点路径（`.json` / `.yaml` / `.toml` / 根目录 `.md`）不改变共享性，私有 `.json` 照常进版本镜像、参与所有权冲突、升级时按普通文件删。
 
-撤销载荷回答「撤销时要动哪一处」：`restore-shared` 给共享配置文件、条目挂的对象路径（`configPath`，缺省 `['mcpServers']`）与要摘的键，`format` 说明文件是 JSON 还是 YAML；多落点的动作再带 `paths`，每个文件按同一个 `key` 各摘一次。`list` 说明文件顶层是数组：条目放在某一条的 `field`（dsh 是 `insert`）列表里，`id` 以 `ownerPrefix`（dsh 是 `pal-mcp-`）开头的才是本工具写的，用户的条目不动。`strip-block` 给指令文件与托管块 id。执行器（`deactivatePlan` / `pruneRemoved` / `removePack`）只按 `undo` 的四种方式各做一次，不再按 op 猜路径与键；`state.dir` 只建目录、不产出文件，所以不进文件冲突集合，同一目录挂两个 state id 另报 `duplicate-state-path`。
+撤销载荷回答「撤销时要动哪一处」：`restore-shared` 给共享配置文件、条目挂的对象路径（`configPath`，缺省 `['mcpServers']`）与要摘的键，`format` 说明文件是 JSON 还是 YAML；多落点的动作再带 `paths`，每个文件按同一个 `key` 各摘一次。`list` 说明文件顶层是数组：条目放在某一条的 `field`（dsh 是 `insert`）列表里，`id` 以 `ownerPrefix`（dsh 是 `pal-mcp-`）开头的才是本工具写的，用户的条目不动。`strip-block` 给指令文件与托管块 id。执行器（`pruneRemoved` / `removePack`）只按 `undo` 的几种方式各做一次，不再按 op 猜路径与键；摘条目只清理由它自己摘空的容器，用户文档里别处的空对象不递归清理；`state.dir` 只建目录、不产出文件，所以不进文件冲突集合，同一目录挂两个 state id 另报 `duplicate-state-path`。
 
 `register.mcp` 的落点与条目形状由宿主的 `destination('mcp')` 回答：`path` 是配置文件（按安装范围分叉，例如 managed 的 opencode 在实例 home 的 XDG 目录里；多文件时还有 `paths`），随落点一起给的 `mcp` 方言声明 `path`（条目挂哪个对象路径，缺省 `['mcpServers']`；数组文件不写）、`format`（缺省 `json`）、`list`（文件顶层是数组时的合并规则：`field` 放条目、`ownerPrefix` 认领条目 `id`）、`entry(spec, ctx)`（把通用 spec 转成该宿主的条目形状；`ctx.serverName` 是同一次安装里去过重的名字）与可选的 `file`（只覆盖文件名，覆盖不了「这个范围写哪个文件」——那属于落点）。计划动作上对应 `path` / `paths` / `entryId` / `configPath` / `format` / `list` 这些可选字段，`spec` 已经是转好的条目；`entryId` 是条目在文件里的标识（对象文件里是合并用的键，数组文件里是条目自己的 `id`），不写就用 `resource`。不写方言就是 JSON `mcpServers` + spec 原样。宿主注册项的 `project` 还可以是 `'full'`（缺省，项目里注册技能、指令与 MCP）/ `'pointer'`（项目里只写指路块，不注册 skill，安装时提示；dsh）/ `false`（没有项目级落点，`pal install --project` 直接拒绝，只能装进 home；hermes）。dsh attached 的 MCP 条目落到 `<home>/profiles/<profile>/cordis.patch.yml` 里已有的每一个 profile（见 concepts 的 attached 支持列表）。
 
@@ -193,11 +195,11 @@ resources:
 
 - `delete` 只删单个文件（`modify` 用它删掉上游带的文件或整段命中的文件）；目标不存在算 `noop`，不失败，也不进 `written`——卸载不会去恢复它，回滚由快照负责。
 
-- `register.mcp` 在 `.toml` 目标上写带标记的 `[mcp_servers.<id>]` 托管块，卸载只摘自己那段。
+- `register.mcp` 在 `.toml` 目标上写带标记的 `[mcp_servers.<id>]` 托管块，卸载只摘自己那段（同样逐字节保留块外内容）。
 - `state.dir` 只建目录；清单里的 `state` 块决定路径与 `retain`，目录不参与 `written`、不随快照回滚删除。
 - `exec` 带 `command/args/cwd/env/timeout` 与 `approval: required`：计划里永远标待批准，执行层必须显式 `--allow-exec` 才跑。退出码非零算失败，触发整次安装回滚。`undo` 目前只作记录，不自动执行。
 
-`excluded` 记录没进计划的资源，`reason` 两种：`optional-unmet`（可选资源缺依赖，级联跳过）、`host-managed`（调用方按资源类型跳过，不进安装计划）。它们不进动作列表，但必须在计划里可见，否则「为什么没装」无从查起。
+`excluded` 记录没进计划的资源，`reason` 两种：`optional-unmet`（可选资源缺依赖，级联跳过）、`host-managed`（调用方按资源类型跳过，不进安装计划）。它们不进动作列表，但必须在计划里可见。
 
 能力令牌统一写成 `<form>/<name>@<major>`：`form` 是闭集 `tool` / `skill` / `content` / `config`，表示能力的消费形态、不是资源类型；`name` 匹配 `[a-z][a-z0-9-]*`，只描述能做什么；`major` 是从 1 起的正整数，主版本不同就视为不兼容的两种能力（目前只有精确匹配，没有范围）。资源的 `provides` / `needs` 共用这套写法，schema 用同一个正则 `^(tool|skill|content|config)/[a-z][a-z0-9-]*@[1-9][0-9]*$`。
 
@@ -225,7 +227,7 @@ resources:
    - 清单里的资源来源先按 `resolved` 归一（有 pin 过的 source / integrity 就用它），于是「作者清单 + 锁」和「pin 过的清单 + 锁」算出同一个哈希；
    - `resolved` 每项只取 `{id, type, source, integrity}`，丢掉 `resolvedAt`（生成时刻不是内容），并按 `id` 升序排列；
    - 序列化用 `canonicalize`（递归键排序、丢 undefined），sha256 写成 `sha256-<base64>`。
-   - **安装宿主不进这个哈希**：清单不声明宿主支持集，「这次装到平铺目录还是某个宿主」是安装期参数；同一份内容装到任何宿主，`contentHash` 相同。
+   - **安装宿主不进这个哈希**：同一份内容装到任何宿主，`contentHash` 相同。
 3. `checkLockConsistency(lock, manifest)` 是「锁 ↔ 清单」的唯一判据，只返回 `ok` / `mismatch` / `missing` 三档。没有 `contentHash` 的锁按 `mismatch` 报（无效锁），要求重跑 `packhub lock`。
 4. `resolved[].source` 是**解析后**的引用：github 分支 / tag 换成 40 位 commit，npm 范围 / tag 换成具体版本，pypi 换成具体版本。
 5. `integrity` 来自清单、npm 的 `dist.integrity`、https 下载后的 sha256 或 PyPI 的 sha256；解析不出来就是 `null`，读方不得把 `null` 当「已验证」。
@@ -274,7 +276,7 @@ resources:
 1. 每个包一条记录，键是 `name@version`；升级时旧版本记录并入新 key，不留旧 key。
 2. `written` 是这个包**拥有**的文件集合（跨多次安装取并集），每条是 `{ path, base }`：`root` 相对安装根、`home` 相对 `record.home`、`absolute` 原样（必须是绝对路径）。一个 `register.mcp` 落到多个文件时，每个文件各记一条（同一个 `key`，按 `paths` 展开）。卸载据此删除；共享文件（MCP 配置 / 指令块）按计划快照里的 key / 块 id 摘除，不整文件删。
 3. `home` 是这次安装的宿主 home 段（绝对路径）。没有 home 的项目 / 平铺安装不写这个字段；解析 `base: 'home'` 的路径时缺它直接报错，不猜一个目录。
-4. `plan` 是该次安装的计划快照，形如 `PlanSnapshot`：可选 `harness`（平铺目录时不出现）/ `planHash` / `actions` / `verify` / `excluded`，**没有** `apiVersion` 与 `pack`（那两个字段只属于完整 plan）；`diff`、`update`、`planOutputs` 只需要这一份。不参与任何哈希。升级时的旧产物清理（`pruneRemoved`）只按上一版这份快照算：私有的整份删、共享配置按 key / 块摘。旧 state 没有 `plan` 时**不做清理**（不退化成按 `written` 整文件删），由调用方报一条 warning；那份 `written` 里的旧路径会留到下一次重装。
+4. `plan` 是该次安装的计划快照，形如 `PlanSnapshot`：可选 `harness`（平铺目录时不出现）/ `planHash` / `actions` / `verify` / `excluded`，**没有** `apiVersion` 与 `pack`（那两个字段只属于完整 plan）；`diff`、`update`、`planOutputs` 只需要这一份。不参与任何哈希。升级时的旧产物清理（`pruneRemoved`）只按上一版这份快照算：私有的整份删、共享配置按 key / 块摘。旧 state 没有 `plan` 时**不做清理**，由调用方报一条 warning；那份 `written` 里的旧路径会留到下一次重装。
 5. `stateDirs` 记录清单 `state` 块声明的目录；这些目录不进 `written`、不进版本镜像、不被快照回滚删除。
 6. `generations` 每次安装追加一条，更早的会被裁掉（保留策略在 `install.ts`）；`existed` / `created` 是回退的依据。安装根之外的绝对路径记在 `existedExternal` / `createdExternal`（安装前复制进快照目录的 `external/`），rollback 与失败回滚同样恢复 / 删除它们。
 7. **旧 state 兼容读**：更早的 `written` 是 `string[]`，读端按 `base: 'root'` 归一，不因为读而重写文件；只有下一次真正写 state 时才变成新形状。
@@ -319,7 +321,7 @@ registry 的索引，`search` / `install` / `update` 只读它。
 - `verified`：这个包的**每个**版本都有 `verify.json`、`ok: true` 且报告里的 `contentHash` 与按锁的 `resolved` 重算的 `contentHash` 一致（整包都 verified 才标 verified）。
 - `community`：其余；有报告但对不上会给 warning，按 community 处理。
 
-清单派生的展示字段（`title` / `description` / `license` / `homepage` / `authors` / `keywords`）取 `latest` 那个版本的清单；`signers` 只收该版本 `verify.json` 里 `ok: true` 的 key；清单没写的字段写 `null` 或空数组，读方不用猜。索引没有 `targets` 字段：清单不声明支持集，装到哪个宿主是使用者在安装时选的参数。
+清单派生的展示字段（`title` / `description` / `license` / `homepage` / `authors` / `keywords`）取 `latest` 那个版本的清单；`signers` 只收该版本 `verify.json` 里 `ok: true` 的 key；清单没写的字段写 `null` 或空数组，读方不用猜。索引没有 `targets` 字段。
 
 不变量：
 
@@ -353,10 +355,10 @@ registry 的索引，`search` / `install` / `update` 只读它。
 
 - **漂移段（`pal verify`）**：在已装目录里按 state 里的安装记录查磁盘现状——写过的文件/链接在不在、指令托管块、配置里登记的 MCP 条目（按计划的 `configPath` / `format`）、宿主侧 MCP 登记、`state` 目录、激活指针。不读清单，也不需要作者声明。
 - **自动派生**：检查段从计划自动生成——带 `integrity` 的 `write` 动作生成一条 `knowledge-integrity`；`packhub verify --probe-mcp` 时每个 `register.mcp` 生成一条 `mcp-ready`。派生项排在作者 `verify` 项之后；`knowledge-integrity` 与作者写了同一 `resource` + `integrity` 的项不重复，`mcp-ready` 按 resource 去重。
-- **作者声明**：清单 `verify` 数组只写计划推不出来的检查——`command`（脚本 self-test）与 `scenario`（宿主语义，要真跑一次）。`file-exists` / `config-key` 仍支持，但它们的覆盖与漂移段重叠，属于重复兜底，不再推荐手写；`knowledge-integrity` / `mcp-ready` 字段仍在 schema 里，通常也不用写（期望哈希来自资源声明的 `integrity`，MCP 规格来自计划）。
+- **作者声明**：清单 `verify` 数组只写计划推不出来的检查——`command`（脚本 self-test）与 `scenario`（宿主语义，要真跑一次）。`file-exists` / `config-key` 仍支持，不再推荐手写；`knowledge-integrity` / `mcp-ready` 字段仍在 schema 里，通常也不用写（期望哈希来自资源声明的 `integrity`，MCP 规格来自计划）。
 - `scenario.harness` 是运行期注册的宿主 id，形状匹配 `^[a-z][a-z0-9-]*$`。schema 不静态列宿主名单；实际能选哪些由 kernel 的注册表决定，没注册的 id 在计划 / 检查期报错。
 - `pal install` 装后自动复核包含派生项（只读）；`publish` 门禁在干净目录里跑清单检查 + 派生段（不受装后只读子集的限制）。
-- `--probe-mcp` 只影响这一次 `packhub verify`：对计划里每个 MCP server 真发一次 `initialize`（stdio 起进程 / http 发请求），默认关闭——起进程或联网有副作用与耗时。
+- `--probe-mcp` 只影响这一次 `packhub verify`：对计划里每个 MCP server 真发一次 `initialize`（stdio 起进程 / http 发请求），默认关闭。
 
 ## 5.6 Health 报告（`pal health --json`）
 
@@ -369,7 +371,10 @@ registry 的索引，`search` / `install` / `update` 只读它。
     "name": "…",
     "status": "installed",
     "ok": true,
-    "checks": [{ "name": "mcp", "status": "warn", "detail": "…" }],
+    "checks": [
+      { "name": "status", "status": "ok", "detail": "记录状态 未启动（installed）" },
+      { "name": "mcp", "status": "warn", "detail": "…" }
+    ],
     "mcp": { "servers": 1, "wired": false, "scope": "web", "file": "…", "outOfScope": ["desktop"] },
     "mcpMissing": ["profiles/web/cordis.patch.yml:pal-mcp-markdownlint"]
   }
@@ -377,6 +382,8 @@ registry 的索引，`search` / `install` / `update` 只读它。
 ```
 
 - `ok`：没有任何 `checks[].status === 'fail'`；`warn` 不阻断。
+- `status`：`checkInstance` 必推的一条，读记录自己的状态——`failed` / `broken` → `fail`（detail 用 `lastError.message`；没有就用 `lastExit` 的退出码与时间）、`installing` → `warn`（安装未完成）、其余 `ok`（未知字符串原样写进 detail，不猜）。`ok: false` 可能只来自这一条。
+- 退出码：`pal health` 有任何一条不健康就退 1（多条实例时任意一条即 1）；stdout 形状不变（`--json` 仍是数组，带 `--hosts` 时是 `{...hostDiscovery, instances}`），解析方要允许非零退出、照常读 stdout。
 - `mcp`：`servers` 是计划里登记过的 MCP 条目数（去重），`wired` 是 scope 内一个都不缺；`file` 单文件、`files` 多文件，都是查过的 profile patch。
 - 只有 attached dsh 带 `scope` 与 `outOfScope`：`scope` 是记录里的 `profile`，没记就是 `"all"`；`outOfScope` 是当前磁盘上存在、但不在 scope 里的 profile 名，没有时不出现。scope 外的 profile **不参与** `mcpMissing`——它们只是还没装，不是漂移。
 - `mcpMissing`：`<相对 home 的路径>:<条目 id>`，只在 scope 内缺 `pal-mcp-*` 条目时出现；对应 `checks` 里一条 `warn`，不把实例判成故障。
@@ -391,17 +398,17 @@ registry 的索引，`search` / `install` / `update` 只读它。
 ```
 
 - 签的是 `{pack, contentHash}`：`pack` 是 `name@version`，`contentHash` 是清单 + 解析后引用的规范化哈希（口径见 §3 / kernel `lock.ts` 的 `contentHashOf`）。清单里任何影响内容的改动都会让签名失效，改注释不影响；安装宿主不在载荷里——同一份内容装到哪个宿主都是这个签名。
-- 放独立文件而不是写进 `packhub.yaml`：版本目录的清单哈希不能因为「补一个签名」而变化。
+- 放独立文件，不写进 `packhub.yaml`。
 - `.phub` 归档会带上这个文件；`verify.json` 里记录每个签名的校验结果。
 - **verified 不证明是谁发的**，签名才回答来源。
 
 ## 7 归档（`.phub`）
 
-`.phub` 是包离开作者目录后的样子：一个 tar.gz，解开就是 Pack 根目录。默认 `vendored`，自包含——清单、锁、签名（有的话）加上包目录下所有顶层条目都装进去，`.packhub`、`node_modules`、`.git`、`dist` 和旧归档不装，装的时候不用再取包内容。
+`.phub` 是包离开作者目录后的样子：一个 tar.gz，解开就是 Pack 根目录。默认 `vendored`，自包含——清单、锁、签名（有的话）加上包目录下所有顶层条目都装进去，`.packhub`、`node_modules`、`.git`、`dist` 和旧归档不装。
 
 除非作者有理由改写这条默认：`reference` 只装清单、锁和签名，安装时联网取制品。这种包不能有 `./` 来源——那些字节不在归档里，装到写文件那一步一定失败，所以打包时直接拒绝。
 
-归档只能从版本目录打。发布、`registry:pack`、重锁都走 `packVersionArchive`，不从包源目录打：源目录的锁可能还没刷新，打出来的东西会和索引对不上。这样归档里的清单、锁和 `verify.json`，跟版本目录里的是同一份。
+归档只能从版本目录打。发布、`registry:pack`、重锁都走 `packVersionArchive`，不从包源目录打。归档里的清单、锁和 `verify.json` 与版本目录是同一份发布内容；行尾 / 缩进可以不同——门禁只比 `contentHash` 与 `ok` 这几个值，不比字节。
 
 发布前门禁会再核一遍：归档和版本目录的锁 `contentHash` 必须相等，报告的 `ok` 和 `contentHash` 必须相等，版本目录有报告时归档不能缺；对不上、缺锁、缺报告都是 error。只比这几个值，不比字节——行尾、缩进不同不算问题。
 
@@ -410,5 +417,5 @@ registry 的索引，`search` / `install` / `update` 只读它。
 ## 8 版本策略
 
 - `plan` / `lock` / `state` / `index` 各自独立升版本；读方遇到不认识的 `apiVersion` 主版本必须拒绝，不得猜测。`index` 的版本号由 kernel 的 `INDEX_API_VERSION` 单点给出：`readIndex` 比它，遇到不认识的值拒绝。
-- **格式 v0 期间没有任何兼容承诺**：字段可以增、可以改语义、可以删。读方按当前形状严格校验——缺字段、多出字段、缺 `apiVersion`、主版本不认识的文件一律判无效（锁判 `mismatch`、报告判 error、registry 门禁报 error），不做旧形状特判、不写迁移。唯一例外是 `state.written` 的旧 `string[]`：它按 `base: 'root'` 兼容读（见 §4 第 7 条），因为 state 是本机缓存、卸载要能继续工作。
+- **格式 v0 期间没有任何兼容承诺**：字段可以增、可以改语义、可以删。读方按当前形状严格校验——缺字段、多出字段、缺 `apiVersion`、主版本不认识的文件一律判无效（锁判 `mismatch`；index / state / 签名 / 信任 / 凭据 / 版本记录按各自读端拒绝；`verify.json` 只按 `ok` 与 `contentHash` 判定，不校验 `apiVersion`），不做旧形状特判、不写迁移。唯一例外是 `state.written` 的旧 `string[]`：它按 `base: 'root'` 兼容读（见 §4 第 7 条）。
 - 产品 0.0.2 起，registry 里的包**必须**有 lock；要 `verified` 还必须有对得上的 verify 报告。

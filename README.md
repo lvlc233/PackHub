@@ -100,6 +100,7 @@ pnpm pal config <home> --name <新名字>    # 给 home 改名
 | `packages/registry` | 发布、索引生成、门禁 |
 | `packages/launcher` | PAL：home 内核（managed / attached、启停与看护、体检、基线）与安装 target 命令 |
 | `apps/local` | `packhub` 命令（生产与 Pack 目录预览） |
+| `apps/pal-desktop` | PAL 桌面端（Electron）：实例 / 安装 / 整合包 / 项目 / 宿主 / 设置；设计与验收见该目录的 `README.md`、`docs/design-system.md`、`CONTRACT.md` |
 
 ## 本地开发
 

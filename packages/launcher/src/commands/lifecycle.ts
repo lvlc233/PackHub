@@ -3,6 +3,7 @@ import { defineCommand } from 'citty';
 import pkg from '../../package.json' with { type: 'json' };
 import type { LaunchMode } from '@packhub/kernel';
 import { requireInstance, writeInstance, type InstanceRecord } from '../index.ts';
+import { statusLabel } from '../catalog.ts';
 import { activeEntries } from '../active.ts';
 import { openInBrowser } from '../browser.ts';
 import { coreCall } from '../coreClient.ts';
@@ -78,11 +79,13 @@ export const start = defineCommand({
       }
       id = actives[0]!.record!.id;
     }
-    const rec = requireInstance(id);
+    // --list-modes 只读：查记录按纯读走；真正启动才用写命令的默认（隔离坏记录）
+    const listModes = Boolean(args['list-modes']);
+    const rec = requireInstance(id, { quarantine: !listModes });
     const adapter = requireAdapter(rec.harness);
 
     // --list-modes：只看表，不启动、不拉起 core
-    if (args['list-modes']) {
+    if (listModes) {
       printModes(rec, adapter, Boolean(args.json));
       return;
     }
@@ -309,7 +312,8 @@ export const ps = defineCommand({
     }
     if (report.instances.length === 0) console.log('没有在跑的实例');
     for (const item of report.instances) {
-      const state = item.stale ? 'stale' : 'running';
+      // 状态列给人读用中文；stale 是 ps 派生的布尔，不在这张表里，原样打
+      const state = item.stale ? 'stale' : statusLabel(item.status);
       console.log(
         `${state}\t${item.id}\t${item.name}\t${item.harness}\tpid ${item.pid ?? '-'}\tport ${item.port ?? '-'}\t${item.uptime}`,
       );
@@ -350,7 +354,7 @@ export const health = defineCommand({
   meta: {
     name: 'health',
     description:
-      '体检：默认查实例（进程、端口、home、基线漂移、MCP 接线）；--hosts 先打宿主发现；--leftovers 只列隔离区/失败现场/归档区',
+      '体检：默认查实例（状态、进程、端口、home、基线漂移、MCP 接线），有 fail 时退出码 1；--hosts 先打宿主发现；--leftovers 只列隔离区/失败现场/归档区',
   },
   args: {
     target: { type: 'positional', required: false, description: '实例 id 或名字；不写就全查' },
@@ -379,6 +383,8 @@ export const health = defineCommand({
     }
     const discovered = args.hosts ? hostDiscovery() : undefined;
     const reports = args.target ? [await checkInstance(String(args.target))] : await checkAll();
+    // 有 fail 的检查就退 1（多条实例时汇总：任意一条不健康即 1）；stdout 形状不变，--json 照常打印
+    if (reports.some((report) => !report.ok)) process.exitCode = 1;
     if (args.json) {
       console.log(
         JSON.stringify(discovered ? { ...discovered, instances: reports } : reports, null, 2),
@@ -404,7 +410,7 @@ export const health = defineCommand({
       return;
     }
     for (const report of reports) {
-      console.log(`${report.ok ? '✓' : 'x'} ${report.name}\t${report.status}`);
+      console.log(`${report.ok ? '✓' : 'x'} ${report.name}\t${statusLabel(report.status)}`);
       for (const check of report.checks) console.log(`  [${check.status}] ${check.name}: ${check.detail}`);
       // 记录 scope 外的 profile 不是漂移：单独一行说明没装，并给装进它的下一步
       if (report.mcp?.outOfScope?.length) {
@@ -431,7 +437,8 @@ export const logs = defineCommand({
     json: { type: 'boolean', default: false },
   },
   run({ args }) {
-    const rec = requireInstance(requireTarget(args.target));
+    // 看日志是只读命令：坏记录只影响列表，不在 logs 路径隔离
+    const rec = requireInstance(requireTarget(args.target), { quarantine: false });
     if (args.events) {
       const events = readEvents(rec.root, 100);
       console.log(args.json ? JSON.stringify(events, null, 2) : events.map((e) => JSON.stringify(e)).join('\n'));

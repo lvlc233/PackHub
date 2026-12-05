@@ -1,0 +1,135 @@
+// 契约的静态检查：主进程/预加载/页面结构必须满足 CONTRACT §2/§4/§5。
+// 这些检查不启动 Electron，作为 gate（端到端）的前置；代码结构不合规时这里先红。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { repoRoot, readRepoFile } from './_helpers.mjs';
+
+const PAL_METHODS = [
+  'list',
+  'start',
+  'stop',
+  'restart',
+  'update',
+  'remove',
+  'install',
+  'adopt',
+  'modes',
+  'health',
+  'hosts',
+  'packs',
+  'pickDirectory',
+  'pickFile',
+  'scanProject',
+  'dataHome',
+  'core',
+  'appInfo',
+  'openPath',
+  'openExternal',
+  'revealLogs'
+];
+
+function exists(rel) {
+  return fs.existsSync(path.join(repoRoot, rel));
+}
+
+test('main.js：单实例锁、窗口打开策略、安全 webPreferences', () => {
+  const src = readRepoFile('main.js');
+  assert.match(src, /requestSingleInstanceLock\s*\(/, 'main.js 必须调用 app.requestSingleInstanceLock()');
+  assert.match(src, /setWindowOpenHandler\s*\(/, 'main.js 必须用 setWindowOpenHandler 拒绝新窗口');
+  assert.match(src, /shell\.openExternal\s*\(/, 'main.js 外部链接必须走 shell.openExternal');
+  assert.match(src, /contextIsolation\s*:\s*true/, 'contextIsolation 必须为 true');
+  assert.match(src, /nodeIntegration\s*:\s*false/, 'nodeIntegration 必须为 false');
+  assert.match(src, /sandbox\s*:\s*true/, 'sandbox 必须为 true');
+});
+
+test('preload：新方法逐个出现在 §5 表里，且仍只暴露 window.pal（v3）', () => {
+  const src = readRepoFile('preload.js');
+  const added = ['update', 'remove', 'adopt', 'modes', 'pickFile'];
+  const missing = added.filter((name) => !new RegExp(`\\b${name}\\s*:`).test(src));
+  assert.deepEqual(missing, [], `preload.js 缺少这些新方法: ${missing.join(', ')}`);
+  assert.match(src, /pickDirectory:\s*\(opts\)\s*=>/, 'pickDirectory 必须能收到 {title}');
+  assert.match(src, /error\.output/, '失败的 reject 对象必须透传 output（UI 的「完整输出」区）');
+  const exposed = [...src.matchAll(/exposeInMainWorld\s*\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+  assert.deepEqual(exposed, ['pal'], 'preload 只能暴露 window.pal');
+});
+
+test('state.js：只做显示映射，不再归一化/改写记录字段（§4.1）', () => {
+  const src = readRepoFile('renderer/state.js');
+  assert.doesNotMatch(src, /export\s+function\s+normalizeInstance/, '状态归一化在 services/records.js，state.js 不许再有第二层');
+  assert.doesNotMatch(src, /normalizeDefaultMode|DEFAULT_MODES/, '全局默认启动模式已删除（§4.3/§6.8：模式属于实例）');
+  assert.doesNotMatch(src, /status\s*:\s*normalize\w*\(/, 'state.js 不许重写记录里的 status 字段');
+  for (const name of ['statusView', 'statusLabel', 'restartLabel', 'pidView', 'healthConclusion']) {
+    assert.match(src, new RegExp(`export\\s+(async\\s+)?function\\s+${name}\\b`), `state.js 应导出 ${name}`);
+  }
+});
+
+test('main.js：IPC 表包含 v3 新命令；openPath/revealLogs 失败要抛不吞（§5）', () => {
+  const src = readRepoFile('main.js');
+  const missing = ['update', 'remove', 'adopt', 'modes', 'pickFile'].filter(
+    (name) => !new RegExp(`^\\s*${name},`, 'm').test(src)
+  );
+  assert.deepEqual(missing, [], `main.js 的 METHOD_TABLE 缺少: ${missing.join(', ')}`);
+  assert.doesNotMatch(src, /return\s*\{\s*ok:\s*!error/, 'openPath/revealLogs 不许再把 shell 的错误静默翻成 {ok:false}');
+  assert.match(src, /open-failed/, '打开失败要抛 PalCliError("open-failed")');
+});
+
+test('services/records.js 是唯一记录归一化点（main.js 只调它）', () => {
+  const main = readRepoFile('main.js');
+  assert.match(main, /records\.normalizeInstance/, 'main.js 应通过 records.normalizeInstance 归一化');
+  const records = readRepoFile('services/records.js');
+  for (const field of ['harnessVersion', 'lastError', 'lastExit', 'origin', 'launchMode', 'launchProfile']) {
+    assert.match(records, new RegExp(`source\\.${field}\\b`), `records.js 必须在归一化里保留 ${field}（§4.1）`);
+  }
+});
+
+test('preload + services：§5 全表的方法名都有实现', () => {
+  const src = readRepoFile('preload.js');
+  const serviceSrc = fs.existsSync(path.join(repoRoot, 'services'))
+    ? fs
+        .readdirSync(path.join(repoRoot, 'services'))
+        .filter((f) => f.endsWith('.js'))
+        .map((f) => fs.readFileSync(path.join(repoRoot, 'services', f), 'utf8'))
+        .join('\n')
+    : '';
+  const joined = `${src}\n${serviceSrc}`;
+  assert.match(joined, /exposeInMainWorld\s*\(\s*['"]pal['"]/, 'preload 必须 exposeInMainWorld("pal", ...)');
+  const missing = PAL_METHODS.filter((name) => !new RegExp(`\\b${name}\\b`).test(joined));
+  assert.deepEqual(missing, [], `preload/services 里缺少这些 pal 方法: ${missing.join(', ')}`);
+});
+
+test('index.html：CSP 保持 default-src self，无 unsafe-eval', () => {
+  const src = readRepoFile('renderer/index.html');
+  assert.match(src, /Content-Security-Policy/i, 'index.html 必须有 CSP');
+  assert.match(src, /default-src\s+'self'/, "CSP 必须包含 default-src 'self'");
+  assert.doesNotMatch(src, /unsafe-eval/, 'CSP 不允许 unsafe-eval');
+  assert.match(src, /script-src\s+'self'/, "CSP script-src 应为 'self'");
+});
+
+test('pages：五个分区各有 render(ctx)，与 CONTRACT §5 一致', () => {
+  const pages = ['instances', 'packs', 'projects', 'hosts', 'settings'];
+  const missingFiles = pages.filter((p) => !exists(`renderer/pages/${p}.js`));
+  assert.deepEqual(missingFiles, [], `缺少页面模块: ${missingFiles.map((p) => `renderer/pages/${p}.js`).join(', ')}`);
+  for (const p of pages) {
+    const src = readRepoFile(`renderer/pages/${p}.js`);
+    assert.match(src, /export\s+(async\s+)?function\s+render\b/, `renderer/pages/${p}.js 必须导出 render(ctx)`);
+  }
+});
+
+test('renderer 不直接使用 Node API（无 require/process 全局）', () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(path.join(repoRoot, dir), { withFileTypes: true })) {
+      const rel = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(rel);
+      else if (entry.name.endsWith('.js')) files.push(rel);
+    }
+  };
+  if (exists('renderer')) walk('renderer');
+  for (const rel of files) {
+    const src = readRepoFile(rel);
+    assert.doesNotMatch(src, /(^|[^.\w])require\s*\(\s*['"]/, `${rel} 不应在渲染进程 require()`);
+    assert.doesNotMatch(src, /ipcRenderer/, `${rel} 不应直接使用 ipcRenderer（走 preload 白名单）`);
+  }
+});

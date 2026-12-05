@@ -1,9 +1,9 @@
 ---
 kind: decision
 summary: 有意为之的取舍
-verified: 2026-11-25
+verified: 2026-12-05
 decay: 365
-review: 任何一条的前提变了（跨包引用进格式 v0、清单字段增删、锁形状或签名载荷变化、接线规则再变、检查派生规则再变、安装参数或落点归属改名、dsh attached 的 profile 语义变化、升级清理的依据与撤销方式再变、patch 文件的编辑策略再变、路径基准或 state.written 形状再变、安装对象或命令族边界再变、命令层再出现例外、加 mac 门禁、命令面收缩、启动模式语义变化、dsh app 启动的适用范围变化）
+review: 任何一条的前提变了（跨包引用进格式 v0、清单字段增删、锁形状或签名载荷变化、接线规则再变、检查派生规则再变、安装参数或落点归属改名、dsh attached 的 profile 语义变化、升级清理的依据与撤销方式再变、patch 文件的编辑策略再变、路径基准或 state.written 形状再变、安装对象或命令族边界再变、命令层再出现例外、加 mac 门禁、命令面收缩、启动模式语义变化、dsh app 启动的适用范围变化、health 的判据或退出码变化、只读命令的隔离策略变化）
 ---
 
 # PackHub 的取舍
@@ -42,16 +42,6 @@ review: 任何一条的前提变了（跨包引用进格式 v0、清单字段增
 
 代价：装到不合适的宿主不再在计划期被拦——资源与清单都不声明安装形态，计划里没有任何声明可对。要么装完在 `verify` 暴露，要么按该宿主的落点表装出一份作者没验证过的结果。给已发布包加宿主不再需要发新版本：同一份内容、同一把锁、同一个签名可以按新宿主装（落点由该宿主的适配表决定）。索引和锁里都不再有「这包支持哪些宿主」，用户与读端只能直接按宿主试，无法先筛。签名只证明内容、不再证明某个宿主的安装结果——换宿主不会让签名失效；`diff` 没有锁里的旧计划可读，只能读 state 里安装时留下的 `PlanSnapshot`（没装过就没有旧计划，`diff` 要求先安装）；`verify` 在项目根也按 state 快照复核，包目录模式则现算；发布门禁只验平铺目录这一形态，其余宿主的安装行为只有单测；没有 `contentHash` 的锁是无效锁，registry 门禁报 error（`build.ts` 的 `buildIndex`），必须重跑 `packhub lock`（原来有签名的还要重签）。
 
-### 安装参数改名 harness、dir 退出枚举，PAL 用 kind
-
-上一条把安装形态收进安装期后，参数仍叫 `--target`，枚举里混着中性落点 `dir` 与三个宿主名。`dir` 不是宿主，只是平铺落点表的名字；写成 `--target dir` 会让人以为 `dir` 是某种宿主形态，作者命令里出现 `--target` 也容易被读成内容层参数。
-
-现在 `--harness` 只选宿主：`packhub plan` / `verify` 与 `pal install` 用它，取值是注册表里的宿主名（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes`）；不写就是平铺目录，计划里没有 `harness` 字段。PAL 的环境形态另用 `--kind`：`install --new` 只接受宿主名，`dir` 只出现在 `adopt`（接管已有目录）里；`instance.json` 仍记 `harness` 字段（值含 `dir`），记录格式不动。
-
-没选另一条：保留 `--target` 并把 `dir` 留在枚举里，或让两个命令族统一叫 `--harness`。留 `--target` + `dir` 等于让一个参数同时回答「装到哪个宿主」和「要不要平铺」，每处调用都要先解释 `dir` 不是宿主；统一叫 `--harness` 则 PAL 的 `dir` 得假装成宿主名，环境记录与落点表也要跟着改词。两个命令族用不同参数名是有意的：packhub 的参数决定「内容按哪张落点表物化」，PAL 的参数决定「环境是什么形态」；同名会把这两个概念重新混在一起。
-
-代价：`plan` 与 `PlanSnapshot` 的形状变了（`target` 换成可选的 `harness`），`planHash` 随之变化——registry 里已发布的包要重锁、重跑 verify 并重建索引，否则锁、报告与当前代码算出的计划对不上。同一轮把清单插值命名空间从 `${target.*}` 改成 `${layout.*}`：旧写法在计划期找不到键，报 `undefined-variable`，已发布清单要原地改并重锁。两个命令族各用一套词，文档与 `--help` 要各讲一次，从 `--harness` 切到 PAL 的人得换一个词。
-
 ### 宿主注册表：核 + 每宿主模块
 
 一个宿主要回答的问题分散在几处：落点表（文件写到哪）、环境 home 与环境变量、可执行名与版本参数、凭据文件、指令文件名、启动模式表、探针配方。上一版把静态知识收进 kernel 的一张 `HARNESSES` 大表（`HARNESS_IDS` / `LAYOUT_VARS` 从表派生，加宿主 = 表里加一行、`Record` / `keyof` 编译期卡完备）。表变大之后，所有宿主的启动模板与探针逻辑挤在同一个文件里，改一个宿主也要在同一处翻，而探针配方还留在 runtime——「加宿主」的边界仍然不是一个模块。
@@ -82,13 +72,13 @@ review: 任何一条的前提变了（跨包引用进格式 v0、清单字段增
 
 ### 宿主的项目落点有三态：full / pointer / false
 
-宿主注册项原来隐含「每个宿主都能装进项目目录」：`pal install --project` 只要给 `--harness` 就按落点表物化。实际有两种例外：dsh 的技能与 MCP 挂在 profile（全局），项目里只能写指路块；hermes 只有全局目录（`~/.hermes`，Windows `%LOCALAPPDATA%\hermes`，`HERMES_HOME` 可改），技能在 `<home>/skills`、MCP 在 `<home>/config.yaml`，没有项目级落点，硬装进项目只会写出一份宿主不会读的文件。
+宿主注册项原来隐含「每个宿主都能装进项目目录」：`pal install --project` 只要给了宿主就按落点表物化。实际有两种例外：dsh 的技能与 MCP 挂在 profile（全局），项目里只能写指路块；hermes 只有全局目录（`~/.hermes`，Windows `%LOCALAPPDATA%\hermes`，`HERMES_HOME` 可改），技能在 `<home>/skills`、MCP 在 `<home>/config.yaml`，没有项目级落点，硬装进项目只会写出一份宿主不会读的文件。
 
-现在 `HarnessSpec.project` 是三态：`full`（缺省，项目里注册技能、指令与 MCP）、`pointer`（项目里只写指路块，技能留在全局，安装时提示「要注册用 --new 建环境」；dsh）、`false`（没有项目级落点，`--project` 直接拒绝，提示用 `pal install … --new --kind <id> --name <名字>` 建环境；hermes）。
+现在 `HarnessSpec.project` 是三态：`full`（缺省，项目里注册技能、指令与 MCP）、`pointer`（项目里只写指路块，技能留在全局，安装时提示「要注册用默认 target 建 managed home」；dsh）、`false`（没有项目级落点，`--project` 直接拒绝，提示用 `pal install <来源> --host <id>` 建 managed home；hermes）。
 
 没选另一条：把 dsh 当 full 硬注册技能，或让 `pal install` 也能装进全局 home / 强制所有宿主都提供项目落点。dsh 的技能与 MCP 在 profile 里，项目里注册一份是第二真相，宿主要么不读、要么两处打架；让 install 装全局 home 则把「装进一个目录」的对象扩大到 home，安装 / 卸载 / 回滚都要处理「没有 state 的全局目录」，和 PAL 的环境边界打架；给 hermes 编造项目落点，装出来的东西没人读。
 
-代价：同一个包在项目里与在环境里能力不同——dsh 的 `--project` 只有指路块，技能要注册得 `--new` 建环境，用户得知道 `pointer` 存在；hermes 用不了项目工作流（`--project` / `pal verify --project` / `pal update --project` 都不适用），只能在环境上装和跑，项目内联调得先建环境。三态是新字段，文档与 `--help` 都要解释「哪些宿主只能建环境」；这轮三个新宿主还没登记凭据清单（`credentialFiles` 为空），备份 / 归档不会剥离它们的凭据，是已知欠账。
+代价：同一个包在项目里与在 home 里能力不同——dsh 的 `--project` 只有指路块，技能要注册得建 managed home，用户得知道 `pointer` 存在；hermes 用不了项目工作流（`--project` / `pal verify --project` / `pal update --project` 都不适用），只能在 home 上装和跑，项目内联调得先建 home。三态是新字段，文档与 `--help` 都要解释「哪些宿主只能建环境」；这轮三个新宿主还没登记凭据清单（`credentialFiles` 为空），备份 / 归档不会剥离它们的凭据，是已知欠账。
 
 ### 资源级 targets 与 requires.agent 删除
 
@@ -130,25 +120,13 @@ review: 任何一条的前提变了（跨包引用进格式 v0、清单字段增
 
 ### 安装归 PAL：packhub 只做生产
 
-`packhub` 与 `pal` 按「生产 / 安装与运行」分：`packhub` 只碰 Pack 的生产面——清单、锁、打包、发布、签名，以及 Pack 目录里的预览（`plan` / `verify`），不写用户目录；装进项目、卸载、回滚、更新已装目录、建环境与起停看护都归 `pal`，项目安装与环境安装都在它这里。`pal install --new` 建环境并装包，目录形态的环境走 `pal adopt`；`pal audit`（现在并进 `pal list --history`）看安装审计（审计由 `pal install` / `pal update` 写），`pal health --hosts` 兼职宿主发现（装没装、版本、能不能起）。`packhub verify` 只验 Pack 目录（检查段）；`pal verify` 验已装目录（漂移 + 检查）。一条命令仍只对一个对象动手：`packhub` 的对象是 Pack，`pal` 的对象是项目或环境。
+`packhub` 与 `pal` 按「生产 / 安装与运行」分：`packhub` 只碰 Pack 的生产面——清单、锁、打包、发布、签名，以及 Pack 目录里的预览（`plan` / `verify`），不写用户目录；装进项目、卸载、回滚、更新已装目录、建 home 与起停看护都归 `pal`，项目安装与 home 安装都在它这里。`pal install` 不写 target 就建 managed 命名 home，`--home` 装进宿主全局目录（attached），`--project` 只写项目；接管已有目录走 `pal adopt`；`pal audit`（现在并进 `pal list --history`）看安装审计（审计由 `pal install` / `pal update` 写），`pal health --hosts` 兼职宿主发现（装没装、版本、能不能起）。`packhub verify` 只验 Pack 目录（检查段）；`pal verify` 验已装目录（漂移 + 检查）。一条命令仍只对一个对象动手：`packhub` 的对象是 Pack，`pal` 的对象是项目或环境。
 
-原来 `packhub install` / `uninstall` / `update` / `rollback` / `diff` 都挂在 `packhub` 下面（它也吃项目目录）。现在项目侧与环境侧的 `install` / `uninstall` / `verify` / `rollback` / `update` 都由 `pal` 承接，且都收同一组 target（`--project <目录>` 项目 / `--environment <环境>` 宿主的 home）：`--project` 只写文件与 `.packhub/state.json`，不建环境记录；`--environment` 写环境根，要求环境已停（verify 除外）。`create` 已删，建环境并装包走 `install --new`，目录形态走 `adopt`。`diff` 直接删掉——装了什么在 state 里，要和清单比就重新 `plan` / `pal verify`。`packhub audit` 也删了，改成 `pal audit`（审计是 pal 写的东西，看也归 pal；现在并进 `pal list --history`）；`pal doctor` 并入 `pal health --hosts`，health 默认查环境，加 flag 才附带宿主发现。`publish` 门禁里的干净安装仍由 runner 内部做，不走 CLI：它是发布流程的一步，不是用户装包。
+原来 `packhub install` / `uninstall` / `update` / `rollback` / `diff` 都挂在 `packhub` 下面（它也吃项目目录）。现在项目侧与 home 侧的 `install` / `uninstall` / `verify` / `rollback` / `update` 都由 `pal` 承接，且都收同一组 target（`--project <目录>` 项目 / `--home <路径|名字>` home）：`--project` 只写文件与 `.packhub/state.json`，不建 home 记录；`--home` 写 home 根，要求 home 已停（verify 除外）。`create` 已删，建 home 并装包走不写 target 的 `install`，目录形态走 `adopt`。`diff` 直接删掉——装了什么在 state 里，要和清单比就重新 `plan` / `pal verify`。`packhub audit` 也删了，改成 `pal audit`（审计是 pal 写的东西，看也归 pal；现在并进 `pal list --history`）；`pal doctor` 并入 `pal health --hosts`，health 默认查环境，加 flag 才附带宿主发现。`publish` 门禁里的干净安装仍由 runner 内部做，不走 CLI：它是发布流程的一步，不是用户装包。
 
 没选另一条：`packhub` 保留 `install`，按「项目 vs 环境」分两套入口，或让 `pal` 只做环境。前者要维持两份安装参数、两套退出码与两份文档，而「装进项目」会同时出现在两个命令族的帮助里；后者则让项目侧没有安装入口，`pal install --project` 这种「先装项目、再决定要不要建环境」的用法无处安放。分界线换成「生产 vs 安装与运行」后，用户只需要记：做包找 `packhub`，装和跑找 `pal`。
 
-代价：`pal` 的命令面变大——项目四件套、环境管理与起停看护、`audit` 与宿主体检挤在一个 CLI 里，`pal --help` 要同时讲项目、环境、本机状态三类事；README 的承诺从「一条命令装进新项目」改成「packhub 做包、pal 装和跑」，老用户得改习惯。`create` 消失：建环境并装包走 `install --new`；要目录形态的环境仍得先有目录再 `pal adopt`，比一步建多一步。`publish` 与 `pal` 各有一条安装路径：前者是门禁里的内部干净安装，后者是用户可见的安装，两条路径的检查范围不同（发布跑全部清单检查，`pal install` 装后复核只跑只读项），解释成本落在文档上。`packhub` 用户想装包还得多学一个 `pal` 入口。
-
-### 安装只有一个动词，作用域由 target 决定
-
-安装类命令原来按对象分：`pal install --into` 装项目、`pal install --instance` 装环境，`pal create` 建环境，`pal update --dir` 更新项目、`pal update <环境>` 更新环境。同一件事（把 Pack 装到某处）有多个动词与两套参数，`create` 还要单独回答「先建环境再装包」，`update --dir` 又和 `--instance` 分叉。
-
-现在 `pal install <来源>` 只有一个动词，target 三选一：`--project <目录> --harness <宿主>`（项目：宿主会打开的项目目录，只写这个目录）、`--environment <环境>`（环境：宿主的 home，写已有环境根；要求已停且还是空环境）、`--new --kind <宿主> --name <名字>`（新建环境再装，替代 `pal create`）。`uninstall` / `update` / `rollback` / `verify` 收同一组 target（`--project` / `--environment`），`update --dir` 删除。环境的写操作（install / uninstall / update / rollback）要求环境已停，`verify` 允许运行。
-
-宿主对项目落点分三态，target 名跟着定：`full` 在项目里注册技能、指令与 MCP；`pointer`（dsh）项目里只写指路块、技能留在全局，安装时提示「要注册用 --new 建环境」；`false`（hermes）没有项目级落点，`--project` 直接拒绝，只能 `--new` 建环境。项目是宿主会打开的目录，环境是宿主的 home——target 名不再用「目录 / 实例」这种含混词。
-
-没选另一条：保留 `create` 作为建环境入口，或让 `update` 继续按位置参数猜项目/环境。`create` 与 `install --new` 是同一段编排（取包、建环境、装、设当前），分两个动词就要维护两份参数与两份帮助；`update <目录>` 的猜测在「读命令不写盘」那条已经证明会逼出「位置参数只收环境 + 显式 flag」的补丁，统一成 target 后 `--project` / `--environment` 一眼能看出作用域。
-
-代价：命令面变化——`pal create` 消失（用 `install --new`），`update --dir` 消失（用 `update --project`），旧 `--into` / `--instance` 也不保留，脚本与肌肉记忆都要改；`install` 的参数表变长（三个 target 互斥 + 各 target 的附加参数），`--project` 必须带 `--harness`、`--new` 必须带 `--kind` / `--name`，漏写只能报用法错；环境 target 的前置条件更显式（install 要求空环境、写操作要求已停、verify 允许运行），比「先 create 再装」多了「停环境」这一步；dsh 的项目安装只写指路块，技能要注册得另建环境——同一个包在项目里与在环境里能力不同，用户得知道 `pointer` 的存在。
+代价：`pal` 的命令面变大——项目四件套、home 管理与起停看护、`audit` 与宿主体检挤在一个 CLI 里，`pal --help` 要同时讲项目、home、本机状态三类事；README 的承诺从「一条命令装进新项目」改成「packhub 做包、pal 装和跑」，老用户得改习惯。`create` 消失：建 home 并装包走不写 target 的 `install`；要目录形态的 home 仍得先有目录再 `pal adopt`，比一步建多一步。`publish` 与 `pal` 各有一条安装路径：前者是门禁里的内部干净安装，后者是用户可见的安装，两条路径的检查范围不同（发布跑全部清单检查，`pal install` 装后复核只跑只读项），解释成本落在文档上。`packhub` 用户想装包还得多学一个 `pal` 入口。
 
 ### 命名 home：managed 与 attached
 
@@ -169,11 +147,27 @@ review: 任何一条的前提变了（跨包引用进格式 v0、清单字段增
 
 `pal list` 原来调 `listInstances()`，顺手把坏记录挪进隔离区；`pal ps` 原来叫 `pal status`，一跑就刷新状态写盘。读命令带写副作用，用户只是想看一眼也会改机器状态，脚本里更不敢随便调。现在 `list` 与 `ps` 都是纯读：`list` 把坏记录原样列出来（`坏记录 <目录> <原因>`），不动文件；`ps` 只出账本（在跑、端口、运行时长、端口冲突、已死的 pid），要看最新状态得显式 `pal ps --refresh`——它才按 pid 探测并写回记录。
 
-同一原则落到另外两处：`pal recover` 改名 `pal leftovers`，只读列出隔离区 / 失败现场 / 归档区里的东西，不移动、不删除（原来「recover」听起来像会做恢复，实际只是看；后来 leftovers 并进 `pal health --leftovers`，见「命令面收缩」）；`pal update` 也不再按位置参数猜作用域——项目与环境分别用 `--project` / `--environment`（后来统一成 target 模型，见「安装只有一个动词」）。
+同一原则落到另外两处：`pal recover` 改名 `pal leftovers`，只读列出隔离区 / 失败现场 / 归档区里的东西，不移动、不删除（原来「recover」听起来像会做恢复，实际只是看；后来 leftovers 并进 `pal health --leftovers`，见「命令面收缩」）；`pal update` 也不再按位置参数猜作用域（现在收 `--project` / `--home`）。
 
 没选另一条：让 `list` / `ps` 继续顺手整理（list 隔离坏记录、status 刷新状态），或让 `update <目录>` 按参数形状猜。读命令的副作用只在「记录坏了 / 进程死了」时发生，那恰恰是用户最不敢让它自动改的时候；猜目录则让一个位置参数同时表示环境与路径，报错信息也得两边解释。显式 flag 多打几个字，换来「看到什么就是什么」。
 
-代价：`list` 不再自动清理坏记录，坏记录会一直出现在列表里，直到人工搬走或修好；`ps` 不刷新时可能显示 `stale`（pid 已死但记录没改），得记得加 `--refresh` 才是最新。`recover` 的老用户要改记 `leftovers`（现在是 `health --leftovers`），且这个名字不再暗示能恢复；`update <目录>` 的老习惯要改成 `--project`，否则会因缺少 target 报用法错。`pal --help` 的参数更多了（`--refresh`、`--project` / `--environment`），但每个写操作都只在显式 flag 后面发生。
+代价：`list` 不再自动清理坏记录，坏记录会一直出现在列表里，直到人工搬走或修好；`ps` 不刷新时可能显示 `stale`（pid 已死但记录没改），得记得加 `--refresh` 才是最新。`recover` 的老用户要改记 `leftovers`（现在是 `health --leftovers`），且这个名字不再暗示能恢复；`update <目录>` 的老习惯要改成 `--project`，否则会因缺少 target 报用法错。`pal --help` 的参数更多了（`--refresh`、`--project` / `--home`），但每个写操作都只在显式 flag 后面发生。
+
+### health 把记录状态算作体检结论
+
+`pal health` 原来只判 `checks` 里有没有 `fail`：一份 `status=failed` 的记录七项全 `ok`，体检打 ✓、退出码 0，用户得自己把 `pal list` 与 `pal show --json` 两处拼起来才看得到「它失败了、为什么」。现在 `checkInstance` 先推一条 `status` 检查：`failed` / `broken` → `fail`，detail 用 `lastError.message`，没有就退回 `lastExit` 的退出码与时间；`installing` → `warn`（安装没跑完，不是故障）；其余 `ok`；未知字符串按原样报。`pal health` 有任何一条不健康（单条或全部实例汇总）就退 1，stdout 与 `--json` 的形状不变。
+
+没选另一条：继续让 health 只看进程/端口/文件，把状态留给 `pal list`；或把 failed / broken 塞进 `process` / `record` 两条已有检查。前一条让「体检」对失败的实例继续说它挺好，用户得自己拼两个命令；后一条改的是那两条检查各自的语义（`process` 回答进程在不在、`record` 回答记录读不读得了），读端已经按名字盯它们，混进状态后「进程还活着但上次启动失败」只剩一条 fail，说不清是哪件事。
+
+代价：`pal health` 不再恒 0——CI 与脚本里它的成功与否变成「实例是否健康」；只想要数据仍可 `--json` 并按非零退出处理（解析方允许非零退出、照常读 stdout）。`installing` 是 warn 不是 fail，装到一半查体检会得到「N 项需要留意」，得等装完再查才是最终结论。
+
+### 只读命令不隔离坏记录
+
+`listInstances` / `requireInstance` 的默认行为是把扫到的坏记录整根搬进 `.quarantine/`。`pal list` / `pal ps` 早改成纯读，但 `health` / `show` / `logs` / `run` / `current` / `stop` 仍走默认：查一份正常实例时，实例根里另一条坏记录会从 `instances/` 消失，命令输出一个字都不提。现在只读命令显式传 `{ quarantine: false }`，跑完 `instances/` 内容不变；写命令继续用默认（`pal use` / `pal remove` / `pal start` 等仍会把坏记录移走）。`stop` 的记录查询在 core 的 `stopInstance` 里，锁外、锁内、收尾回读三处都显式 opt-out。
+
+没选另一条：把默认反过来（`listInstances` 默认不隔离、写命令各自 opt-in）。那样 `create` / `update` / `remove` 这些写路径都要逐个加参数，漏一个就永久停在「坏记录再也没人清理」，而隔离区没有显式入口；读命令漏传参数的代价只是「坏记录多留一会儿」，两种漏法的代价不对等。
+
+代价：新增只读命令要记得传 `{ quarantine: false }`，漏了就退回旧行为；`pal start` 不带目标时通过 `activeEntries()` 找当前实例，这条路径也按只读走（不再顺手清理坏记录），带显式目标的 `start` 才用写默认。坏记录仍只能人工搬回来——隔离区没有恢复命令。
 
 ### 命令面大于 README 的承诺
 
@@ -283,4 +277,140 @@ README 只承诺分工：「packhub 做包与发版，pal 安装与运行」；C
 managed 的 home 是 PAL 数据目录下自己那一段，dsh app 认不认 `DSH_HOME`、认了之后会不会把 desktop profile 写到别处，都还没在真机上确认；未确认就开放，等于把「装进 PAL 数据目录」和「app 读写宿主全局状态」混在一起，出问题时分不清是谁改的。app 也不该由 core 看护：core 的重起走的是记录里那条 server 模式（`--profile` + `--port`），拿它重起 app 会起出一份 web 页面，而不是窗口；所以 app 模式不接 `--restart`，`--port` 也没有落点。
 
 代价：managed 记录暂时没有 app 入口，只能用 `--home` 的 attached dsh，或先 `pal start` 起 web；app 没有 URL / 端口，`pal ps` 的 port / url 为空、`pal logs` 没有启动输出（app 的输出不经过 PAL）、`pal health` 只能看进程在不在，连没连上 provider 看不到；app 的退出事件没有人收，记录要等 `pal ps --refresh` 或下一轮 core 看护才会从 running 变成 broken；`pal restart` 仍按 server 模式重起，不会回到窗口。
+
+### 安装不做可关的校验（没有 `--no-verify` / `--allow-stale-lock`）
+
+现状：`pal install` 只有一条安装路径——锁与清单对不上就直接报错、要求重跑 `packhub lock`；装完总是复核（只读的 `SAFE_CHECK_TYPES` + 计划派生项）。旧 CLI 的 `--no-verify` 与 `--allow-stale-lock` 都不提供。
+
+没选另一条：把「跳过校验」做成安装参数。安装是唯一把外部内容落进用户目录的动作，安装期放行等于把失败推到运行期才暴露；锁过期是内容层的信号，应该回到 `lock` 解决，而不是在安装时绕过。
+
+代价：本地调试一份刚改过清单、还没重锁的包时，必须先跑一次 `lock`；上游变动导致的锁过期也只能重锁。runtime 内部仍有 `allowStaleLock` 选项（`updatePack` 这类调用点用），CLI 不暴露。
+
+### core 走回环 HTTP，不共享内存或命名管道
+
+现状：core 是单例常驻进程，抢 `<PAL home>/core.lock`，把地址与 token 写进 `core.json`；CLI 用 `GET /health` 与 `POST /rpc` 发 start / stop / restart / watch / status / shutdown。
+
+没选另一条：命名管道（Windows 上要另一套读法）或进程内共享。这里只需要本机进程之间说几句 JSON，HTTP 足够；换 transport 也只动一处。
+
+代价：多一个回环端口和一份明文 token；同机能读 `core.json` 的进程就能发命令。
+
+### core 由登录计划任务拉起，不靠父进程看护
+
+现状：Windows 上注册当前用户的登录任务（InteractiveToken），异常退出按 `PT1M` 重起；非 Windows 没有自动拉起，靠下一次 `pal start/stop/restart` 的 `ensureCore` 按需起。
+
+没选另一条：父进程看着。父进程自己就是客户端，它退出正是 core 要活下来的原因。
+
+代价：Windows 只在登录后存在任务；非 Windows 有崩溃空窗，看护要等下一条命令。注册入口是隐藏的 `__core install`，`pal core` 已从命令面移除。
+
+### 宿主环境变量走白名单
+
+现状：`hostEnv` 只保留白名单（PATH / PATHEXT / SystemRoot / ComSpec / TEMP / USERPROFILE / 代理 / LANG / LC_*），再叠 homeEnv 与显式 extra。
+
+没选另一条：整份继承 `process.env` 再剔敏感键。黑名单要一直追新凭据名，漏一个就把密钥带进宿主。
+
+代价：白名单没列的变量传不进去（宿主新加的、厂商自定义的），只能改代码或让宿主从自己的配置读。
+
+### 旧格式不做兼容：读端不认就报错或按缺省处理
+
+现状：`apiVersion` 不是 v0 直接拒绝；`state.written` 的旧 `string[]` 是唯一兼容读（按 `base: 'root'`）；PAL 记录、版本记录、旧计划快照里的 `target`、旧数据目录路径都不迁移——读端当没有、当平铺或当全私有。
+
+没选另一条：给每个旧形状写迁移与特判。格式 v0 期间字段还在变，迁移代码会随格式一起烂；错读比不读更贵。
+
+代价：升级后旧安装要重装或重建记录；旧数据目录不被认出来，用户要重新 `pal adopt` 或搬数据。
+
+### 签名与归档的位置：旁挂文件、从版本目录打
+
+现状：签名写 `packhub.signatures.json` 旁挂文件，不写进 `packhub.yaml`；registry 的归档只从版本目录打（发布、`registry:pack`、重锁都走 `packVersionArchive`）。
+
+没选另一条：签名内联进清单；从包源目录打归档。内联会让「补一个签名」改掉清单哈希；源目录的锁可能还没刷新，打出来的东西和索引对不上。
+
+代价：多一个文件要随包带走；`packhub pack` 仍能从源目录打（作者本地产物，不是 registry 分发物）。
+
+### 未指定宿主时沿用上次安装的宿主
+
+现状：`pal update` 不写宿主时沿用记录里的；runtime 的 `updatePack` 按上一版计划快照的 `harness` 兜底，旧快照没有 `harness` 时当平铺目录。
+
+没选另一条：每次更新都要求显式宿主，或默认平铺。要求显式让「只换版本」多打一个参数；默认平铺会把 claude-code 的投影换掉。
+
+代价：记录或快照丢了就退回平铺，旧宿主安装要重装成带 `harness` 的快照。
+
+### 没有计划快照时按全私有处理，宁报冲突
+
+现状：老 state 没有 `plan` 快照时，升级清理不做（只报 warning）；判断文件归属时按「全私有」——宁可报所有权冲突，也不按 `written` 整文件删。
+
+没选另一条：按 `written` 整文件删。共享配置里还有用户与别的包的条目，整文件删正是要修掉的行为。
+
+代价：老 state 第一次 update 清不掉旧文件，可能看到冲突提示，重装一次才有完整清理。
+
+### runtime 保留两个 kernel 符号的再导出
+
+现状：`@packhub/runtime` 显式再导出 `loadManifest` / `loadPack`（来自 kernel），新代码应直接从 `@packhub/kernel` 导入。
+
+没选另一条：删掉这两个再导出。launcher 的调用点还从 runtime 取，删了要同时改调用点。
+
+代价：同一函数有两个导入路径，读代码时要确认拿到的是同一个实现。
+
+### 不写面向使用者的说明，直到行为稳定
+
+现状：`docs/` 只留概念、契约、决策三份；怎么装、参数什么意思、怎么写包，看 `--help`，不写说明文档。
+
+没选另一条：先写用户文档再随行为改。行为还在变，说明一定会和代码对不上；错的说明比没有说明更贵。
+
+代价：用户只能靠 `--help` 与源码；命令的解释成本落在帮助文案上。
+
+### 看护只重起 server 模式
+
+现状：轮询看护只对 `server` 模式重起；记录里 `launchMode` 指向 `app` / 前台模式时，进程死了只写 `broken`，`watch-exit` 记 `not-restartable`。`launchMode` 缺失或宿主没有这条模式时按 server 处理。
+
+没选另一条：沿用「记录里不是 server 就退回第一条 server 模式」。dsh 的窗口实例（app）与终端实例（前台）由用户自己启停，看护按 server 重起会把窗口换成一个 web 服务，还会把 `launchMode` 改成 web，用户下次看到的是一份没请求过的服务。
+
+代价：「app / 前台实例崩了」不再被自动带回来，用户要自己重起；旧记录没有 `launchMode` 时仍可能按 server 重起（无法区分）。
+
+### 重起预算按连续崩溃算
+
+现状：成功启动时把 `lastExit.restarts` 归零，`maxRestarts` 只数连续崩溃次数。
+
+没选另一条：让 `restarts` 终身累计。那样一次历史故障会把预算永久吃掉，`on-failure` 的实例最终不再重起，而记录上看不出原因。
+
+代价：频繁崩溃但每次都能短暂起来的实例会一直重启（预算每次成功都被清零），要靠日志或 `pal ps` 观察。
+
+### 配置形状不对就失败，摘除按字节还原
+
+现状：写 MCP 对象配置时，文件顶层或 `configPath` 上的父容器不是对象（数组 / 字符串 / 数字）就报错、本次安装按快照回滚，不静默替换成 `{}`；摘条目只清理由自己摘空的容器；指令块与 TOML 托管块只删块本身和追加时写的那个换行，块外字节逐字节保留。
+
+没选另一条：覆盖 / 跳过坏形状，或整份重排。用户的配置文件可能与别的工具共用，静默覆盖或递归清空对象会吞掉不属于本工具的内容；整份重排（折叠空行、trim、丢注释）会让「装一次再卸」回不到原文。
+
+代价：用户必须先手动修好形状不正确的配置才能装；本次修复之前写入的托管块，卸载后可能留下一个换行（v0 无兼容承诺，不做迁移）。
+
+### start / stop 在实例根上串行
+
+现状：同一实例的 start 与 stop 先按实例根进进程内互斥，再进 `.pal-lock.json`；进锁后重新读记录再判 pid / 端口 / profile。两条并发 `pal start` 只有一个 spawn，第二个稳定得到 `already-running`；start 进行中的 stop 排队等它收尾。
+
+没选另一条：只靠 `.pal-lock.json`。CLI 只是 core 的客户端，start / stop 都在 core 这一个进程里执行；文件锁在本进程已持有时按嵌套放行，拦不住同一进程里的两条并发 RPC。
+
+代价：长启动（等 URL 最多 30s）期间同一实例的 stop / remove 要排队或得到 `busy`；跨进程锁的持有面从「install / update / remove / migrate」扩到「start / stop」。
+
+### launchProfile 记在运行侧
+
+现状：`pal start` 成功后把本次解析出的 profile 写进记录的可选 `launchProfile`（配置侧，与 `launchMode` 同级）；重启与看护重起按 `--profile > launchProfile > 安装 profile（非 all）> web` 解析。
+
+没选另一条：复用安装记录里的 `profile`。`profile` 是安装范围（可能是 `all`），写进启动选择会改掉 `update` / `verify` / `health` 沿用的安装语义，让「上次用哪个 profile 起」和「装到了哪些 profile」变成同一个字段。
+
+代价：记录多一个字段、解析多一层；`pal start` 的人读提示「本次用 profile=web」只在第一次落到默认时出现，之后记录里已有 `launchProfile`，不再打印。
+
+### 下载有超时与上限
+
+现状：`runtime` 的下载默认整个请求 + 读取 60s 超时、响应体上限 512MB；超时、超限、完整性不匹配、写盘失败都不留半份目标文件。`resolveWithin` 在字符串越界检查之外再做真实路径比较，根内指向根外的符号链接一律拒绝。
+
+没选另一条：不限时、不限量，失败后留着半份文件。慢服务器会把安装挂住，超大响应会吃满磁盘；半份文件会被后续的 unpack / verify 当成有效内容。
+
+代价：慢网或超大制品（超过 512MB）需要调大 `DownloadOptions`；真实路径比较在根不存在时退回字符串比较（没有可比对的基准）。
+
+### 门禁与退出码按错误来源分档
+
+现状：registry 的不可变核对只在「非 git 工作树 / 没有 HEAD / 文件不在 HEAD」时降级为 warning；在 git 工作树里、文件在 HEAD 却读不出内容（对象损坏或权限问题）是 error，索引不写盘。`packhub publish` 的前置条件错（清单 / 包名 / visibility / 版本已存在 / 锁过期）退 2，runner 校验不过、网络、写盘退 1；`packhub lock` 的网络与写盘错退 1，清单 / 锁 / 用法错退 2。
+
+没选另一条：不可变核对读不到就一律 warning；或把 publish 的所有失败都归一类。前者会让「对象损坏」与「新版本没提交」看起来一样；后者让脚本无法区分「改输入能过」与「重跑就好」。
+
+代价：退出码的分档要在 registry 的 `PublishError` 与 CLI 的映射两处保持一致；git 对象损坏这类分支只能靠注入探针测试。
 

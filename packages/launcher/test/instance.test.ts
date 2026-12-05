@@ -27,9 +27,12 @@ import {
   renameInstance,
   scanInstances,
   updateInstance,
+  writeActiveMap,
   writeInstance,
   writeTemplate,
 } from '../src/index.ts';
+import { statusLabel } from '../src/catalog.ts';
+import { stopInstance } from '../src/start.ts';
 import { runtimeFile } from '../src/records.ts';
 import { backupInstance } from '../src/backup.ts';
 import { isPalError } from '../src/errors.ts';
@@ -430,6 +433,114 @@ describe('实例配置', () => {
     // 纯读：目录原地不动，也不建隔离区
     expect(existsSync(badDir)).toBe(true);
     expect(listDirNames(quarantineRoot())).toEqual([]);
+  });
+
+  describe('只读命令不隔离坏记录', () => {
+    /** 造一条读不了的记录，返回它的目录。 */
+    function brokenDir(name = 'broken-one'): string {
+      const dir = join(tmp, 'instances', name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'instance.json'), '{ not json', 'utf8');
+      return dir;
+    }
+
+    /** 直接在命令层跑一次，收集 console.log 输出。 */
+    async function runCommand(name: string, args: Record<string, unknown> = {}): Promise<string[]> {
+      const command = (main as unknown as {
+        subCommands: Record<string, { run: (ctx: { args: Record<string, unknown> }) => unknown }>;
+      }).subCommands[name]!;
+      const lines: string[] = [];
+      const spy = vi.spyOn(console, 'log').mockImplementation((line?: unknown) => {
+        lines.push(String(line));
+      });
+      try {
+        await command.run({ args });
+      } finally {
+        spy.mockRestore();
+      }
+      return lines;
+    }
+
+    it('health / show / current 跑完，坏记录原地不动，不建隔离区', async () => {
+      const good = await createInstance({ name: 'good', harness: 'dir', packDir: PACK });
+      const bad = brokenDir();
+
+      await runCommand('health', { json: false });
+      expect(existsSync(bad)).toBe(true);
+
+      await runCommand('show', { target: good.name, json: false });
+      expect(existsSync(bad)).toBe(true);
+
+      writeActiveMap({ dir: good.id });
+      const current = (await runCommand('current', { json: false })).join('\n');
+      expect(current).toContain(good.id);
+      expect(existsSync(bad)).toBe(true);
+      expect(listDirNames(quarantineRoot())).toEqual([]);
+    });
+
+    it('stop 跑完，坏记录原地不动，不建隔离区', async () => {
+      const rec = await createInstance({ name: 'running-one', harness: 'dir', packDir: PACK });
+      writeInstance({ ...rec, status: 'running', pid: 4242, spawnPid: 4242, port: 41234 });
+      const bad = brokenDir('broken-beside-stop');
+
+      let alive = true;
+      const killed: number[] = [];
+      const stopped = await stopInstance('running-one', {
+        isAlive: () => alive,
+        kill: (pid) => {
+          killed.push(pid);
+          alive = false;
+        },
+        ownerOf: () => undefined,
+      });
+
+      expect(killed).toEqual([4242]);
+      expect(stopped.status).toBe('stopped');
+      expect(existsSync(bad)).toBe(true);
+      expect(listDirNames(quarantineRoot())).toEqual([]);
+    });
+
+    it('写命令仍隔离：pal use 会顺手把坏记录移进隔离区', async () => {
+      const good = await createInstance({ name: 'good', harness: 'dir', packDir: PACK });
+      const bad = brokenDir('broken-for-write');
+
+      await runCommand('use', { target: good.name, json: false });
+
+      expect(existsSync(bad)).toBe(false);
+      expect(listDirNames(quarantineRoot())).toHaveLength(1);
+    });
+  });
+
+  it('状态列人读用中文、--json 保持原始英文值', async () => {
+    const installed = await createInstance({ name: 'zh-installed', harness: 'dir', packDir: PACK });
+    const stopped = await createInstance({ name: 'zh-stopped', harness: 'dir', packDir: PACK });
+    writeInstance({ ...stopped, status: 'stopped' });
+    const failed = await createInstance({ name: 'zh-failed', harness: 'dir', packDir: PACK });
+    writeInstance({ ...failed, status: 'failed' });
+    const broken = await createInstance({ name: 'zh-broken', harness: 'dir', packDir: PACK });
+    writeInstance({ ...broken, status: 'broken' });
+
+    const text = (await runList()).join('\n');
+    const statusCell = (name: string): string | undefined =>
+      text
+        .split('\n')
+        .find((line) => line.includes(`\t${name}\t`))
+        ?.split('\t')[2];
+    expect(statusCell('zh-installed')).toBe('未启动');
+    expect(statusCell('zh-stopped')).toBe('已停止');
+    expect(statusCell('zh-failed')).toBe('启动失败');
+    expect(statusCell('zh-broken')).toBe('记录损坏');
+    expect(statusLabel('running')).toBe('运行中');
+    expect(statusLabel('installing')).toBe('安装中');
+    // 表里没有的值原样返回，不猜
+    expect(statusLabel('wat')).toBe('wat');
+
+    // --json 不受影响：仍是记录里的英文值
+    const json = JSON.parse((await runList({ json: true })).join('\n')) as {
+      instances: { name: string; status: string }[];
+    };
+    expect(json.instances.find((row) => row.name === 'zh-installed')?.status).toBe('installed');
+    expect(json.instances.find((row) => row.name === 'zh-failed')?.status).toBe('failed');
   });
 
   it('pal list 显示 profile：dsh attached 显示记录里的 profile 或 all，其它宿主显示 -', async () => {

@@ -10,13 +10,12 @@ import { writeSync } from 'node:fs';
 import { renderUsage, runCommand, type CommandDef, type CommandMeta, type SubCommandsDef } from 'citty';
 import { main } from './cli.ts';
 import { CORE_ENTRY, runCoreEntry } from './coreMain.ts';
-import { PalError, errorBody } from './errors.ts';
+import { PalError, errorBody, isPalError } from './errors.ts';
 
 const rawArgs = process.argv.slice(2);
 
 /**
- * 旧 flag 不保留别名（v0 无兼容承诺）：`--into` / `--instance` 改名，`--environment` / `--harness` /
- * `--kind` / `--new` / `--app` 整个删掉。放在 runCommand 之前拦：citty 会静默忽略它不认识的参数，
+ * 旧 flag 一律拒绝：放在 runCommand 之前拦——citty 会静默忽略它不认识的参数，
  * 否则旧脚本会「看起来成功」。
  */
 const RENAMED: Record<string, string> = { '--into': '--project', '--instance': '--home' };
@@ -154,7 +153,9 @@ async function run(): Promise<void> {
 }
 
 /**
- * 失败出口：一行结论，有 hint 再补一行缩进的修法；不打堆栈，只有 PAL_DEBUG=1 才附上。
+ * 失败出口：一行结论，有 hint 再补一行缩进的修法，最后一行是稳定的 `code: <PalError.code>`。
+ * 不打堆栈，只有 PAL_DEBUG=1 才附上。
+ * code 行只给 PalError 打：未知错误不编造 code（`errorBody` 给 HTTP 用的 `internal` 不是命令的语义）。
  * 退出码按错误语义给：invalid-input → 2，其余 → 1。
  * 用 writeSync 而不是 console.error：紧接着 process.exit，Windows 上管道里的异步写可能被截断。
  */
@@ -162,6 +163,7 @@ function fail(err: unknown): never {
   const body = errorBody(err);
   const lines = [`x ${body.error}`];
   if (body.hint) lines.push(`  ${body.hint}`);
+  if (isPalError(err)) lines.push(`code: ${err.code}`);
   if (process.env.PAL_DEBUG === '1' && err instanceof Error && err.stack) lines.push(err.stack);
   writeSync(2, `${lines.join('\n')}\n`);
   process.exit(body.code === 'invalid-input' ? 2 : 1);

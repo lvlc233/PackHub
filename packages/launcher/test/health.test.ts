@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInstance, readBaseline, updateInstance, writeBaseline } from '../src/index.ts';
+import { createInstance, readBaseline, updateInstance, writeBaseline, writeInstance } from '../src/index.ts';
 import { baselineDrift, checkInstance, runtimeCheck } from '../src/health.ts';
+import { runtimeFile } from '../src/records.ts';
+import { main } from '../src/cli.ts';
 
 let tmp: string;
 
@@ -258,5 +260,156 @@ describe('运行时版本可见（A11）', () => {
     expect(check.status).toBe('warn');
     expect(check.detail).toBe(`运行时换过：baseline ${process.version} / 当前 v0.0.1-injected`);
     expect(report.ok).toBe(true); // 只提醒，不阻断
+  });
+});
+
+describe('status 检查：记录状态本身算体检结论', () => {
+  const PACK = 'test/fixtures/packs/doc-review';
+
+  function statusOf(report: Awaited<ReturnType<typeof checkInstance>>) {
+    return report.checks.find((check) => check.name === 'status')!;
+  }
+
+  it('failed：fail，detail 用 lastError.message', async () => {
+    const rec = await createInstance({ name: 's-failed', harness: 'dir', packDir: PACK });
+    writeInstance({
+      ...rec,
+      status: 'failed',
+      lastError: { code: 'start-failed', message: 'dsh.cmd 退出码 1：端口被占用', at: '2026-12-05T01:02:03.000Z' },
+    });
+
+    const report = await checkInstance('s-failed');
+    const check = statusOf(report);
+    expect(check.status).toBe('fail');
+    expect(check.detail).toBe('启动失败：dsh.cmd 退出码 1：端口被占用');
+    expect(report.ok).toBe(false);
+  });
+
+  it('broken 没有 lastError：fail，detail 用 lastExit 的退出码与时间', async () => {
+    const rec = await createInstance({ name: 's-broken', harness: 'dir', packDir: PACK });
+    writeInstance({
+      ...rec,
+      status: 'broken',
+      lastExit: { code: 1, signal: null, at: '2026-12-05T02:03:04.000Z', restarts: 0 },
+    });
+
+    const report = await checkInstance('s-broken');
+    const check = statusOf(report);
+    expect(check.status).toBe('fail');
+    expect(check.detail).toBe('记录损坏：上次退出码 1（2026-12-05T02:03:04.000Z）');
+    expect(report.ok).toBe(false);
+  });
+
+  it('installing → warn（安装未完成），不把实例判成故障', async () => {
+    const rec = await createInstance({ name: 's-installing', harness: 'dir', packDir: PACK });
+    writeInstance({ ...rec, status: 'installing' });
+
+    const report = await checkInstance('s-installing');
+    const check = statusOf(report);
+    expect(check.status).toBe('warn');
+    expect(check.detail).toContain('安装未完成');
+    expect(report.ok).toBe(true);
+  });
+
+  it('installed / stopped / running → ok；未知字符串按原样报，不猜', async () => {
+    const rec = await createInstance({ name: 's-ok', harness: 'dir', packDir: PACK });
+    expect(statusOf(await checkInstance('s-ok')).status).toBe('ok');
+    expect(statusOf(await checkInstance('s-ok')).detail).toBe('记录状态 未启动（installed）');
+
+    writeInstance({ ...rec, status: 'stopped' });
+    expect(statusOf(await checkInstance('s-ok')).detail).toBe('记录状态 已停止（stopped）');
+
+    // 后端不会写出未知状态，但读端会原样遇到（审计里的 starting / wat）：直接改 runtime.json 造现场
+    const runtimePath = runtimeFile(rec.root);
+    const runtime = JSON.parse(readFileSync(runtimePath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(runtimePath, JSON.stringify({ ...runtime, status: 'wat' }, null, 2), 'utf8');
+    const odd = statusOf(await checkInstance('s-ok'));
+    expect(odd.status).toBe('ok');
+    expect(odd.detail).toBe('记录状态 wat');
+  });
+});
+
+describe('pal health 命令：退出码与人读状态列', () => {
+  interface HealthCommand {
+    run: (ctx: { args: Record<string, unknown> }) => unknown;
+  }
+
+  const command = (main as unknown as { subCommands: Record<string, HealthCommand | undefined> }).subCommands
+    .health!;
+
+  /** 直接跑 health 命令，收集 console.log 输出；调用方负责复位 process.exitCode。 */
+  async function runHealth(args: Record<string, unknown> = {}): Promise<string[]> {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'log').mockImplementation((line?: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      await command.run({ args });
+    } finally {
+      spy.mockRestore();
+    }
+    return lines;
+  }
+
+  it('全健康时不改退出码；任意一条不健康就汇总退 1（--json 形状不变）', async () => {
+    const PACK = 'test/fixtures/packs/doc-review';
+    const good = await createInstance({ name: 'exit-good', harness: 'dir', packDir: PACK });
+    const before = process.exitCode;
+    try {
+      process.exitCode = undefined;
+      const healthy = JSON.parse((await runHealth({ json: true })).join('\n')) as {
+        name: string;
+        ok: boolean;
+      }[];
+      expect(healthy).toHaveLength(1);
+      expect(healthy[0]?.ok).toBe(true);
+      expect(process.exitCode).toBeUndefined();
+
+      const bad = await createInstance({ name: 'exit-bad', harness: 'dir', packDir: PACK });
+      writeInstance({
+        ...bad,
+        status: 'failed',
+        lastError: { code: 'start-failed', message: '端口被占用', at: '2026-12-05T03:00:00.000Z' },
+      });
+
+      const mixed = JSON.parse((await runHealth({ json: true })).join('\n')) as {
+        name: string;
+        ok: boolean;
+      }[];
+      expect(mixed).toHaveLength(2);
+      expect(mixed.find((report) => report.name === 'exit-good')?.ok).toBe(true);
+      expect(mixed.find((report) => report.name === 'exit-bad')?.ok).toBe(false);
+      expect(process.exitCode).toBe(1);
+
+      // 再跑一次单条健康实例：退出码不因为上一次的 1 而残留（命令只按本次结果设）
+      process.exitCode = undefined;
+      await runHealth({ json: true, target: good.name });
+      expect(process.exitCode).toBeUndefined();
+    } finally {
+      process.exitCode = before;
+    }
+  });
+
+  it('人读输出状态列用中文，--json 用原始英文值', async () => {
+    const PACK = 'test/fixtures/packs/doc-review';
+    const rec = await createInstance({ name: 'label-bad', harness: 'dir', packDir: PACK });
+    writeInstance({
+      ...rec,
+      status: 'failed',
+      lastError: { code: 'start-failed', message: '端口被占用', at: '2026-12-05T03:00:00.000Z' },
+    });
+
+    const before = process.exitCode;
+    try {
+      process.exitCode = undefined;
+      const text = (await runHealth({ json: false })).join('\n');
+      expect(text).toContain('x label-bad\t启动失败');
+      expect(text).toContain('[fail] status: 启动失败：端口被占用');
+
+      const json = JSON.parse((await runHealth({ json: true })).join('\n')) as { name: string; status: string }[];
+      expect(json.find((report) => report.name === 'label-bad')?.status).toBe('failed');
+    } finally {
+      process.exitCode = before;
+    }
   });
 });

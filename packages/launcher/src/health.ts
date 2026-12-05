@@ -9,6 +9,7 @@ import {
   type Baseline,
   type InstanceRecord,
 } from './index.ts';
+import { statusLabel } from './catalog.ts';
 import { loadState, mcpFileHasEntry } from '@packhub/runtime';
 import { DSH_MCP_ENTRY_PREFIX, dshProfilePatches } from '@packhub/kernel';
 import { isPidAlive } from './process.ts';
@@ -186,12 +187,46 @@ function dshAttachedMcp(record: InstanceRecord): DshMcpReport {
   return { servers: allKeys.size, files, missing, outOfScope };
 }
 
+/**
+ * status 检查：记录自己的状态就是一条体检结论，不能对 failed / broken 打 ✓。
+ * failed / broken → fail：detail 优先用 `lastError.message`，其次 `lastExit` 的退出码与时间；
+ * installing → warn（安装没跑完，不是故障）；其余状态 ok；未知字符串按原样报，不猜。
+ */
+export function statusCheck(record: InstanceRecord): HealthCheck {
+  const label = statusLabel(record.status);
+  if (record.status === 'failed' || record.status === 'broken') {
+    const message = record.lastError?.message;
+    if (message) return { name: 'status', status: 'fail', detail: `${label}：${message}` };
+    const exit = record.lastExit;
+    if (exit) {
+      const code = exit.code === null ? (exit.signal ? `信号 ${exit.signal}` : '未知') : String(exit.code);
+      const at = exit.at ? `（${exit.at}）` : '';
+      return { name: 'status', status: 'fail', detail: `${label}：上次退出码 ${code}${at}` };
+    }
+    return {
+      name: 'status',
+      status: 'fail',
+      detail: `${label}：记录里没有 lastError / lastExit，看 pal logs ${record.name}`,
+    };
+  }
+  if (record.status === 'installing') {
+    return { name: 'status', status: 'warn', detail: `${label}：安装未完成，等安装跑完或重跑 pal install` };
+  }
+  const known = label !== record.status;
+  return {
+    name: 'status',
+    status: 'ok',
+    detail: known ? `记录状态 ${label}（${record.status}）` : `记录状态 ${record.status}`,
+  };
+}
+
 /** 一个实例的健康检查：进程、端口、home、基线、MCP 接线。只读，不改状态。 */
 export async function checkInstance(
   nameOrId: string,
   options: HealthOptions = {},
 ): Promise<InstanceHealth> {
-  const record = requireInstance(nameOrId);
+  // 体检是只读命令：不因为实例根里有坏记录就把它们挪进 .quarantine
+  const record = requireInstance(nameOrId, { quarantine: false });
   const checks: HealthCheck[] = [];
 
   const others = scanInstances().broken.filter((bad) => bad.dir === record.root);
@@ -200,6 +235,8 @@ export async function checkInstance(
     status: others.length > 0 ? 'fail' : 'ok',
     detail: others.length > 0 ? (others[0]!.reason ?? 'instance.json 读不了') : 'instance.json 可读',
   });
+
+  checks.push(statusCheck(record));
 
   const lock = instanceLock(record.root);
   const lockBusy = Boolean(lock && lock.pid !== process.pid && isPidAlive(lock.pid));

@@ -1,0 +1,19 @@
+{
+  "name": "pal-desktop",
+  "productName": "PAL",
+  "version": "0.0.1",
+  "private": true,
+  "description": "PAL 启动器桌面端",
+  "author": "PAL",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "powershell -NoProfile -ExecutionPolicy Bypass -File ./pack.ps1",
+    "icon": "powershell -NoProfile -ExecutionPolicy Bypass -File ./build/make-icon.ps1",
+    "check:syntax": "node build/check-syntax.mjs",
+    "verify:pack": "node build/verify-pack.mjs"
+  },
+  "devDependencies": {
+    "electron": "44.7.0"
+  }
+}

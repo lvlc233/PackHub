@@ -28,7 +28,8 @@ export const run = defineCommand({
     json: { type: 'boolean', default: false },
   },
   async run({ args }) {
-    const rec = requireInstance(requireTarget(args.target));
+    // 前台 run 不写记录：查记录按纯读走，不因为同目录里有坏记录就把它们挪进隔离区
+    const rec = requireInstance(requireTarget(args.target), { quarantine: false });
     if (args.init) {
       const file = join(rec.root, LAUNCH_FILE);
       if (existsSync(file)) {
