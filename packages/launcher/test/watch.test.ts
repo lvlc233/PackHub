@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InstanceRecord } from '../src/records.ts';
+import { PalError } from '../src/errors.ts';
 import { readRecord } from '../src/records.ts';
 import { writeInstance } from '../src/recordWrite.ts';
 import { readEvents } from '../src/logs.ts';
@@ -204,6 +205,146 @@ describe('pal watch：headless 看护', () => {
     expect(start).not.toHaveBeenCalled();
     expect(readRecordFile(id).pid).toBe(43210);
     expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, skipped: 1 });
+  });
+});
+
+describe('pal watch：只重起 server 模式', () => {
+  it("launchMode='app' 的死 pid → 不调 start，标 broken，reason=not-restartable，不消耗重起预算", async () => {
+    const id = '20260101000000-4a4a4a4a4a4a';
+    writeRecord(id, {
+      launchMode: 'app',
+      pid: DEAD_PID,
+      restart: 'on-failure',
+      maxRestarts: 3,
+    });
+    const start = vi.fn();
+
+    const stats = await watchOnce({
+      isAlive: (pid) => pid !== DEAD_PID,
+      start,
+      log: () => {},
+    });
+
+    expect(start).not.toHaveBeenCalled();
+    const rec = readRecordFile(id);
+    expect(rec.status).toBe('broken');
+    expect(rec.pid).toBeUndefined();
+    expect(rec.lastExit?.restarts ?? 0).toBe(0);
+    expect(eventsOf(id).find((event) => event.event === 'watch-exit')?.reason).toBe('not-restartable');
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 1, skipped: 0 });
+  });
+
+  it("launchMode='tui'（前台模式）的死 pid 同样不重起", async () => {
+    const id = '20260101000000-5b5b5b5b5b5b';
+    writeRecord(id, {
+      harness: 'claude-code',
+      launchMode: 'tui',
+      pid: DEAD_PID,
+      port: 43070,
+      url: 'http://127.0.0.1:43070',
+      restart: 'on-failure',
+      maxRestarts: 3,
+    });
+    const start = vi.fn();
+
+    const stats = await watchOnce({
+      isAlive: (pid) => pid !== DEAD_PID,
+      start,
+      log: () => {},
+    });
+
+    expect(start).not.toHaveBeenCalled();
+    const rec = readRecordFile(id);
+    expect(rec.status).toBe('broken');
+    expect(rec.port).toBeUndefined();
+    expect(eventsOf(id).find((event) => event.event === 'watch-exit')?.reason).toBe('not-restartable');
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 1, skipped: 0 });
+  });
+
+  it("launchMode='web'（server）维持原重起行为", async () => {
+    const id = '20260101000000-6c6c6c6c6c6c';
+    writeRecord(id, {
+      launchMode: 'web',
+      pid: DEAD_PID,
+      restart: 'on-failure',
+      maxRestarts: 2,
+    });
+    const start = vi.fn(async (target: string) => {
+      writeRunning(target, 4343);
+    });
+
+    const stats = await watchOnce({
+      isAlive: (pid) => pid !== DEAD_PID,
+      start,
+      log: () => {},
+    });
+
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(id);
+    const rec = readRecordFile(id);
+    expect(rec.status).toBe('running');
+    expect(rec.pid).toBe(4343);
+    expect(rec.launchMode).toBe('web');
+    expect(rec.lastExit?.restarts).toBe(1);
+    expect(eventsOf(id).some((event) => event.event === 'watch-restart')).toBe(true);
+    expect(stats).toEqual({ checked: 1, restarted: 1, broken: 0, skipped: 0 });
+  });
+
+  it('launchMode 未知（宿主没有这条 id）→ 维持现状，照旧尝试 server 重起', async () => {
+    const id = '20260101000000-7d7d7d7d7d7d';
+    writeRecord(id, {
+      launchMode: 'nope',
+      pid: DEAD_PID,
+      restart: 'on-failure',
+      maxRestarts: 2,
+    });
+    const start = vi.fn(async (target: string) => {
+      writeRunning(target, 4545);
+    });
+
+    const stats = await watchOnce({
+      isAlive: (pid) => pid !== DEAD_PID,
+      start,
+      log: () => {},
+    });
+
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(readRecordFile(id).status).toBe('running');
+    expect(stats).toEqual({ checked: 1, restarted: 1, broken: 0, skipped: 0 });
+  });
+
+  it('重起时 start 抛 already-running（别人已经起了）→ 计 skipped，记录与事件都不改', async () => {
+    const id = '20260101000000-8e8e8e8e8e8e';
+    const dir = writeRecord(id, {
+      launchMode: 'web',
+      pid: DEAD_PID,
+      port: 43080,
+      url: 'http://127.0.0.1:43080',
+      restart: 'on-failure',
+      maxRestarts: 3,
+    });
+    const before = readFileSync(join(dir, 'instance.json'), 'utf8');
+    const start = vi.fn(async () => {
+      throw new PalError('already-running', '实例已在运行：pid 4242');
+    });
+
+    const stats = await watchOnce({
+      isAlive: (pid) => pid !== DEAD_PID,
+      start,
+      log: () => {},
+    });
+
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, skipped: 1 });
+    const rec = readRecordFile(id);
+    expect(rec.status).toBe('running');
+    expect(rec.pid).toBe(DEAD_PID);
+    expect(rec.port).toBe(43080);
+    expect(readFileSync(join(dir, 'instance.json'), 'utf8')).toBe(before);
+    expect(
+      eventsOf(id).some(
+        (event) => event.event === 'watch-exit' || event.event === 'watch-restart-failed',
+      ),
+    ).toBe(false);
   });
 });
 

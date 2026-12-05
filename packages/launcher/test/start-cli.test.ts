@@ -172,7 +172,7 @@ describe('pal start 的 profile（CLI）', () => {
     }
   });
 
-  it('记录是 all 且没给 --profile：用 web（argv 可证），人读输出提示一行；--json 不提示', () => {
+  it('记录是 all 且没给 --profile：第一次用 web（人读输出提示一行），之后记住 web；--json 不提示', () => {
     const palHome = tmp('pal-start-profile-all-');
     const base = tmp('pal-start-profile-all-base-');
     const home = dshHome(base, ['web', 'desktop']);
@@ -182,20 +182,50 @@ describe('pal start 的 profile（CLI）', () => {
     // 不带 --profile：记录不写 profile（= all）
     expect(palIn(palHome, ['install', packCopy(base), '--host', 'dsh', '--home', home]).status).toBe(0);
 
-    const json = palIn(palHome, ['start', NAME, '--json'], { PAL_DSH_BIN: bin });
-    expect(json.status, json.out).toBe(0);
-    expect(json.out).not.toContain('记录是 all');
-    expect(readFileSync(argsFile, 'utf8')).toMatch(/--profile\s+web\b/);
-    expect(palIn(palHome, ['stop', NAME]).status).toBe(0);
-
+    // 第一次启动：记录里还没有 launchProfile，落回默认 web，人读输出说明这一行
     const human = palIn(palHome, ['start', NAME], { PAL_DSH_BIN: bin });
     try {
       expect(human.status, human.out).toBe(0);
       expect(human.out).toContain('记录是 all，本次用 profile=web；要指定用 pal start --profile <名字>');
+      expect(readFileSync(argsFile, 'utf8')).toMatch(/--profile\s+web\b/);
+    } finally {
+      expect(palIn(palHome, ['stop', NAME]).status).toBe(0);
+    }
+
+    // 第二次：上次启动的 web 已记进 launchProfile，不再落回默认，也就不再打那行提示
+    const json = palIn(palHome, ['start', NAME, '--json'], { PAL_DSH_BIN: bin });
+    try {
+      expect(json.status, json.out).toBe(0);
+      expect(json.out).not.toContain('记录是 all');
+      expect(readFileSync(argsFile, 'utf8')).toMatch(/--profile\s+web\b/);
     } finally {
       stopAll(palHome, NAME);
     }
   });
+
+  it('--profile 起过一次：不带 flag 的下一次 start 仍用那条 profile（launchProfile）', () => {
+    const palHome = tmp('pal-start-launch-profile-');
+    const base = tmp('pal-start-launch-profile-base-');
+    const home = dshHome(base, ['web', 'desktop']);
+    const argsFile = join(base, 'args.txt');
+    const bin = fakeDsh(join(base, 'bin'), argsFile);
+
+    // 安装时不选 profile（记录 = all）：旧行为下不带 flag 的启动每次都会落回 web
+    expect(palIn(palHome, ['install', packCopy(base), '--host', 'dsh', '--home', home]).status).toBe(0);
+
+    const first = palIn(palHome, ['start', NAME, '--profile', 'desktop'], { PAL_DSH_BIN: bin });
+    expect(first.status, first.out).toBe(0);
+    expect(readFileSync(argsFile, 'utf8')).toMatch(/--profile\s+desktop\b/);
+    expect(palIn(palHome, ['stop', NAME]).status).toBe(0);
+
+    const second = palIn(palHome, ['start', NAME], { PAL_DSH_BIN: bin });
+    try {
+      expect(second.status, second.out).toBe(0);
+      expect(readFileSync(argsFile, 'utf8')).toMatch(/--profile\s+desktop\b/);
+    } finally {
+      stopAll(palHome, NAME);
+    }
+  }, 120_000);
 
   it('attached 指定不存在的 profile：退 2 且不 spawn（没有 core、没有启动日志）', () => {
     const palHome = tmp('pal-start-profile-missing-');

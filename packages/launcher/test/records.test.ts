@@ -65,6 +65,8 @@ function fullRecord(): InstanceRecord {
       },
     },
     origin: { kind: 'pack', ref: 'demo/pack@1.0.0', dir: 'G:/packs/demo' },
+    launchMode: 'web',
+    launchProfile: 'desktop',
     restart: 'on-failure',
     maxRestarts: 5,
     status: 'running',
@@ -91,7 +93,7 @@ describe('记录分层：partitionRecord / mergeRecord', () => {
     for (const key of ['pid', 'spawnPid', 'listenPid', 'port', 'url', 'startedAt', 'lastExit', 'lastError']) {
       expect(key in runtime).toBe(false);
     }
-    for (const key of ['harnessVersion', 'home', 'isolation', 'origin', 'restart', 'maxRestarts']) {
+    for (const key of ['harnessVersion', 'home', 'isolation', 'origin', 'restart', 'maxRestarts', 'launchMode', 'launchProfile']) {
       expect(key in config).toBe(false);
     }
   });
@@ -110,6 +112,10 @@ describe('记录分层：partitionRecord / mergeRecord', () => {
     const { config, runtime } = partitionRecord(rec);
 
     expect(mergeRecord(config, runtime)).toEqual(rec);
+    // launchMode / launchProfile 都是配置侧：上次启动用的模式与 profile，重启按它回来
+    expect(config.launchMode).toBe('web');
+    expect(config.launchProfile).toBe('desktop');
+    expect('launchProfile' in runtime).toBe(false);
     expect(runtime).toEqual({
       status: 'running',
       pid: 4321,
@@ -132,6 +138,8 @@ describe('记录分层：partitionRecord / mergeRecord', () => {
     }
     expect('root' in runtime).toBe(false);
     expect('updatedAt' in runtime).toBe(false);
+    expect('launchMode' in runtime).toBe(false);
+    expect('launchProfile' in runtime).toBe(false);
   });
 
   it('未知/未来字段走展开保留，往返不丢', () => {
@@ -191,6 +199,14 @@ describe('记录分层：partitionRecord / mergeRecord', () => {
     expect(merged.ports).toEqual([1]);
     expect(merged.managed).toBe(false);
   });
+
+  it('launchProfile 与 launchMode 同级（配置侧）：可单给、往返不丢', () => {
+    const config: InstanceConfig = { ...partitionRecord(fullRecord()).config, launchProfile: 'desk-top_2' };
+    const { config: again, runtime } = partitionRecord(mergeRecord(config, partitionRecord(fullRecord()).runtime));
+
+    expect(again.launchProfile).toBe('desk-top_2');
+    expect('launchProfile' in runtime).toBe(false);
+  });
 });
 
 describe('持久化拆分：instance.json（配置）+ runtime.json（运行态）', () => {
@@ -242,6 +258,26 @@ describe('持久化拆分：instance.json（配置）+ runtime.json（运行态�
     expect(attached.attached).toBe(true);
     // instance.json 里也留着这个字段（名单 / JSON 输出不丢）
     expect(readJson(recordFile(root)).attached).toBe(true);
+  });
+
+  it('launchProfile 落在 instance.json（配置侧），runtime.json 里没有', () => {
+    const rec = { ...fullRecord(), root, launchProfile: 'desktop' };
+    writeInstance(rec);
+
+    expect(readJson(recordFile(root)).launchProfile).toBe('desktop');
+    expect('launchProfile' in readJson(runtimeFile(root))).toBe(false);
+    expect(readRecordResult(root).record?.launchProfile).toBe('desktop');
+  });
+
+  it('空串 / 非字符串的 launchProfile 读成缺省（不补假值）', () => {
+    writeInstance({ ...minimalRecord(), root });
+    const raw = { ...readJson(recordFile(root)) } as Record<string, unknown>;
+
+    writeFileSync(recordFile(root), JSON.stringify({ ...raw, launchProfile: '' }, null, 2) + '\n', 'utf8');
+    expect(readRecordResult(root).record?.launchProfile).toBeUndefined();
+
+    writeFileSync(recordFile(root), JSON.stringify({ ...raw, launchProfile: 42 }, null, 2) + '\n', 'utf8');
+    expect(readRecordResult(root).record?.launchProfile).toBeUndefined();
   });
 
   it('缺 runtime.json：算坏记录，不再从 instance.json 读运行态', () => {

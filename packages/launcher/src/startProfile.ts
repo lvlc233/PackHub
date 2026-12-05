@@ -1,4 +1,4 @@
-// `pal start` 的 profile 解析：`--profile` > 记录里的 profile（且不是 all）> 宿主默认（web）。
+// `pal start` 的 profile 解析：`--profile` > 记录里的 launchProfile（上次启动用的）> 安装记录 profile（非 all）> 宿主默认（web）。
 //
 // profile 只对支持它的模式有意义（`LaunchMode.usesProfile`，现在只有 dsh 的 web 模式）。
 // attached home 下它是 dsh 自己建的 `<home>/profiles/<名字>`，启动前核对一次，免得拿拼错的名字起
@@ -35,7 +35,7 @@ function profileName(value: string, label: string): string {
   const text = value.trim();
   if (!text) {
     throw new PalError('invalid-input', `${label} 不能为空`, {
-      hint: '写 dsh 的 profile 名，例如 --profile desktop；不写 = 用记录里的 profile（记录是 all 时用 web）',
+      hint: '写 dsh 的 profile 名，例如 --profile desktop；不写 = 用上次启动的 profile（没起过就用安装 profile，再没有用 web）',
     });
   }
   if (!PROFILE_NAME_PATTERN.test(text)) {
@@ -65,7 +65,8 @@ function assertProfileDir(rec: InstanceRecord, name: string): void {
  *
  * - 模式不支持 profile（`usesProfile` 没开）：传了 `--profile` 是用法错（退出 2），不静默忽略；
  * - 显式 `--profile` 只能用具体名字，`all` 退 2；
- * - 否则用记录里的 profile，记录是 all / 没记就用默认 `web`；
+ * - 否则用记录里的 launchProfile（上次启动选中的那条，含上次默认落下来的），
+ *   再否则用安装记录 profile（all / 没记就跳过），最后落到默认 `web`；
  * - 最终名字是具体 profile 时，attached dsh 核对 `<home>/profiles/<名字>` 存在。
  */
 export function resolveStartProfile(
@@ -89,18 +90,21 @@ export function resolveStartProfile(
   const explicit = requested === undefined ? undefined : profileName(requested, '--profile');
   if (explicit === PROFILE_ALL) {
     throw new PalError('invalid-input', '--profile all 不能用于启动：一次只起一个 profile', {
-      hint: '要指定就写具体名字（例如 --profile web）；不写 = 用记录里的 profile，记录是 all 时用 web',
+      hint: '要指定就写具体名字（例如 --profile web）；不写 = 用上次启动的 profile（没起过就用安装 profile，再没有用 web）',
     });
   }
 
+  // 上次启动真用的那条：重启 / 看护重起靠它回到同一条 profile，而不是安装范围
+  const launched =
+    rec.launchProfile === undefined ? undefined : profileName(rec.launchProfile, '记录里的启动 profile');
   const recorded =
     rec.profile === undefined || rec.profile === PROFILE_ALL
       ? undefined
       : profileName(rec.profile, '记录里的 profile');
-  const name = explicit ?? recorded ?? DEFAULT_PROFILE;
+  const name = explicit ?? launched ?? recorded ?? DEFAULT_PROFILE;
   assertProfileDir(rec, name);
   return {
     name,
-    source: explicit !== undefined ? 'flag' : recorded !== undefined ? 'record' : 'default',
+    source: explicit !== undefined ? 'flag' : launched !== undefined || recorded !== undefined ? 'record' : 'default',
   };
 }

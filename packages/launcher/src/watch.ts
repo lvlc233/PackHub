@@ -1,4 +1,6 @@
+import { isPalError } from './errors.ts';
 import { scanInstances } from './catalog.ts';
+import { adapterFor } from './layout.ts';
 import { withInstanceLock } from './lock.ts';
 import { appendEvent } from './logs.ts';
 import { isPidAlive } from './process.ts';
@@ -11,8 +13,17 @@ import { nowIso } from './time.ts';
 /**
  * 轮询看护：不依赖子进程句柄，只扫 `scanInstances()`（坏记录只略过，不隔离），
  * 对「记录说 running、pid 其实已经死了」的实例：
- *  - restart='on-failure' 且还有重起预算 → startInstance 重起，并补写 lastExit.restarts+1；
+ *  - restart='on-failure'、还有重起预算、且上次启动的模式是 server → startInstance 重起，
+ *    并补写 lastExit.restarts+1；
  *  - 否则 → 写 broken、清掉 pid/port/url。
+ *
+ * 只重起 server 模式：记录里的 `launchMode` 指向 app / 前台模式时，进程死了只标 broken
+ * （`watch-exit` 的 reason 记 `not-restartable`），不交给 startInstance——它走 resolveServerMode，
+ * 会把窗口 / 终端实例按宿主的第一条 server 模式起成一份新服务。`launchMode` 缺失、宿主没注册、
+ * 或宿主没有这条 id 时不知道上次是怎么起的，仍按原来的 server 重起路径走。
+ *
+ * 重起时 startInstance 报 already-running（别人已经把这份实例起来了）不是失败：按 skipped 返回、
+ * 不写记录。那边刚写好的 running 记录会被 broken 盖掉，下一轮还会再起一次。
  *
  * 由 core 按间隔调用。它管的是「没人拿到退出事件」的那批：接管来的实例、core 上次退出前起的实例。
  * 已经被 core 按退出事件看护的 pid（isSupervisedPid）、正在被 stop 的实例一概跳过——
@@ -24,9 +35,9 @@ export interface WatchStats {
   checked: number;
   /** 成功调用 startInstance 重起的数 */
   restarted: number;
-  /** 写成 broken 的数（预算用完、restart=never、重起失败） */
+  /** 写成 broken 的数（预算用完、restart=never、重起失败、非 server 模式死了） */
   broken: number;
-  /** 不需要动或动不了的数（活着、已停、安装中、无 pid、锁被占、已有监督者等） */
+  /** 不需要动或动不了的数（活着、已停、安装中、无 pid、锁被占、已有监督者、已被别人重起等） */
   skipped: number;
 }
 
@@ -47,6 +58,55 @@ function errorText(err: unknown): string {
 
 function emptyExit(): NonNullable<InstanceRecord['lastExit']> {
   return { code: null, signal: null, at: nowIso(), restarts: 0 };
+}
+
+/** `watch-exit` 的原因：不能再重起、预算用完、本来就不重起。 */
+type WatchExitReason = 'not-restartable' | 'restart-budget-exhausted' | 'restart-never';
+
+/**
+ * `launchMode` 指向的那条模式。缺失、宿主不在注册表里、或宿主没有这条 id 时返回 undefined：
+ * 这三种情况都不知道上次实际是怎么起来的，调用方按「可重起」处理（与改造前一致）。
+ */
+function recordedMode(rec: InstanceRecord) {
+  if (rec.launchMode === undefined) return undefined;
+  return adapterFor(rec.harness)?.modes.find((mode) => mode.id === rec.launchMode);
+}
+
+/**
+ * 轮询看护能不能替它重起：只有 server（core 托管的那类）可以。
+ * app / 前台模式没有「重新拉起」这回事——startInstance 只会按 server 模式起，等于换了一份服务。
+ */
+function restartable(rec: InstanceRecord): boolean {
+  const mode = recordedMode(rec);
+  return mode === undefined || mode.kind === 'server';
+}
+
+/**
+ * 「死了且不该 / 不能再重起」的唯一出口：写 broken、清运行态三件（pid / port / url）、
+ * 追加一条 `watch-exit`。不递增 `lastExit.restarts`——没有真的重起过，预算不算用掉。
+ */
+function markBroken(
+  root: string,
+  current: InstanceRecord,
+  restarts: number,
+  reason: WatchExitReason,
+): void {
+  const next: InstanceRecord = {
+    ...current,
+    status: 'broken',
+    lastExit: current.lastExit ?? emptyExit(),
+  };
+  delete next.pid;
+  delete next.port;
+  delete next.url;
+  writeInstance(next);
+  appendEvent(root, {
+    event: 'watch-exit',
+    id: current.id,
+    pid: current.pid,
+    restarts,
+    reason,
+  });
 }
 
 /**
@@ -77,11 +137,26 @@ async function reapDead(
     const restarts = current.lastExit?.restarts ?? 0;
     const maxRestarts = current.maxRestarts ?? 3;
     if (current.restart === 'on-failure' && restarts < maxRestarts) {
+      // app / 前台实例死了不能交给 startInstance：它按 server 模式起，会把窗口或终端实例
+      // 换成一份新的 web 服务。直接标 broken，事件里说清是「不可重起」而不是预算用完。
+      if (!restartable(current)) {
+        markBroken(rec.root, current, restarts, 'not-restartable');
+        log(
+          `看护：${current.name} 上次按 ${current.launchMode ?? '(未记录)'} 模式起的（不是 server），死了不重起，已标 broken`,
+        );
+        return 'broken';
+      }
       const id = current.id;
       const oldPid = current.pid;
       try {
         await start(id);
       } catch (err) {
+        // 别人已经把这实例起来了（例如手工 pal start、另一个 core）：记录是健康的，不能盖成
+        // broken，也不算一次失败重起——否则下一轮还会再起一次。
+        if (isPalError(err) && err.code === 'already-running') {
+          log(`看护：${current.name} 已被别的进程重起（already-running），跳过`);
+          return 'skipped';
+        }
         // 重起也算用掉一次预算：否则起不来会每 2s 无限重试。
         const failed = readRecord(rec.root) ?? current;
         const next: InstanceRecord = {
@@ -120,22 +195,12 @@ async function reapDead(
       return 'restarted';
     }
 
-    const next: InstanceRecord = {
-      ...current,
-      status: 'broken',
-      lastExit: current.lastExit ?? emptyExit(),
-    };
-    delete next.pid;
-    delete next.port;
-    delete next.url;
-    writeInstance(next);
-    appendEvent(rec.root, {
-      event: 'watch-exit',
-      id: current.id,
-      pid: current.pid,
+    markBroken(
+      rec.root,
+      current,
       restarts,
-      reason: current.restart === 'on-failure' ? 'restart-budget-exhausted' : 'restart-never',
-    });
+      current.restart === 'on-failure' ? 'restart-budget-exhausted' : 'restart-never',
+    );
     return 'broken';
   });
 }

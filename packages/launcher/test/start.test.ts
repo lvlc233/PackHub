@@ -19,6 +19,7 @@ import {
   type SpawnFn,
 } from '../src/start.ts';
 import { isStopping, markStopping, stoppingMarkFile } from '../src/stopMark.ts';
+import { withRootMutex } from '../src/lock.ts';
 import { isPalError } from '../src/errors.ts';
 import { readSecrets } from '../src/secrets.ts';
 import { readEvents } from '../src/logs.ts';
@@ -559,6 +560,64 @@ describe('dsh 启动用的 profile', () => {
     const { args } = await argsOf(rec.id);
     expect(profileIn(args)).toBe('web');
   });
+
+  it('起过的 profile 记进 launchProfile：不带 --profile 的下一次启动仍用它', async () => {
+    const { id } = await attached('launch-profile', ['web', 'desktop']);
+    // 安装记录是 all（没写 profile）：先前的行为每次都会落回 web
+    const first = await argsOf(id, 'desktop');
+    expect(profileIn(first.args)).toBe('desktop');
+    expect(requireInstance(id).launchProfile).toBe('desktop');
+    // 配置侧：instance.json 里有，runtime.json 里没有
+    const root = requireInstance(id).root;
+    expect((JSON.parse(readFileSync(join(root, 'instance.json'), 'utf8')) as { launchProfile?: string }).launchProfile).toBe(
+      'desktop',
+    );
+    expect('launchProfile' in (JSON.parse(readFileSync(join(root, 'runtime.json'), 'utf8')) as object)).toBe(false);
+
+    await stopInstance(id, { kill: () => {}, isAlive: () => false, ownerOf: () => undefined });
+
+    const seen: Seen = {};
+    await startInstanceDetailed(id, {
+      spawn: fakeSpawn(seen, 'dsh web: http://127.0.0.1:51301/\n'),
+      timeoutMs: 3000,
+      isAlive: () => false,
+      ownerOf: () => 4101,
+    });
+    expect(profileIn(seen.args!)).toBe('desktop');
+  });
+
+  it('launchProfile 优先于安装记录里的 profile：记录 desktop、上次起的是 web → 用 web', async () => {
+    const { id } = await attached('launch-profile-priority', ['web', 'desktop'], 'desktop');
+    await argsOf(id, 'web');
+    expect(requireInstance(id).launchProfile).toBe('web');
+    await stopInstance(id, { kill: () => {}, isAlive: () => false, ownerOf: () => undefined });
+
+    const seen: Seen = {};
+    await startInstanceDetailed(id, {
+      spawn: fakeSpawn(seen, 'dsh web: http://127.0.0.1:51302/\n'),
+      timeoutMs: 3000,
+      isAlive: () => false,
+      ownerOf: () => 4102,
+    });
+    expect(profileIn(seen.args!)).toBe('web');
+  });
+
+  it('显式 --profile 覆盖 launchProfile，并把记录更新成这次用的', async () => {
+    const { id } = await attached('launch-profile-flag', ['web', 'desktop']);
+    await argsOf(id, 'desktop');
+    await stopInstance(id, { kill: () => {}, isAlive: () => false, ownerOf: () => undefined });
+
+    const seen: Seen = {};
+    await startInstanceDetailed(id, {
+      profile: 'web',
+      spawn: fakeSpawn(seen, 'dsh web: http://127.0.0.1:51303/\n'),
+      timeoutMs: 3000,
+      isAlive: () => false,
+      ownerOf: () => 4103,
+    });
+    expect(profileIn(seen.args!)).toBe('web');
+    expect(requireInstance(id).launchProfile).toBe('web');
+  });
 });
 
 describe('状态视图（stale 只读不写）', () => {
@@ -986,4 +1045,176 @@ describe('pid 归属判定（B12：spawnPid 唯一 kill 目标，listenPid 只�
     expect(killedAgain).toEqual([]);
     expect(requireInstance(ours.id).status).toBe('stopped');
   });
+});
+
+describe('进程内串行：同一实例的 start / stop', () => {
+  const FIXTURE = 'test/fixtures/packs/doc-review';
+
+  it('并发两次 start：只 spawn 一次，第二次 already-running', async () => {
+    await createInstance({ name: 'conc-start', harness: 'dsh', packDir: FIXTURE });
+    let spawns = 0;
+    const spawn: SpawnFn = (file, args, options) => {
+      spawns += 1;
+      const stdio = options.stdio as Array<'ignore' | number> | undefined;
+      const fd = Array.isArray(stdio) ? stdio[1] : undefined;
+      if (typeof fd === 'number') writeSync(fd, 'dsh web: http://127.0.0.1:51310/\n');
+      return { pid: 24680, unref: () => {}, once: () => {} };
+    };
+    const shared = { spawn, timeoutMs: 3000, isAlive: (pid: number) => pid === 24680, ownerOf: () => 24680 };
+
+    const settled = await Promise.allSettled([startInstance('conc-start', shared), startInstance('conc-start', shared)]);
+
+    expect(spawns).toBe(1);
+    const rejected = settled.filter((row) => row.status === 'rejected');
+    expect(rejected).toHaveLength(1);
+    const err = (rejected[0] as PromiseRejectedResult).reason as unknown;
+    expect(isPalError(err) && err.code).toBe('already-running');
+    const after = requireInstance('conc-start');
+    expect(after.status).toBe('running');
+    expect(after.pid).toBe(24680);
+  });
+
+  it('start 进行中并发 stop：串行完成，最终 stopped，只 spawn 一次', async () => {
+    const inst = await createInstance({ name: 'conc-stop', harness: 'dsh', packDir: FIXTURE });
+    let spawns = 0;
+    let killed = false;
+    let releaseUrl: () => void = () => {};
+    const urlReady = new Promise<void>((resolve) => {
+      releaseUrl = resolve;
+    });
+
+    const spawn: SpawnFn = (file, args, options) => {
+      spawns += 1;
+      const stdio = options.stdio as Array<'ignore' | number> | undefined;
+      const fd = Array.isArray(stdio) ? stdio[1] : undefined;
+      if (typeof fd === 'number') {
+        void urlReady.then(() => {
+          try {
+            writeSync(fd, 'dsh web: http://127.0.0.1:51311/\n');
+          } catch {
+            /* 日志 fd 已关：这次用例不再需要它 */
+          }
+        });
+      }
+      return { pid: 13579, unref: () => {}, once: () => {} };
+    };
+    const isAlive = (pid: number) => pid === 13579 && !killed;
+
+    const starting = startInstanceDetailed('conc-stop', {
+      spawn,
+      timeoutMs: 3000,
+      pollMs: 10,
+      isAlive,
+      ownerOf: () => 13579,
+    });
+    // 等到 start 已经 spawn、正等地址：它这时持有这把进程内互斥锁
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const stopping = stopInstance('conc-stop', {
+      kill: () => {
+        killed = true;
+      },
+      isAlive,
+      ownerOf: () => 13579,
+      timeoutMs: 2000,
+    });
+    void stopping.catch(() => {});
+    // stop 排在 start 之后：start 收尾前记录不能被收成 stopped
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(requireInstance('conc-stop').status).not.toBe('stopped');
+
+    releaseUrl();
+    const [startResult, stopResult] = await Promise.all([starting, stopping]);
+
+    expect(spawns).toBe(1);
+    expect(startResult.record.status).toBe('running');
+    expect(stopResult.status).toBe('stopped');
+    expect(killed).toBe(true);
+    const after = requireInstance(inst.id);
+    expect(after.status).toBe('stopped');
+    expect(after.pid).toBeUndefined();
+  });
+});
+
+describe('进程内互斥（lock.ts，按 root 排队）', () => {
+  const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('同一 root 串行：按到达顺序一个一个进', async () => {
+    const root = join(tmp, 'mutex-order');
+    const order: string[] = [];
+    await Promise.all(
+      [1, 2, 3].map((n) =>
+        withRootMutex(root, async () => {
+          order.push(`in${n}`);
+          await sleep(15);
+          order.push(`out${n}`);
+        }),
+      ),
+    );
+    expect(order).toEqual(['in1', 'out1', 'in2', 'out2', 'in3', 'out3']);
+  });
+
+  it('不同 root 不互相排队', async () => {
+    const order: string[] = [];
+    const first = withRootMutex(join(tmp, 'mutex-a'), async () => {
+      order.push('a:in');
+      await sleep(60);
+      order.push('a:out');
+    });
+    const second = withRootMutex(join(tmp, 'mutex-b'), async () => {
+      order.push('b');
+    });
+    await second;
+    expect(order).toEqual(['a:in', 'b']);
+    await first;
+  });
+
+  it('同一异步调用链里重入：直接执行，不排队等自己', async () => {
+    const root = join(tmp, 'mutex-reentrant');
+    await expect(withRootMutex(root, async () => withRootMutex(root, async () => 'inner'))).resolves.toBe('inner');
+  });
+
+  it('fn 抛错也释放锁，后面的调用照常进', async () => {
+    const root = join(tmp, 'mutex-throw');
+    await expect(
+      withRootMutex(root, async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    await expect(withRootMutex(root, async () => 'after')).resolves.toBe('after');
+  });
+});
+
+describe('重起预算（lastExit.restarts）', () => {
+  it('成功启动把 restarts 归零：崩溃后 on-failure 仍有预算重起', async () => {
+    const inst = await createInstance({ name: 'budget', harness: 'dsh', packDir: 'test/fixtures/packs/doc-review' });
+    writeInstance({
+      ...requireInstance(inst.id),
+      status: 'broken',
+      restart: 'on-failure',
+      maxRestarts: 3,
+      lastExit: { code: 1, signal: null, at: '2026-01-01T00:00:00.000Z', restarts: 3 },
+    });
+
+    const seen: Seen = {};
+    const started = await startInstanceDetailed(inst.id, {
+      spawn: fakeSpawn(seen, 'dsh web: http://127.0.0.1:51320/\n'),
+      timeoutMs: 3000,
+      isAlive: () => false,
+      ownerOf: () => 4200,
+    });
+
+    // 成功启动清掉预算，上一次退出的诊断（code / signal / at）保留
+    expect(started.record.lastExit).toEqual({ code: 1, signal: null, at: '2026-01-01T00:00:00.000Z', restarts: 0 });
+
+    // 再崩一次：预算从 0 起算，所以会尝试重起（重起自己失败，restarts 只涨到 1）
+    process.env.PAL_DSH_BIN = join(tmp, 'no-such-dsh');
+    resetHarnessCache();
+    const exited = { code: 7, signal: null as NodeJS.Signals | null, at: new Date().toISOString() };
+    attachSupervisor(requireInstance(inst.id), { peek: () => exited, wait: async () => exited });
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+
+    const after = requireInstance(inst.id);
+    expect(after.status).toBe('broken');
+    expect(after.lastExit?.restarts).toBe(1);
+  }, 15_000);
 });

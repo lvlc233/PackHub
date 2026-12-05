@@ -58,6 +58,13 @@ export interface InstanceConfig {
    */
   launchMode?: string;
   /**
+   * 上次启动真正用的 profile（`pal start --profile <名字>` 解析后的结果）；不写 = 没记。
+   * 与安装记录 profile 分开：profile 是安装范围（可能是 all），launchProfile 是一次启动选中的那一个；
+   * 重启与看护重起按「--profile > launchProfile > 安装 profile（非 all）> 宿主默认」回到同一条 profile。
+   * 配置侧字段：随启动写，不随停止清。空串 / 非字符串读成缺省。
+   */
+  launchProfile?: string;
+  /**
    * 这份 home 现在挂着的 Pack。可选：卸载把 state 里的包删干净后，记录里不再留包身份
    * （`pal uninstall` 成功路径会把它与只在有包时有意义的字段一起摘掉），home 仍存在。
    * 读的时候 `pack` 缺失就是「没有挂钩整合包」，不补 unknown@0.0.0 之类的假身份。
@@ -237,6 +244,8 @@ function normalizeRecord(root: string, data: Record<string, unknown>): InstanceR
   for (const key of RUNTIME_KEYS) delete config[key];
   // pack 已归一成下面的可选字段；原始值（可能是坏形状）不留在 config 里
   delete config.pack;
+  // launchProfile 同理：只在归一成具体名字时才写，空串 / 非字符串不留在 config 里
+  delete config.launchProfile;
   const pack = packFrom(data.pack);
   return {
     ...(config as unknown as InstanceConfig),
@@ -257,6 +266,10 @@ function normalizeRecord(root: string, data: Record<string, unknown>): InstanceR
     // 启动模式同理：空串 / 非字符串当没记（= 用适配器默认）
     ...(typeof data.launchMode === 'string' && data.launchMode.trim()
       ? { launchMode: data.launchMode.trim() }
+      : {}),
+    // 上次启动用的 profile：与 launchMode 同一套归一（空串 / 非字符串当没记）
+    ...(typeof data.launchProfile === 'string' && data.launchProfile.trim()
+      ? { launchProfile: data.launchProfile.trim() }
       : {}),
     ...(pack ? { pack } : {}),
     // 隔离策略坏了不至于让整份记录变坏记录：解析不了就按默认策略读
