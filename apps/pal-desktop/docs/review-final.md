@@ -1,6 +1,6 @@
 # PAL Desktop v1.0 独立复核（adversary / final，第三轮）
 
-- 复核对象：`G:\work\pal-desktop`（无 git 仓库，按现有文件；三轮复核：首轮 2026-12-04 18:53–19:44，第二轮 20:01–20:23，第三轮 20:36–20:44）
+- 复核对象：`G:\work\pal-desktop`（当时无 git 仓库；现位于 `apps\pal-desktop`；三轮复核：首轮 2026-12-04 18:53–19:44，第二轮 20:01–20:23，第三轮 20:36–20:44）
 - 环境：Windows 10/11，Node v22.15.0，Electron 44.7.0，PAL CLI 0.0.1，显示 DPI 144
 - 方法：不采信任何「已修复/已通过」声明。自建临时 `PACKHUB_HOME` 跑真实 `pal install` / `pal list --json`；用 CDP 连应用逐页读 DOM、截图、点按钮；独立脚本复跑服务层与界面层。除本文件外未改任何产品代码/测试/脚本。
 - 证据目录（临时，可复跑）：`%TEMP%\pal-adversary\`。截图是临时文件，按本文「复跑」段重跑即可再生。
@@ -102,7 +102,7 @@
 
 ## 复跑方法
 ```powershell
-cd G:\work\pal-desktop
+cd G:\work\packhub\apps\pal-desktop
 npm run check:syntax
 node --test test/unit
 node tools/gate.mjs --keep

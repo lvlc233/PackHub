@@ -7,7 +7,7 @@ PAL 启动器的 Windows 桌面端（Electron 44，无框架、无运行时 npm 
 前置：Windows 10/11、Node.js 22 + npm、本机已安装可用的 `pal` 命令（见下）。
 
 ```powershell
-cd G:\work\pal-desktop
+cd G:\work\packhub\apps\pal-desktop
 npm install     # 装 Electron 44.7.0；仓库里已装好时可跳过（这一步需要网络）
 npm start       # 开发态启动
 ```
