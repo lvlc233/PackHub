@@ -43,6 +43,36 @@ export interface PublishResult {
   finalize: () => void;
 }
 
+/** 发布失败的类型化 code：CLI 按 code 落退出码，不看文案。 */
+export type PublishErrorCode =
+  /** 清单不合法，改清单就能重试 */
+  | 'manifest'
+  /** 包名不是 scope/name */
+  | 'name'
+  /** visibility 非 public 且没 --allow-non-public */
+  | 'visibility'
+  /** 版本目录已存在且没 --force */
+  | 'version-exists'
+  /** runner 装出来的内容与锁对不上：锁过期，重跑 packhub lock */
+  | 'stale-lock'
+  /** 干净安装或校验没过：运行错，不是改参数能过的 */
+  | 'verify-failed';
+
+export class PublishError extends Error {
+  readonly code: PublishErrorCode;
+
+  constructor(code: PublishErrorCode, message: string) {
+    super(message);
+    this.code = code;
+    this.name = 'PublishError';
+  }
+}
+
+/** 前置条件错（改清单/包名/版本/锁就能重试）；`verify-failed` 是运行错。 */
+export function isPublishPrecondition(err: unknown): boolean {
+  return err instanceof PublishError && err.code !== 'verify-failed';
+}
+
 const FILES = [MANIFEST_FILE, LOCK_FILE, 'packhub.signatures.json', 'PACK.md', 'CHANGELOG.md'];
 
 /**
@@ -67,26 +97,32 @@ export async function publishPack(packDir: string, opts: PublishOptions): Promis
   const ctx = loadPack(dir);
   const errors = ctx.issues.filter((i) => i.severity === 'error');
   if (errors.length > 0) {
-    throw new Error(`清单有问题，不能发布：${errors.map((e) => e.message).join('; ')}`);
+    throw new PublishError('manifest', `清单有问题，不能发布：${errors.map((e) => e.message).join('; ')}`);
   }
   const name = ctx.manifest.metadata.name;
   const version = ctx.manifest.metadata.version;
   const [scope] = name.split('/');
-  if (!name.includes('/') || !scope) throw new Error(`包名必须是 scope/name：${name}`);
+  if (!name.includes('/') || !scope) throw new PublishError('name', `包名必须是 scope/name：${name}`);
 
   const visibility = ctx.manifest.metadata.visibility ?? 'private';
   if (visibility !== 'public' && opts.allowNonPublic !== true) {
-    throw new Error(`visibility=${visibility}；公共 registry 只收 public。要发 unlisted/internal 加 --allow-non-public`);
+    throw new PublishError(
+      'visibility',
+      `visibility=${visibility}；公共 registry 只收 public。要发 unlisted/internal 加 --allow-non-public`,
+    );
   }
   const versionDir = join(registryRoot, 'packs', scope, name.split('/')[1]!, version);
   if (existsSync(versionDir) && !opts.force) {
-    throw new Error(`版本目录已存在：${versionDir}（已发布版本不可变；要发新版本请改 metadata.version）`);
+    throw new PublishError(
+      'version-exists',
+      `版本目录已存在：${versionDir}（已发布版本不可变；要发新版本请改 metadata.version）`,
+    );
   }
 
   // 1) 干净环境跑一遍
   const { report } = await runPack(dir, { log, allowExec: opts.allowExec === true });
   if (!report.ok) {
-    throw new Error('干净安装或校验未通过，已阻止发布（先修问题，别发布一个装不上的包）');
+    throw new PublishError('verify-failed', '干净安装或校验未通过，已阻止发布（先修问题，别发布一个装不上的包）');
   }
 
   // 2) 解析引用并生成/刷新锁。锁只记引用与完整性（resolved + contentHash），
@@ -98,7 +134,8 @@ export async function publishPack(packDir: string, opts: PublishOptions): Promis
   // runner 报告与锁绑定的是同一份内容：都按 contentHash 比，target 不进比较。
   // 对不上说明源目录的锁 / 清单和真正装出来的东西不是同一版，别发布。
   if (report.contentHash !== lock.contentHash) {
-    throw new Error(
+    throw new PublishError(
+      'stale-lock',
       'runner 装出来的内容与解析后的锁不一致：先跑 `packhub lock` 把引用钉死（或检查清单是否在锁定后又改过），再发布',
     );
   }

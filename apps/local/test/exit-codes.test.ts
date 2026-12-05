@@ -4,7 +4,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FetchError } from '@packhub/runtime';
+import { PublishError } from '@packhub/registry';
 import { EXIT, EXIT_TEXT } from '../src/emit.ts';
+import { lockExitCode } from '../src/commands/plan-install.ts';
+import { publishExitCode } from '../src/commands/pack.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const BIN = join(ROOT, 'apps/local/src/bin.ts');
@@ -153,6 +157,39 @@ const CASES: {
     code: 1,
     stdout: /fail/,
   },
+  {
+    name: '前置条件：publish 的 visibility 默认 private 被拒（2，不是运行失败 1）',
+    args: (base) => ['publish', base, '--registry', join(base, 'reg')],
+    prepare: (base) => makePack(base),
+    code: 2,
+    stderr: /^x visibility=private/m,
+    quietStdout: true,
+  },
+  {
+    name: '前置条件：publish 的版本目录已存在（2，不可变）',
+    args: (base) => ['publish', base, '--registry', join(base, 'reg')],
+    prepare: (base) => {
+      writeFileSync(
+        join(base, 'packhub.yaml'),
+        `apiVersion: packhub.dev/v0
+kind: Pack
+metadata: { name: demo/exit, version: 0.0.1, visibility: public }
+requires: { packhub: ">=0.0.1 <0.1" }
+resources:
+  - id: rules
+    type: knowledge
+    source: ./rules.md
+`,
+        'utf8',
+      );
+      writeFileSync(join(base, 'rules.md'), '# rules\n', 'utf8');
+      // 版本目录先占位：发布在跑 runner 之前就拒，不会写任何东西
+      mkdirSync(join(base, 'reg/packs/demo/exit/0.0.1'), { recursive: true });
+    },
+    code: 2,
+    stderr: /^x 版本目录已存在：.+已发布版本不可变/m,
+    quietStdout: true,
+  },
 ];
 
 describe('退出码与错误前缀的单点契约', () => {
@@ -195,5 +232,25 @@ describe('单点约束：退出码与输出不再散落在命令里', () => {
     expect(text).not.toMatch(/console\./);
     expect(text).toMatch(/terminate\(EXIT\.USAGE\)/);
     expect(text).toMatch(/terminate\(EXIT\.RUNTIME\)/);
+  });
+});
+
+describe('lock / publish 的错误分类是单点映射（判据不看文案）', () => {
+  it('lock：FetchError 与写盘失败是 1，清单/锁/用法类是 2', () => {
+    // 当前 lockPack 会把解析失败接成 warning（不抛 FetchError）；这里锁的是「真抛出来时怎么落码」
+    expect(lockExitCode(new FetchError('npm 元数据请求失败 500', 'http-status'))).toBe(1);
+    expect(lockExitCode(new FetchError('完整性校验失败', 'integrity-mismatch'))).toBe(1);
+    expect(lockExitCode(Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }))).toBe(1);
+    expect(lockExitCode(new Error('解析后的清单不合法：x'))).toBe(2);
+    expect(lockExitCode(undefined)).toBe(2);
+  });
+
+  it('publish：前置条件码是 2，verify-failed 与其它异常是 1', () => {
+    for (const code of ['manifest', 'name', 'visibility', 'version-exists', 'stale-lock'] as const) {
+      expect(publishExitCode(new PublishError(code, 'x')), code).toBe(2);
+    }
+    expect(publishExitCode(new PublishError('verify-failed', 'x'))).toBe(1);
+    expect(publishExitCode(new Error('写盘失败'))).toBe(1);
+    expect(publishExitCode(undefined)).toBe(1);
   });
 });

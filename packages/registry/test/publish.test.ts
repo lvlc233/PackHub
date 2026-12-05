@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { packArchive } from '@packhub/runtime';
 import { buildIndex, publishPack, writeIndex } from '../src/index.ts';
+import { readHeadFile, type GitProbe } from '../src/build.ts';
+import { PublishError, isPublishPrecondition } from '../src/publish.ts';
 
 function makePack(
   overrides: {
@@ -310,5 +312,138 @@ describe('版本不可变门禁：跳过必须可见', () => {
     expect(existsSync(join(reg, 'index.json'))).toBe(true);
 
     rmSync(reg, { recursive: true, force: true });
+  });
+});
+
+describe('不可变性：HEAD 读不出来的三种来源', () => {
+  /** 只回答「问 git 得到什么」；怎么判定在 readHeadFile 里。 */
+  const probe = (over: Partial<GitProbe> = {}): GitProbe => ({
+    insideWorkTree: () => true,
+    hasHead: () => true,
+    inHead: () => true,
+    show: () => 'x',
+    showBytes: () => Buffer.from('x'),
+    ...over,
+  });
+
+  it('非工作树 / 没有 HEAD → missing-history（warning 分支）', () => {
+    const rel = 'packs/a/1/packhub.yaml';
+    expect(readHeadFile(probe({ insideWorkTree: () => false }), rel, 'text')).toEqual({ kind: 'missing-history' });
+    expect(readHeadFile(probe({ hasHead: () => false }), rel, 'text')).toEqual({ kind: 'missing-history' });
+  });
+
+  it('工作树里、HEAD 还没有这个路径 → new-file（warning 分支）', () => {
+    expect(readHeadFile(probe({ inHead: () => false }), 'packs/a/1/packhub.yaml', 'text')).toEqual({
+      kind: 'new-file',
+    });
+  });
+
+  it('在 HEAD 里但 git show 读不出来 → unreadable（error 分支）', () => {
+    expect(readHeadFile(probe({ show: () => null }), 'packs/a/1/packhub.yaml', 'text')).toEqual({
+      kind: 'unreadable',
+    });
+    expect(readHeadFile(probe({ showBytes: () => null }), 'packs/a/1.0.0.phub', 'bytes')).toEqual({
+      kind: 'unreadable',
+    });
+  });
+
+  it('读得到时给原文 / 字节，交给调用方比对', () => {
+    expect(readHeadFile(probe(), 'f', 'text')).toEqual({ kind: 'text', text: 'x' });
+    expect(readHeadFile(probe(), 'f', 'bytes')).toEqual({ kind: 'bytes', bytes: Buffer.from('x') });
+  });
+
+  it('buildIndex：在 HEAD 里却读不出来是 error，索引不写盘，也不再当「跳过」重复报', async () => {
+    const pack = makePack();
+    const reg = registry();
+    await publishPack(pack, { registry: reg });
+
+    const broken = probe({ show: () => null, showBytes: () => null });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = buildIndex(reg, { git: broken });
+    const checked = writeIndex(reg, { checkOnly: true, git: broken }).ok;
+    quiet.mockRestore();
+
+    const errors = res.errors.join('\n');
+    expect(errors).toContain('在 git 工作树里');
+    expect(errors).toContain('git show 读不出来');
+    expect(errors).toContain('packs/demo/published/0.1.0/packhub.yaml');
+    expect(errors).toContain('packs/demo/published/0.1.0.phub');
+    expect(res.warnings.filter((w) => w.includes('取不到 git 历史'))).toEqual([]);
+    expect(checked).toBe(false);
+    expect(existsSync(join(reg, 'index.json'))).toBe(false);
+
+    rmSync(pack, { recursive: true, force: true });
+    rmSync(reg, { recursive: true, force: true });
+  });
+
+  it('buildIndex：HEAD 里没有这个路径时仍是 warning（未提交的新版本不阻断）', async () => {
+    const pack = makePack();
+    const reg = registry();
+    await publishPack(pack, { registry: reg });
+
+    const untracked = probe({ inHead: () => false });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = buildIndex(reg, { git: untracked });
+    const ok = writeIndex(reg, { checkOnly: true, git: untracked }).ok;
+    warn.mockRestore();
+
+    expect(res.errors).toEqual([]);
+    expect(res.warnings.join('\n')).toContain('packs/demo/published/0.1.0/packhub.yaml');
+    expect(ok).toBe(true);
+
+    rmSync(pack, { recursive: true, force: true });
+    rmSync(reg, { recursive: true, force: true });
+  });
+});
+
+describe('发布失败的类型化 code（退出码判据不靠文案）', () => {
+  it('前置条件错分别带 visibility / version-exists / manifest', async () => {
+    const reg = registry();
+
+    const priv = makePack({ visibility: 'private' });
+    await expect(publishPack(priv, { registry: reg })).rejects.toMatchObject({
+      name: 'PublishError',
+      code: 'visibility',
+    });
+
+    const pub = makePack();
+    await publishPack(pub, { registry: reg });
+    await expect(publishPack(pub, { registry: reg })).rejects.toMatchObject({
+      name: 'PublishError',
+      code: 'version-exists',
+    });
+
+    // 没有清单：loadPack 报 manifest-missing，归「清单问题」而不是运行错
+    const empty = mkdtempSync(join(tmpdir(), 'packhub-pub-empty-'));
+    await expect(publishPack(empty, { registry: reg })).rejects.toMatchObject({
+      name: 'PublishError',
+      code: 'manifest',
+    });
+
+    rmSync(priv, { recursive: true, force: true });
+    rmSync(pub, { recursive: true, force: true });
+    rmSync(empty, { recursive: true, force: true });
+    rmSync(reg, { recursive: true, force: true });
+  });
+
+  it('runner 没过带 code=verify-failed（运行错，不是前置条件）', async () => {
+    const reg = registry();
+    const failing = makePack({ verifyFail: true });
+    await expect(publishPack(failing, { registry: reg })).rejects.toMatchObject({
+      name: 'PublishError',
+      code: 'verify-failed',
+    });
+    expect(existsSync(join(reg, 'packs/demo/published/0.1.0'))).toBe(false);
+    rmSync(failing, { recursive: true, force: true });
+    rmSync(reg, { recursive: true, force: true });
+  });
+
+  it('isPublishPrecondition：只有前置条件码算「2 类」，其余错误一律不是', () => {
+    for (const code of ['manifest', 'name', 'visibility', 'version-exists', 'stale-lock'] as const) {
+      expect(isPublishPrecondition(new PublishError(code, 'x')), code).toBe(true);
+    }
+    expect(isPublishPrecondition(new PublishError('verify-failed', 'x'))).toBe(false);
+    expect(isPublishPrecondition(new Error('x'))).toBe(false);
+    expect(isPublishPrecondition(undefined)).toBe(false);
   });
 });

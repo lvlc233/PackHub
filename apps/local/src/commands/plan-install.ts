@@ -1,10 +1,9 @@
 // 由 cli.ts 拆分：plan / verify / lock / init。
 //
-// 装到项目里归 pal：packhub 只做「生产」（清单、锁、打包、发布、签名）。
-// 所以 verify 在这里只验 Pack 目录（清单 + 计划派生检查），不碰已安装项目的 state 与漂移。
+// verify 在这里只验 Pack 目录（清单 + 计划派生检查），不碰已安装项目的 state 与漂移。
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { EXIT, command, json, problemRaw, say, sayUnless, stop, warn } from '../emit.ts';
+import { EXIT, command, json, problemRaw, say, sayUnless, stop, warn, type ExitCode } from '../emit.ts';
 import {
   loadPack,
   planFor,
@@ -15,7 +14,7 @@ import {
   PACK_NAME_PATTERN,
   STATE_DIR,
 } from '@packhub/kernel';
-import { verifyAt, lockPack, probeHarness, probeSkill } from '@packhub/runtime';
+import { verifyAt, lockPack, probeHarness, probeSkill, FetchError } from '@packhub/runtime';
 import { parseHarness, reportIssues, printPlan } from './shared.ts';
 
 export const plan = command({
@@ -147,6 +146,17 @@ export const verify = command({
   },
 });
 
+/**
+ * lock 的退出码：网络 / HTTP / 完整性（FetchError）与写盘失败（EACCES、ENOSPC …）→ 1；
+ * 清单、锁、用法类前置条件 → 2。
+ */
+export function lockExitCode(err: unknown): ExitCode {
+  if (err instanceof FetchError) return EXIT.RUNTIME;
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (typeof code === 'string' && /^E[A-Z]+$/.test(code)) return EXIT.RUNTIME;
+  return EXIT.USAGE;
+}
+
 export const lock = command({
   meta: { name: 'lock', description: `解析引用（npm/github/https/pypi）并生成 ${LOCK_FILE}（只记引用与完整性）` },
   args: {
@@ -173,7 +183,7 @@ export const lock = command({
       say(`${res.lock.resolved.length} 个引用，${withHash} 个带 integrity`);
     }
   },
-}, { code: EXIT.USAGE });
+}, { code: lockExitCode });
 
 export const init = command({
   meta: { name: 'init', description: '脚手架一个空 Pack' },

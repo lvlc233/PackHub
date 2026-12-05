@@ -3,6 +3,9 @@ export {
   publishPack,
   stageForPr,
   packVersionArchive,
+  PublishError,
+  isPublishPrecondition,
   type PublishOptions,
   type PublishResult,
+  type PublishErrorCode,
 } from './publish.ts';

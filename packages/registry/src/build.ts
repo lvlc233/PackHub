@@ -180,23 +180,51 @@ function checkArchiveConsistency(
   }
 }
 
-/**
- * 扫描 registry/packs，校验并生成索引。
- * 门禁：schema、锁与内容（contentHash）一致、visibility=public、已发布版本不可变、
- * verify 报告绑定同一份内容才算 verified。
- */
-export function buildIndex(registryRoot: string): BuildResult {
-  const packsDir = join(registryRoot, 'packs');
-  const errors: string[] = [];
-  const warnings: string[] = [];
-  const packs: IndexPack[] = [];
+/** 问 git「这个路径在 HEAD 里是什么」的探针；判定与 IO 分开，分类可以单独测。 */
+export interface GitProbe {
+  /** 目录在不在 git 工作树里（`git rev-parse --is-inside-work-tree`）。 */
+  insideWorkTree(): boolean;
+  /** HEAD 存不存在：`git init` 之后还没提交的仓库没有。 */
+  hasHead(): boolean;
+  /** 这个路径在不在 HEAD 里（`git cat-file -e HEAD:./<rel>`）。 */
+  inHead(relPath: string): boolean;
+  /** HEAD 里这份文件的原文；读不出来返回 null。 */
+  show(relPath: string): string | null;
+  /** HEAD 里这份文件的字节；读不出来返回 null。 */
+  showBytes(relPath: string): Buffer | null;
+}
 
-  const gitShowHead = (relPath: string): string | null => {
+/**
+ * 版本目录不可变的读端判定：把「取不到 HEAD」拆成三种，前两种只 warning，第三种是 error。
+ *
+ * - 不在 git 工作树 / 仓库还没有 HEAD → `missing-history`：没有历史可比；
+ * - 工作树里、HEAD 里没有这个路径 → `new-file`：未提交的新版本；
+ * - 在 HEAD 里但 `git show` 读不出来 → `unreadable`：对象损坏或权限问题，核对做不了。
+ */
+export type HeadFile =
+  | { kind: 'missing-history' }
+  | { kind: 'new-file' }
+  | { kind: 'unreadable' }
+  | { kind: 'text'; text: string }
+  | { kind: 'bytes'; bytes: Buffer };
+
+export function readHeadFile(probe: GitProbe, relPath: string, form: 'text' | 'bytes'): HeadFile {
+  if (!probe.insideWorkTree() || !probe.hasHead()) return { kind: 'missing-history' };
+  if (!probe.inHead(relPath)) return { kind: 'new-file' };
+  if (form === 'bytes') {
+    const bytes = probe.showBytes(relPath);
+    return bytes === null ? { kind: 'unreadable' } : { kind: 'bytes', bytes };
+  }
+  const text = probe.show(relPath);
+  return text === null ? { kind: 'unreadable' } : { kind: 'text', text };
+}
+
+/** 默认探针：在 registryRoot 上跑 git。`HEAD:./<rel>` 明确「相对当前目录」。 */
+export function createGitProbe(root: string): GitProbe {
+  const text = (args: string[]): string | null => {
     try {
-      // cwd 是 registry 根，路径必须相对它；`HEAD:packs/…` 会被 git 当成仓库根路径而失败。
-      // 用 `HEAD:./` 明确「相对当前目录」，否则这项门禁会静默跳过。
-      return execFileSync('git', ['show', `HEAD:./${relPath}`], {
-        cwd: registryRoot,
+      return execFileSync('git', args, {
+        cwd: root,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
       });
@@ -204,18 +232,46 @@ export function buildIndex(registryRoot: string): BuildResult {
       return null;
     }
   };
-
-  /** 二进制用字节比：`git show` 按 utf8 解码会毁掉归档。 */
-  const gitShowHeadBytes = (relPath: string): Buffer | null => {
+  const bytes = (args: string[]): Buffer | null => {
     try {
-      return execFileSync('git', ['show', `HEAD:./${relPath}`], {
-        cwd: registryRoot,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
+      return execFileSync('git', args, { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] });
     } catch {
       return null;
     }
   };
+  let inside: boolean | undefined;
+  let head: boolean | undefined;
+  return {
+    insideWorkTree() {
+      if (inside === undefined) inside = text(['rev-parse', '--is-inside-work-tree'])?.trim() === 'true';
+      return inside;
+    },
+    hasHead() {
+      if (head === undefined) head = text(['rev-parse', '--verify', '--quiet', 'HEAD']) !== null;
+      return head;
+    },
+    inHead: (relPath) => text(['cat-file', '-e', `HEAD:./${relPath}`]) !== null,
+    show: (relPath) => text(['show', `HEAD:./${relPath}`]),
+    showBytes: (relPath) => bytes(['show', `HEAD:./${relPath}`]),
+  };
+}
+
+export interface BuildIndexOptions {
+  /** 注入 git 探针（测试用）；不写就在 registryRoot 上跑真 git。 */
+  git?: GitProbe;
+}
+
+/**
+ * 扫描 registry/packs，校验并生成索引。
+ * 门禁：schema、锁与内容（contentHash）一致、visibility=public、已发布版本不可变、
+ * verify 报告绑定同一份内容才算 verified。
+ */
+export function buildIndex(registryRoot: string, opts: BuildIndexOptions = {}): BuildResult {
+  const packsDir = join(registryRoot, 'packs');
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const packs: IndexPack[] = [];
+  const git = opts.git ?? createGitProbe(registryRoot);
 
   /**
    * 取不到 HEAD 里的那份文件时，不可变性核对等于没做：本地允许（未提交的新版本、非 git 目录），
@@ -225,6 +281,13 @@ export function buildIndex(registryRoot: string): BuildResult {
   const reportSkippedImmutability = (where: string, relPath: string): void => {
     warnings.push(
       `${where}: 取不到 git 历史，${relPath} 的不可变性核对没有做（本地允许，未提交的新版本）`,
+    );
+  };
+
+  /** 有历史、路径也在 HEAD，但读不出来：这是核对失败，不是「没有历史」，记 error。 */
+  const reportUnreadable = (where: string, relPath: string): void => {
+    errors.push(
+      `${where}: 在 git 工作树里、${relPath} 也在 HEAD，但 git show 读不出来；不可变性核对做不了（对象损坏或权限问题）`,
     );
   };
 
@@ -248,18 +311,23 @@ export function buildIndex(registryRoot: string): BuildResult {
         }
 
         // 版本目录里定义「发布了什么」的文件都不许改：清单、锁、验证报告、可选签名。
-        // 没进 git（或非 git 仓库）时跳过——但跳过必须留痕：warning 带路径。
+        // 没进 git（或非 git 仓库）时跳过——但跳过必须留痕：warning 带路径；
+        // 有历史又读不出来是核对失败，记 error。
         const norm = (s: string): string => s.replace(/\r\n/g, '\n');
         for (const file of [MANIFEST_FILE, LOCK_FILE, 'verify.json', SIGNATURE_FILE]) {
           const abs = join(dir, file);
           if (!existsSync(abs)) continue;
           const relPath = relative(registryRoot, abs).replaceAll('\\', '/');
-          const headText = gitShowHead(relPath);
-          if (headText === null) {
+          const head = readHeadFile(git, relPath, 'text');
+          if (head.kind === 'unreadable') {
+            reportUnreadable(`${packName}@${version}`, relPath);
+            continue;
+          }
+          if (head.kind !== 'text') {
             reportSkippedImmutability(`${packName}@${version}`, relPath);
             continue;
           }
-          if (norm(headText) !== norm(readFileSync(abs, 'utf8'))) {
+          if (norm(head.text) !== norm(readFileSync(abs, 'utf8'))) {
             errors.push(`${packName}@${version}: 版本目录不可变，${file} 已被修改（改动要发新版本）`);
           }
         }
@@ -268,12 +336,14 @@ export function buildIndex(registryRoot: string): BuildResult {
         const archive = join(versionsDir, `${version}.phub`);
         if (existsSync(archive)) {
           const relPath = relative(registryRoot, archive).replaceAll('\\', '/');
-          const headBytes = gitShowHeadBytes(relPath);
-          if (headBytes === null) {
+          const head = readHeadFile(git, relPath, 'bytes');
+          if (head.kind === 'unreadable') {
+            reportUnreadable(`${packName}@${version}`, relPath);
+          } else if (head.kind !== 'bytes') {
             reportSkippedImmutability(`${packName}@${version}`, relPath);
           } else {
             const digest = (buf: Buffer): string => createHash('sha256').update(buf).digest('hex');
-            if (digest(headBytes) !== digest(readFileSync(archive))) {
+            if (digest(head.bytes) !== digest(readFileSync(archive))) {
               errors.push(`${packName}@${version}: 版本目录不可变，${version}.phub 已被修改（改动要发新版本）`);
             }
           }
@@ -412,8 +482,11 @@ export interface WriteIndexResult {
 }
 
 /** 校验并写 registry/index.json；有错误就不写。 */
-export function writeIndex(registryRoot: string, opts: { checkOnly?: boolean } = {}): WriteIndexResult {
-  const { index, errors, warnings } = buildIndex(registryRoot);
+export function writeIndex(
+  registryRoot: string,
+  opts: { checkOnly?: boolean; git?: GitProbe } = {},
+): WriteIndexResult {
+  const { index, errors, warnings } = buildIndex(registryRoot, opts.git ? { git: opts.git } : {});
   for (const w of warnings) console.warn(`warn  ${w}`);
   for (const e of errors) console.error(`error ${e}`);
   const path = join(registryRoot, 'index.json');

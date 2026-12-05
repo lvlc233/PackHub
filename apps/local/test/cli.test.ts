@@ -442,7 +442,8 @@ describe('cli 端到端：search / trust / init / discover', () => {
     expect(readFileSync(join(pack, 'packhub.yaml'), 'utf8')).toContain('visibility: private');
 
     const published = run(['publish', pack, '--registry', reg]);
-    expect(published.status).toBe(1);
+    // 前置条件错（visibility 不是 public，改一行就能重试）退 2；runner 不过才是 1
+    expect(published.status).toBe(2);
     expect(published.out).toMatch(/visibility=private/);
     expect(existsSync(join(reg, 'packs', 'demo', 'init-flow'))).toBe(false);
     rmSync(base, { recursive: true, force: true });

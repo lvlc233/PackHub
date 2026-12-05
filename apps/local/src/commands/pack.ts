@@ -1,9 +1,17 @@
 // 由 cli.ts 拆分：publish / pack。
 // 原 run 命令已删除（runPack 仍由 publish 内部调用）；原 probe 已并入 verify --probe。
 import { resolve } from 'node:path';
-import { EXIT, command, json, problemRaw, say, stop } from '../emit.ts';
-import { publishPack, writeIndex } from '@packhub/registry';
+import { EXIT, command, json, problemRaw, say, stop, type ExitCode } from '../emit.ts';
+import { publishPack, writeIndex, isPublishPrecondition } from '@packhub/registry';
 import { packArchive, LocalSourceNotVendoredError } from '@packhub/runtime';
+
+/**
+ * publish 的退出码：前置条件错（清单 / 包名 / visibility / 版本已存在 / 锁过期）→ 2；
+ * runner 没过、网络、写盘失败 → 1。判据是 PublishError 的 code，不看文案。
+ */
+export function publishExitCode(err: unknown): ExitCode {
+  return isPublishPrecondition(err) ? EXIT.USAGE : EXIT.RUNTIME;
+}
 
 export const publish = command({
   meta: { name: 'publish', description: '发布一个包：先干净安装+校验，再写进 registry' },
@@ -63,6 +71,8 @@ export const publish = command({
       }
     }
   },
+}, {
+  code: publishExitCode,
 });
 
 export const pack = command({
