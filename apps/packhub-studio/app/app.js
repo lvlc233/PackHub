@@ -44,7 +44,8 @@
     saveTimer: 0,
     toastSeq: 0,
     focusSegmented: false,
-    proofResultHost: null
+    proofResultHost: null,
+    home: { view: 'list', query: '', status: 'all', host: 'all', sort: 'updated' }
   };
 
   /* ---------------------------------------------------------------- utilities */
@@ -369,7 +370,12 @@
   function saveNow() {
     clearTimeout(S.saveTimer);
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ version: 2, theme: S.theme, packs: S.packs }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        version: 2,
+        theme: S.theme,
+        packs: S.packs,
+        home: { view: S.home.view, status: S.home.status, host: S.home.host, sort: S.home.sort }
+      }));
     } catch (error) {
       /* localStorage can be unavailable on locked-down file:// setups. */
     }
@@ -411,6 +417,12 @@
     else S.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     if (stored && Array.isArray(stored.packs)) {
       S.packs = stored.packs.map(sanitizePack).filter(Boolean);
+    }
+    if (stored && stored.home && typeof stored.home === 'object') {
+      if (stored.home.view === 'list' || stored.home.view === 'grid') S.home.view = stored.home.view;
+      if (['all', 'draft', 'verified', 'published', 'dirty', 'stale'].indexOf(stored.home.status) >= 0) S.home.status = stored.home.status;
+      if (stored.home.host === 'all' || HOSTS.some(function (host) { return host.id === stored.home.host; })) S.home.host = stored.home.host;
+      if (['updated', 'title', 'status'].indexOf(stored.home.sort) >= 0) S.home.sort = stored.home.sort;
     }
   }
 
@@ -496,11 +508,9 @@
   /* ---------------------------------------------------------------- home */
 
   function renderHome() {
-    const packs = S.packs.slice().sort(function (a, b) {
-      return String(b.updatedAt).localeCompare(String(a.updatedAt));
-    });
     const samples = S.samples;
-    const hasPacks = packs.length > 0;
+    const hasPacks = S.packs.length > 0;
+    const visible = visiblePacks();
     return '<section class="home" data-testid="home">' +
       '<header class="hero">' +
         '<p class="eyebrow">' + esc(t('home.eyebrow', '你的作品集')) + '</p>' +
@@ -516,11 +526,12 @@
         '</div>' +
       '</header>' +
       '<section class="section" data-testid="pack-list" aria-labelledby="yourPacksTitle">' +
-        '<div class="section-head">' +
+        '<div class="section-head portfolio-head">' +
           '<h2 class="section-title" id="yourPacksTitle">' + esc(t('home.yourPacks', '你的包')) + '</h2>' +
-          (packs.length ? '<span class="section-note">' + packs.length + '</span>' : '') +
+          (hasPacks ? '<span class="portfolio-count" data-testid="home-count">' + homeCountText(visible.length) + '</span>' : '') +
         '</div>' +
-        (packs.length ? '<div class="pack-list">' + packs.map(packCard).join('') + '</div>' : emptyHome()) +
+        (hasPacks ? portfolioBar() : '') +
+        '<div id="packList">' + packListHTML(visible) + '</div>' +
       '</section>' +
       (samples.length ? '<section class="section examples" id="examples" aria-labelledby="examplesTitle">' +
         '<div class="section-head">' +
@@ -536,28 +547,142 @@
     '</section>';
   }
 
-  function packCard(pack) {
-    const fresh = verifiedHosts(pack);
+  var HOME_STATUS = [
+    ['all', '全部'],
+    ['draft', '草稿'],
+    ['verified', '已验证'],
+    ['published', '已发布'],
+    ['dirty', '有改动'],
+    ['stale', '需重新试装']
+  ];
+
+  function visiblePacks() {
+    let packs = S.packs.slice();
+    const query = S.home.query.trim().toLowerCase();
+    if (query) {
+      packs = packs.filter(function (pack) {
+        const haystack = [
+          pack.title, pack.promise, pack.slug, (pack.hosts || []).join(' '),
+          (pack.resources || []).map(function (resource) { return resource.name; }).join(' ')
+        ].join(' ').toLowerCase();
+        return haystack.indexOf(query) >= 0;
+      });
+    }
+    if (S.home.status !== 'all') {
+      packs = packs.filter(function (pack) { return statusOf(pack).key === S.home.status; });
+    }
+    if (S.home.host !== 'all') {
+      packs = packs.filter(function (pack) { return (pack.hosts || []).indexOf(S.home.host) >= 0; });
+    }
+    const statusOrder = { draft: 0, stale: 1, verified: 2, dirty: 3, published: 4 };
+    packs.sort(function (a, b) {
+      if (S.home.sort === 'title') return String(a.title).localeCompare(String(b.title), 'zh-CN');
+      if (S.home.sort === 'status') {
+        const orderOf = function (pack) {
+          const key = statusOf(pack).key;
+          return Object.prototype.hasOwnProperty.call(statusOrder, key) ? statusOrder[key] : 9;
+        };
+        return orderOf(a) - orderOf(b)
+          || String(a.title).localeCompare(String(b.title), 'zh-CN');
+      }
+      return String(b.updatedAt).localeCompare(String(a.updatedAt));
+    });
+    return packs;
+  }
+
+  function homeCountText(visible) {
+    if (visible === S.packs.length) return String(S.packs.length);
+    return visible + ' / ' + S.packs.length;
+  }
+
+  function portfolioBar() {
+    const statusOptions = HOME_STATUS.map(function (item) {
+      return '<option value="' + item[0] + '"' + (S.home.status === item[0] ? ' selected' : '') + '>' + esc(item[1]) + '</option>';
+    }).join('');
+    const hostOptions = [['all', '全部宿主']].concat(HOSTS.map(function (host) { return [host.id, host.name]; })).map(function (item) {
+      return '<option value="' + item[0] + '"' + (S.home.host === item[0] ? ' selected' : '') + '>' + esc(item[1]) + '</option>';
+    }).join('');
+    const sortOptions = [['updated', '最近修改'], ['title', '名称'], ['status', '状态']].map(function (item) {
+      return '<option value="' + item[0] + '"' + (S.home.sort === item[0] ? ' selected' : '') + '>' + esc(item[1]) + '</option>';
+    }).join('');
+    return '<div class="portfolio-bar" data-testid="portfolio-bar">' +
+      '<div class="portfolio-search">' + phIcon('search') +
+        '<input class="input" id="homeSearch" type="search" data-testid="home-search" aria-label="搜索包" placeholder="搜索包、资源、宿主" value="' + esc(S.home.query) + '">' +
+      '</div>' +
+      '<select class="select" id="homeStatus" data-testid="home-status" aria-label="按状态筛选">' + statusOptions + '</select>' +
+      '<select class="select" id="homeHost" data-testid="home-host" aria-label="按宿主筛选">' + hostOptions + '</select>' +
+      '<select class="select" id="homeSort" data-testid="home-sort" aria-label="排序">' + sortOptions + '</select>' +
+      '<div class="segmented portfolio-view" role="group" aria-label="视图">' +
+        '<button class="segmented-btn" type="button" aria-pressed="' + (S.home.view === 'list') + '" data-action="home-view" data-view="list" data-testid="home-view-list">' + phIcon('layers') + '<span>列表</span></button>' +
+        '<button class="segmented-btn" type="button" aria-pressed="' + (S.home.view === 'grid') + '" data-action="home-view" data-view="grid" data-testid="home-view-grid">' + phIcon('box') + '<span>卡片</span></button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function packListHTML(visible) {
+    if (!S.packs.length) return emptyHome();
+    if (!visible.length) return emptyFiltered();
+    if (S.home.view === 'grid') return '<div class="pack-grid">' + visible.map(packTile).join('') + '</div>';
+    return '<div class="pack-list">' + visible.map(packRow).join('') + '</div>';
+  }
+
+  function resourceChips(pack, limit) {
     const resources = pack.resources || [];
-    const chips = resources.length
-      ? resources.slice(0, 3).map(function (resource) {
-          return '<span class="pack-row-chip">' + esc(resource.name) + '</span>';
-        }).join('') + (resources.length > 3 ? '<span class="pack-row-chip">+' + (resources.length - 3) + '</span>' : '')
-      : '<span class="pack-row-empty">还没有资源</span>';
-    return '<a class="pack-row" href="#/pack/' + encodeURIComponent(pack.id) + '" data-testid="pack-card">' +
-      '<div class="pack-row-main">' +
-        '<span class="pack-row-name pack-card-name">' + esc(pack.title) + '</span>' +
-        '<p class="pack-row-promise pack-card-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
+    const max = limit || 3;
+    if (!resources.length) return '<span class="pack-row-empty">还没有资源</span>';
+    return resources.slice(0, max).map(function (resource) {
+      return '<span class="pack-row-chip">' + esc(resource.name) + '</span>';
+    }).join('') + (resources.length > max ? '<span class="pack-row-chip">+' + (resources.length - max) + '</span>' : '');
+  }
+
+  function packMenu(pack) {
+    return '<details class="pack-item-menu" data-menu>' +
+      '<summary class="icon-btn" aria-label="管理 ' + esc(pack.title) + '" title="管理">' + phIcon('more') + '</summary>' +
+      '<div class="menu" role="menu">' +
+        '<button class="menu-item" role="menuitem" type="button" data-action="duplicate-pack" data-pack-id="' + esc(pack.id) + '">' + phIcon('copy') + '<span>复制一份</span></button>' +
+        '<button class="menu-item" role="menuitem" type="button" data-action="export-draft" data-pack-id="' + esc(pack.id) + '">' + phIcon('download') + '<span>导出草稿</span></button>' +
+        '<button class="menu-item menu-item--danger" role="menuitem" type="button" data-action="delete-pack" data-pack-id="' + esc(pack.id) + '">' + phIcon('trash') + '<span>删除这个包</span></button>' +
       '</div>' +
-      '<div class="pack-row-preview" aria-label="包里的资源">' + chips + '</div>' +
-      '<div class="pack-row-side">' +
-        statusPill(pack) +
-        '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
-        '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
-        (isDirty(pack) ? '<span class="pack-row-note">' + esc(t('ship.dirty', '有未发布改动')) + '</span>' : '') +
-        '<span class="pack-row-open">' + phIcon('arrowRight') + '<span>打开</span></span>' +
-      '</div>' +
-    '</a>';
+    '</details>';
+  }
+
+  function packRow(pack) {
+    const fresh = verifiedHosts(pack);
+    return '<div class="pack-row" data-testid="pack-card" data-pack="' + esc(pack.id) + '">' +
+      '<a class="pack-row-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' +
+        '<div class="pack-row-main">' +
+          '<span class="pack-row-name pack-card-name">' + esc(pack.title) + '</span>' +
+          '<p class="pack-row-promise pack-card-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
+        '</div>' +
+        '<div class="pack-row-preview" aria-label="包里的资源">' + resourceChips(pack) + '</div>' +
+        '<div class="pack-row-side">' +
+          statusPill(pack) +
+          '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
+          '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
+          (isDirty(pack) ? '<span class="pack-row-note">' + esc(t('ship.dirty', '有未发布改动')) + '</span>' : '') +
+          '<span class="pack-row-open">' + phIcon('arrowRight') + '<span>打开</span></span>' +
+        '</div>' +
+      '</a>' +
+      packMenu(pack) +
+    '</div>';
+  }
+
+  function packTile(pack) {
+    const fresh = verifiedHosts(pack);
+    return '<article class="pack-tile" data-testid="pack-card" data-pack="' + esc(pack.id) + '">' +
+      '<a class="pack-tile-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' +
+        '<div class="pack-tile-head"><span class="pack-tile-name pack-card-name">' + esc(pack.title) + '</span></div>' +
+        '<p class="pack-tile-promise pack-card-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
+        '<div class="pack-row-preview" aria-label="包里的资源">' + resourceChips(pack) + '</div>' +
+        '<div class="pack-tile-foot">' +
+          statusPill(pack) +
+          '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
+          '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
+          '<span class="pack-row-open">' + phIcon('arrowRight') + '<span>打开</span></span>' +
+        '</div>' +
+      '</a>' +
+      packMenu(pack) +
+    '</article>';
   }
 
   function sampleCard(pack) {
@@ -572,6 +697,35 @@
         '<span class="muted">' + ((pack.proofs && Object.keys(pack.proofs).length) ? '含试装证据' : '含一处断点') + '</span>' +
       '</div>' +
     '</a>';
+  }
+
+  function emptyFiltered() {
+    return '<div class="empty empty--filtered" data-testid="home-filtered-empty">' +
+      '<span class="empty-icon">' + phIcon('search') + '</span>' +
+      '<h3>' + esc(t('home.filteredTitle', '没有匹配的包')) + '</h3>' +
+      '<p>' + esc(t('home.filteredBody', '换一个搜索词，或者把筛选清掉。')) + '</p>' +
+      '<button class="btn" type="button" data-action="clear-home-filters">' + esc(t('home.clearFilters', '清除筛选')) + '</button>' +
+    '</div>';
+  }
+
+  function renderHomeList() {
+    const root = document.getElementById('packList');
+    if (!root) return;
+    const visible = visiblePacks();
+    root.innerHTML = packListHTML(visible);
+    const count = document.querySelector('.portfolio-count');
+    if (count) count.textContent = homeCountText(visible.length);
+    $$('.portfolio-view .segmented-btn').forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-view') === S.home.view));
+    });
+  }
+
+  function clearHomeFilters() {
+    S.home.query = '';
+    S.home.status = 'all';
+    S.home.host = 'all';
+    save();
+    render();
   }
 
   function emptyHome() {
@@ -1878,7 +2032,7 @@
     toast('已撤销这份修订');
   }
 
-  function duplicatePack(pack) {
+  function duplicatePack(pack, stay) {
     const copy = clone(pack);
     copy.id = uid('pack');
     copy.sample = false;
@@ -1893,6 +2047,12 @@
     });
     S.packs.push(copy);
     saveNow();
+    clearToasts();
+    if (stay) {
+      render();
+      toast('已复制一份');
+      return;
+    }
     go('#/pack/' + encodeURIComponent(copy.id));
     toast('已复制一份');
   }
@@ -1906,6 +2066,7 @@
       onConfirm: function () {
         S.packs = S.packs.filter(function (item) { return item.id !== pack.id; });
         saveNow();
+        clearToasts();
         if (S.route.id === pack.id) go('#/');
         else render();
         toast('已删除');
@@ -1915,6 +2076,7 @@
 
   function exportDraft(pack) {
     downloads(artifactName(pack, pack.version).replace(/\.phub\.json$/, '.draft.json'), JSON.stringify(artifactOf(pack), null, 2));
+    clearToasts();
     toast('草稿已导出');
   }
 
@@ -2009,6 +2171,8 @@
     if (element.tagName === 'BUTTON' || element.tagName === 'SUMMARY') event.preventDefault();
     const pack = currentPack();
     const id = element.getAttribute('data-id');
+    const packId = element.getAttribute('data-pack-id');
+    const targetPack = packId ? findPack(packId) : pack;
     const resourceId = element.getAttribute('data-res');
     const path = element.getAttribute('data-path');
     const host = element.getAttribute('data-host');
@@ -2041,17 +2205,25 @@
       case 'focus-gaps':
         focusGaps();
         break;
+      case 'home-view':
+        S.home.view = element.getAttribute('data-view') === 'grid' ? 'grid' : 'list';
+        save();
+        renderHomeList();
+        break;
+      case 'clear-home-filters':
+        clearHomeFilters();
+        break;
       case 'edit-pack':
         if (pack) editPackDialog(pack);
         break;
       case 'duplicate-pack':
-        if (pack) duplicatePack(pack);
+        if (targetPack) duplicatePack(targetPack, S.route.name === 'home');
         break;
       case 'delete-pack':
-        if (pack) deletePack(pack);
+        if (targetPack) deletePack(targetPack);
         break;
       case 'export-draft':
-        if (pack) exportDraft(pack);
+        if (targetPack) exportDraft(targetPack);
         break;
       case 'copy-sample':
         copySample(id || (pack && pack.id));
@@ -2315,7 +2487,10 @@
 
   function onInput(event) {
     const target = event.target;
-    if (target.id === 'editorMine') onEditorInput(target);
+    if (target.id === 'homeSearch') {
+      S.home.query = target.value;
+      renderHomeList();
+    } else if (target.id === 'editorMine') onEditorInput(target);
     else if (target.id === 'importSearch' && S.importState) {
       S.importState.query = target.value;
       const list = document.getElementById('importList');
@@ -2327,7 +2502,19 @@
 
   function onChange(event) {
     const target = event.target;
-    if (target.id === 'localFolder' || target.id === 'localFiles') {
+    if (target.id === 'homeStatus') {
+      S.home.status = target.value;
+      save();
+      renderHomeList();
+    } else if (target.id === 'homeHost') {
+      S.home.host = target.value;
+      save();
+      renderHomeList();
+    } else if (target.id === 'homeSort') {
+      S.home.sort = target.value;
+      save();
+      renderHomeList();
+    } else if (target.id === 'localFolder' || target.id === 'localFiles') {
       void readLocalFiles(target.files);
       target.value = '';
     } else if (target.id === 'importType' && S.importState && document.getElementById('importList')) {
