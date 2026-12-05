@@ -57,17 +57,31 @@ export function withMcpEntry(
   onNote?: McpNote,
 ): string {
   if (layout.list) return upsertListRow(text, layout.list, key, spec, onNote);
-  const data = readObject(text, layout.format);
+  const raw = parseObject(text, layout.format);
+  if (!isPlainObject(raw)) {
+    throw new Error(
+      `MCP 配置文件的顶层不是对象（是${describeValue(raw)}），拒绝覆盖：先修好这份文件再装`,
+    );
+  }
+  const data = raw as Record<string, unknown>;
   let cursor: Record<string, unknown> = data;
+  const walked: string[] = [];
   for (const part of layout.configPath) {
+    walked.push(part);
     const next = cursor[part];
-    if (isPlainObject(next)) {
-      cursor = next;
-    } else {
+    // 缺失（含 JSON 的 null）才新建；已经有东西但不是对象时拒绝覆盖，抛错让本次安装失败并回滚
+    if (next === undefined || next === null) {
       const created: Record<string, unknown> = {};
       cursor[part] = created;
       cursor = created;
+      continue;
     }
+    if (!isPlainObject(next)) {
+      throw new Error(
+        `MCP 配置里的 ${walked.join('.')} 不是对象（是${describeValue(next)}），拒绝覆盖：先修好这份文件再装`,
+      );
+    }
+    cursor = next;
   }
   const existing = cursor[key];
   cursor[key] = { ...(isPlainObject(existing) ? existing : {}), ...(isPlainObject(spec) ? spec : {}) };
@@ -83,24 +97,40 @@ export function withoutMcpEntry(
 ): string {
   if (!text.trim()) return text;
   if (layout.list) return removeListRow(text, layout.list, key, onNote);
-  const data = readObject(text, layout.format);
-  let cursor: Record<string, unknown> | undefined = data;
+  const raw = parseObject(text, layout.format);
+  // 顶层形状不认识：不改写，更不能当空对象把用户的文件删掉
+  if (!isPlainObject(raw)) return text;
+  const data = raw as Record<string, unknown>;
+  // 记下 configPath 上的每一层容器：摘完只从最深处往上收自己摘空的容器
+  const chain: Record<string, unknown>[] = [data];
+  let cursor: Record<string, unknown> = data;
   for (const part of layout.configPath) {
     const next: unknown = cursor[part];
     if (!isPlainObject(next)) return text;
     cursor = next;
+    chain.push(cursor);
   }
   delete cursor[key];
-  const pruned = pruneEmpty(data);
-  if (Object.keys(pruned).length === 0) return '';
-  return serializeObject(pruned, layout.format);
+  for (let depth = chain.length - 1; depth > 0; depth--) {
+    if (Object.keys(chain[depth]!).length > 0) break;
+    delete chain[depth - 1]![layout.configPath[depth - 1]!];
+  }
+  if (Object.keys(data).length === 0) return '';
+  return serializeObject(data, layout.format);
 }
 
 /* ---------- 对象文件 ---------- */
 
-function readObject(text: string, format: McpFormat): Record<string, unknown> {
+/** 解析顶层；空文件与 JSON/YAML 的 null 都当空对象。 */
+function parseObject(text: string, format: McpFormat): unknown {
   if (!text.trim()) return {};
   const data = format === 'yaml' ? (parseYaml(text) ?? {}) : JSON.parse(text);
+  return data === null || data === undefined ? {} : data;
+}
+
+/** 宽松读：顶层不是对象时当空对象（漂移检查用：读不懂就当没有）。 */
+function readObject(text: string, format: McpFormat): Record<string, unknown> {
+  const data = parseObject(text, format);
   return isPlainObject(data) ? (data as Record<string, unknown>) : {};
 }
 
@@ -117,18 +147,14 @@ function getPath(data: unknown, path: readonly string[]): unknown {
   return cur;
 }
 
-/** 摘键后收掉空对象（一条登记都没有的容器不留在文件里）。 */
-function pruneEmpty(value: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
-    if (isPlainObject(v)) {
-      const pruned = pruneEmpty(v);
-      if (Object.keys(pruned).length > 0) out[k] = pruned;
-    } else {
-      out[k] = v;
-    }
-  }
-  return out;
+/** 错误文案里的人话类型：说清用户写成了什么，而不是只给一个 typeof。 */
+function describeValue(value: unknown): string {
+  if (Array.isArray(value)) return '数组';
+  if (typeof value === 'string') return '字符串';
+  if (typeof value === 'number') return '数字';
+  if (typeof value === 'boolean') return '布尔值';
+  if (value === null) return 'null';
+  return typeof value;
 }
 
 /* ---------- 数组文件（dsh 的 profile patch） ---------- */

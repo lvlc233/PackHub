@@ -4,9 +4,6 @@
 // - 本地 Pack 目录：作者流。目录里的清单直接算计划，不要求锁与签名；
 // - 外部来源（.phub / git+https / registry 名）：消费流。先取包，再核对锁与签名，装完复核。
 //
-// 与旧 CLI 的差别是产品决定：`--no-verify` 与 `--allow-stale-lock` 不再提供——
-// 锁与清单对不上就直接报错要求重锁；装完总是复核（只读的 SAFE_CHECK_TYPES + 计划派生项）。
-//
 // 失败一律抛 `InstallSourceError`：`failure` 是调用方映射退出码的依据（usage=前置条件错，
 // runtime=动作失败/复核没过）。已产生的 issue 与部分结果都挂在错误上，调用方二选一打印。
 
@@ -216,7 +213,7 @@ export async function installFromSource(opts: InstallFromSourceOptions): Promise
       `未知宿主：${String(opts.harness)}（可选 ${harnessIds().join(' / ')}；不写 = 平铺目录）`,
     );
   }
-  // 有些宿主只有全局目录（hermes 的 ~/.hermes），没有项目级落点：装进项目没有意义
+  // 宿主没有项目级落点（hermes）：装进项目直接拒绝
   if (opts.harness !== undefined) {
     const host = harness(opts.harness);
     if (host && host.project === false) {
@@ -397,7 +394,7 @@ async function installExternal(source: string, flow: ExternalFlow): Promise<Inst
           ]
         : inspection.issues;
     if (note(flow, lockIssues)) {
-      // 不再提供「锁不一致也硬装」的口子：先重锁再装
+      // 锁核对不过就停：先重锁再装
       bail('usage', '锁核对未通过，已停止安装；确认来源后重新生成锁（packhub lock）再加装。', flow);
     }
     const goodSignatures = inspection.signatures.filter((s) => s.ok).length;

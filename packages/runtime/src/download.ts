@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream, mkdirSync, statSync } from 'node:fs';
+import { createWriteStream, mkdirSync, rmSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fetch as undiciFetch, ProxyAgent, setGlobalDispatcher } from 'undici';
 
@@ -20,6 +20,7 @@ export type FetchErrorCode =
   | 'not-found'
   | 'integrity-mismatch'
   | 'network'
+  | 'too-large'
   | 'http-status';
 
 export class FetchError extends Error {
@@ -88,7 +89,14 @@ export interface DownloadOptions {
   headers?: Record<string, string>;
   /** 缺凭证时报错要指名的环境变量 */
   authHint?: string;
+  /** 整个请求与读取的截止时间（毫秒），默认 60000 */
+  timeoutMs?: number;
+  /** 响应体字节上限，默认 512MB */
+  maxBytes?: number;
 }
+
+const DEFAULT_TIMEOUT_MS = 60_000;
+const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
 
 /** 只保留 host + path：URL 的查询串可能带凭证，不能进日志与报错。 */
 function safeUrl(url: string): string {
@@ -119,32 +127,81 @@ export async function download(
     url = resolveDownloadUrl(source).url;
   }
 
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
+
   ensureProxy();
-  const res = await undiciFetch(url, { redirect: 'follow', ...(opts.headers ? { headers: opts.headers } : {}) });
-  if (!res.ok || !res.body) {
-    const hint =
-      res.status === 401 || res.status === 403
-        ? `（鉴权失败${opts.authHint ? `：检查 ${opts.authHint} 是否有效` : '：该来源需要凭证'}）`
-        : '';
-    throw new FetchError(`下载失败 ${res.status}：${safeUrl(url)}${hint}`, 'http-status');
+  // 一个 controller 管整个请求与读取：timer 到点就 abort，pipeline 也跟着断。
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  // createWriteStream 会立刻截断目标文件：从它开过之后就属于「已写出」，失败必须清掉。
+  let wrote = false;
+  try {
+    const res = await undiciFetch(url, {
+      redirect: 'follow',
+      signal: controller.signal,
+      ...(opts.headers ? { headers: opts.headers } : {}),
+    });
+    if (!res.ok || !res.body) {
+      const hint =
+        res.status === 401 || res.status === 403
+          ? `（鉴权失败${opts.authHint ? `：检查 ${opts.authHint} 是否有效` : '：该来源需要凭证'}）`
+          : '';
+      throw new FetchError(`下载失败 ${res.status}：${safeUrl(url)}${hint}`, 'http-status');
+    }
+
+    mkdirSync(dirname(dest), { recursive: true });
+    const algorithm = expected?.startsWith('sha512-') ? 'sha512' : 'sha256';
+    const hash = createHash(algorithm);
+    let bytes = 0;
+
+    // 按块累计：content-length 可能缺失或不可信，只有真正读进来的字节算数。
+    const limiter = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        bytes += chunk.length;
+        hash.update(chunk);
+        if (bytes > maxBytes) {
+          cb(new FetchError(`响应体超过上限 ${maxBytes} 字节：${safeUrl(url)}`, 'too-large'));
+          return;
+        }
+        cb(null, chunk);
+      },
+    });
+
+    const nodeStream = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
+    wrote = true;
+    await pipeline(nodeStream, limiter, createWriteStream(dest), { signal: controller.signal });
+
+    const actual = `${algorithm}-${hash.digest('base64')}`;
+    if (expected && expected !== actual) {
+      throw new FetchError(
+        `完整性校验失败：期望 ${expected}，实际 ${actual}（${source}）`,
+        'integrity-mismatch',
+      );
+    }
+    return { file: dest, bytes: statSync(dest).size, integrity: actual };
+  } catch (err) {
+    if (wrote) {
+      // 清理不能盖掉原始错误：写盘失败时 dest 可能是目录或只读，rm 自己也会失败。
+      try {
+        rmSync(dest, { force: true });
+      } catch {
+        /* 忽略清理错误，抛下面那个 */
+      }
+    }
+    if (err instanceof FetchError) throw err;
+    if (timedOut) {
+      throw new FetchError(`下载超时：超过 ${timeoutMs}ms 未完成（${safeUrl(url)}）`, 'network');
+    }
+    throw new FetchError(`下载失败：${(err as Error).message}（${safeUrl(url)}）`, 'network');
+  } finally {
+    clearTimeout(timer);
   }
-
-  mkdirSync(dirname(dest), { recursive: true });
-  const algorithm = expected?.startsWith('sha512-') ? 'sha512' : 'sha256';
-  const hash = createHash(algorithm);
-
-  const nodeStream = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
-  nodeStream.on('data', (chunk) => hash.update(chunk as Buffer));
-  await pipeline(nodeStream, createWriteStream(dest));
-
-  const actual = `${algorithm}-${hash.digest('base64')}`;
-  if (expected && expected !== actual) {
-    throw new FetchError(
-      `完整性校验失败：期望 ${expected}，实际 ${actual}（${source}）`,
-      'integrity-mismatch',
-    );
-  }
-  return { file: dest, bytes: statSync(dest).size, integrity: actual };
 }
 
 export const __internals = { npmTarball };

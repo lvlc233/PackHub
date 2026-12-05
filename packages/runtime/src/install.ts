@@ -162,7 +162,7 @@ export interface VersionRecord {
   /**
    * 装到哪个宿主；平铺目录时为 undefined。
    *
-   * v0 没有兼容承诺：更早的 record.json 里这个位置是 `target`（含 `dir`）。读端不认它，
+   * 更早的 record.json 里这个位置是 `target`（含 `dir`）。读端不认它，
    * 一律当平铺目录；装过宿主的旧版本想保留投影只能重装。
    */
   harness?: HarnessId;
@@ -376,7 +376,7 @@ function semanticSharedPaths(plan: PlanShape): Set<string> {
 /**
  * state 里存的是计划快照：harness/planHash/actions/verify/excluded，够 diff、够算路径。
  *
- * 平铺目录时快照里没有 `harness`。更早的快照存的是 `target`：v0 无兼容承诺，读端不认，
+ * 平铺目录时快照里没有 `harness`。更早的快照存的是 `target`：读端不认，
  * 一律当平铺目录（旧宿主安装要重装）；这里只按新形状写。
  */
 export function planSnapshot(plan: Plan): PlanSnapshot {
@@ -474,8 +474,7 @@ export async function applyPlan(plan: Plan, opts: ApplyOptions): Promise<ApplyRe
   const gen = opts.dryRun ? undefined : prepareGeneration(opts.root, plan, opts.home);
 
   for (const action of plan.actions) {
-    // 动作按计划里的顺序执行，且失败即 break：计划已经把「先 fetch 再 unpack」排进去了，
-    // 不再有逐动作的依赖字段（资源级的旧依赖字段也已删除，顺序改由 needs 派生）。
+    // 动作按计划里的顺序执行，且失败即 break：顺序由 needs 派生，计划里已经排好。
     try {
       const outcome = await applyAction(action, plan, opts);
       outcomes.push(outcome);
@@ -1520,6 +1519,15 @@ function blockMarkers(blockId: string): { begin: string; end: string } {
   return { begin: `<!-- packhub:begin ${blockId} -->`, end: `<!-- packhub:end ${blockId} -->` };
 }
 
+/**
+ * 把托管块追加到正文末尾：原文末尾一个字节都不动，块前只加一个换行。
+ * 原文已以换行结尾时，这个换行就是块前的空行；没以换行结尾时，它就是块自己的行首换行。
+ * stripMarkedBlock 按同一条规则摘回去，所以装一次再卸能逐字节还原。
+ */
+function appendMarkedBlock(text: string, block: string): string {
+  return text === '' ? `${block}\n` : `${text}\n${block}\n`;
+}
+
 /** 只改标记之间的内容，块外一律不动；没有块就追加。 */
 function upsertBlock(text: string, blockId: string, content: string): string {
   const { begin, end } = blockMarkers(blockId);
@@ -1529,15 +1537,34 @@ function upsertBlock(text: string, blockId: string, content: string): string {
     'm',
   );
   if (re.test(text)) return text.replace(re, block);
-  const trimmed = text.trimEnd();
-  return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+  return appendMarkedBlock(text, block);
 }
 
-/** 卸载时只摘掉自己的块，保留用户写在块外的内容。 */
+/**
+ * 摘掉 begin…end 之间的一段，以及追加时写在它前面的那一个换行；块外字节一个都不动。
+ * 块前不是换行（用户手工挪过位置）就不动它前面的字节。
+ */
+function stripMarkedBlock(text: string, begin: string, end: string): string {
+  const start = text.indexOf(begin);
+  if (start < 0) return text;
+  const endAt = text.indexOf(end, start + begin.length);
+  if (endAt < 0) return text;
+  let stop = endAt + end.length;
+  if (text.startsWith('\r\n', stop)) stop += 2;
+  else if (text.startsWith('\n', stop)) stop += 1;
+  const from = start > 0 && text[start - 1] === '\n' ? start - 1 : start;
+  return text.slice(0, from) + text.slice(stop);
+}
+
+/**
+ * 卸载时只摘掉自己的块，保留用户写在块外的内容。
+ *
+ * 只删两块字节：块本身（begin 到 end 标记所在行的行尾）与 upsertBlock 追加在它前面的
+ * 那一个换行；块外内容（用户的空行、行尾、文件首尾空白）逐字节保留，不做全文件重排。
+ */
 function stripBlock(text: string, blockId: string): string {
   const { begin, end } = blockMarkers(blockId);
-  const re = new RegExp(`\\n*${escapeRe(begin)}[\\s\\S]*?${escapeRe(end)}\\n*`, 'm');
-  return text.replace(re, '\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  return stripMarkedBlock(text, begin, end);
 }
 
 function escapeRe(s: string): string {
@@ -1581,15 +1608,12 @@ function upsertMcpToml(text: string, id: string, spec: Record<string, unknown>):
   const block = mcpTomlBlock(id, spec);
   const re = new RegExp(`${escapeRe(begin)}[\\s\\S]*?${escapeRe(end)}`, 'm');
   if (re.test(text)) return text.replace(re, block);
-  const trimmed = text.trimEnd();
-  return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+  return appendMarkedBlock(text, block);
 }
 
+/** 摘掉自己的 TOML 托管块与它前面的那一个换行；块外字节一个都不动。 */
 function stripMcpToml(text: string, id: string): string {
-  const begin = `# packhub:begin mcp ${id}`;
-  const end = `# packhub:end mcp ${id}`;
-  const re = new RegExp(`\\n*${escapeRe(begin)}[\\s\\S]*?${escapeRe(end)}\\n*`, 'm');
-  return text.replace(re, '\n').replace(/\n{3,}/g, '\n\n').trimEnd() + (text.trim() ? '\n' : '');
+  return stripMarkedBlock(text, `# packhub:begin mcp ${id}`, `# packhub:end mcp ${id}`);
 }
 
 
@@ -1791,7 +1815,7 @@ function findOwnershipConflicts(
     if (packKey === key) continue;
     // 同一个包的旧版本不算冲突：升级本来就该覆盖自己
     if ((packKey.split('@')[0] ?? '') === selfName) continue;
-    // 老 state 未必存了计划快照：没有就当它全私有，宁可报冲突也不静默覆盖
+    // 没有计划快照时按全私有处理
     ownerShared.set(
       packKey,
       record.plan ? sharedAbsOf(record.plan, root, record.home) : new Set(),

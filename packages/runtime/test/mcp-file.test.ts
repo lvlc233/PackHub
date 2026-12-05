@@ -189,3 +189,91 @@ describe('dsh patch：结构不符合预期时回退整份重写并报提示', (
     expect(out).toContain('first-user');
   });
 });
+
+/** 对象文件（claude-code 的 .mcp.json、hermes 的 config.yaml 等）：按 configPath 下钻合并。 */
+const OBJECT_JSON: McpLayout = { configPath: ['mcpServers'], format: 'json' };
+
+describe('对象文件：用户容器形状不对时拒绝覆盖', () => {
+  it('configPath 上是字符串：抛错（安装按失败回滚），不静默换成 {}', () => {
+    const text = JSON.stringify({ mcpServers: 'oops' }, null, 2) + '\n';
+    expect(() => withMcpEntry(text, OBJECT_JSON, 'demo', { command: 'x' })).toThrow(/不是对象/);
+  });
+
+  it('configPath 上是数组：同样拒绝', () => {
+    const text = JSON.stringify({ mcpServers: [] }, null, 2) + '\n';
+    expect(() => withMcpEntry(text, OBJECT_JSON, 'demo', { command: 'x' })).toThrow(/不是对象/);
+  });
+
+  it('嵌套路径中间那层是数字：错误信息指到具体那一层', () => {
+    const text = JSON.stringify({ a: { b: 1 } }, null, 2) + '\n';
+    const layout: McpLayout = { configPath: ['a', 'b'], format: 'json' };
+    expect(() => withMcpEntry(text, layout, 'demo', { command: 'x' })).toThrow(/a\.b/);
+  });
+
+  it('父容器缺失：照旧新建，不算形状错误', () => {
+    const out = withMcpEntry('{}\n', OBJECT_JSON, 'demo', { command: 'x' });
+    expect(JSON.parse(out)).toEqual({ mcpServers: { demo: { command: 'x' } } });
+  });
+});
+
+describe('对象文件：摘条目只收自己摘空的容器', () => {
+  it('用户别处的空对象原样保留（不递归清理整份文档）', () => {
+    const text = JSON.stringify({ mcpServers: { demo: { command: 'x' } }, tools: {} }, null, 2) + '\n';
+    const data = JSON.parse(withoutMcpEntry(text, OBJECT_JSON, 'demo')) as Record<string, unknown>;
+    expect(data.tools).toEqual({});
+    // 自己摘空的那一层收掉
+    expect('mcpServers' in data).toBe(false);
+  });
+
+  it('同一层还有别人的条目：容器留着', () => {
+    const text = JSON.stringify(
+      { mcpServers: { mine: { command: 'm' }, demo: { command: 'x' } } },
+      null,
+      2,
+    ) + '\n';
+    const data = JSON.parse(withoutMcpEntry(text, OBJECT_JSON, 'demo')) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(Object.keys(data.mcpServers)).toEqual(['mine']);
+  });
+
+  it('多层路径只往上收被自己摘空的层，兄弟键不动', () => {
+    const text = JSON.stringify({ a: { b: { demo: {} }, keep: 1 }, other: {} }, null, 2) + '\n';
+    const layout: McpLayout = { configPath: ['a', 'b'], format: 'json' };
+    const data = JSON.parse(withoutMcpEntry(text, layout, 'demo')) as {
+      a: Record<string, unknown>;
+      other: Record<string, unknown>;
+    };
+    expect(data.a).toEqual({ keep: 1 });
+    expect(data.other).toEqual({});
+  });
+
+  it('YAML 对象文件同样保留用户空对象', () => {
+    const text = 'mcpServers:\n  demo:\n    command: x\ntools: {}\n';
+    const layout: McpLayout = { configPath: ['mcpServers'], format: 'yaml' };
+    expect(parse(withoutMcpEntry(text, layout, 'demo'))).toEqual({ tools: {} });
+  });
+});
+
+describe('对象文件：顶层不是对象时拒绝覆盖', () => {
+  it('顶层是数组：写入报错（安装按失败回滚），不整份替换', () => {
+    const text = '[{"id":"user"}]\n';
+    expect(() => withMcpEntry(text, OBJECT_JSON, 'demo', { command: 'x' })).toThrow(/顶层不是对象/);
+  });
+
+  it('顶层是字符串：同样报错', () => {
+    expect(() => withMcpEntry('"just a string"\n', OBJECT_JSON, 'demo', { command: 'x' })).toThrow(
+      /顶层不是对象/,
+    );
+  });
+
+  it('YAML 顶层是数组：同样报错', () => {
+    const layout: McpLayout = { configPath: ['mcpServers'], format: 'yaml' };
+    expect(() => withMcpEntry('- id: user\n', layout, 'demo', {})).toThrow(/顶层不是对象/);
+  });
+
+  it('摘条目遇到顶层不是对象：原样返回，不删用户的文件', () => {
+    const text = '[{"id":"user"}]\n';
+    expect(withoutMcpEntry(text, OBJECT_JSON, 'demo')).toBe(text);
+  });
+});
