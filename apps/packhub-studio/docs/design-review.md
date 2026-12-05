@@ -8,6 +8,7 @@
 依据：`app/index.html` 与 `shots/` 里的真渲染截图。
 
 > 2026-12-06：v2 已按这份复审实现，实现合约见 [redesign-spec.md](redesign-spec.md)；最终验收为独立 QA 的 166 项全 PASS。
+> 2026-12-06：v3 复审见 [design-review-v3.md](design-review-v3.md)。v2 的骨架成立，但它仍是把包送过四道门的审批流，不是排练场。
 
 ## 判决
 
