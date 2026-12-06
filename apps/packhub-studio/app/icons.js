@@ -24,10 +24,15 @@
     chevronLeft: '<path d="M12.25 4.75 6.5 10l5.75 5.25"/>',
     chevronRight: '<path d="M7.75 4.75 13.5 10l-5.75 5.25"/>',
     chevronDown: '<path d="M4.75 7.75 10 13l5.25-5.25"/>',
+    chevronUp: '<path d="M4.75 12.25 10 7l5.25 5.25"/>',
     arrowLeft: '<path d="M16 10H4.5"/><path d="m9 5.5-4.5 4.5L9 14.5"/>',
     arrowRight: '<path d="M4 10h11.5"/><path d="m11 5.5 4.5 4.5-4.5 4.5"/>',
     arrowUp: '<path d="M10 16V4.5"/><path d="m5.5 9 4.5-4.5L14.5 9"/>',
     arrowDown: '<path d="M10 4v11.5"/><path d="m5.5 11 4.5 4.5 4.5-4.5"/>',
+    send: '<path d="M17.25 2.75 9.1 10.9"/>' +
+          '<path d="M17.25 2.75 12.4 17.25l-3.3-6.35L2.75 7.6 17.25 2.75Z"/>',
+    stop: '<rect x="5.75" y="5.75" width="8.5" height="8.5" rx="1.5"/>',
+    dot: '<circle cx="10" cy="10" r="2.25" fill="currentColor" stroke="none"/>',
 
     search: '<circle cx="8.9" cy="8.9" r="4.65"/><path d="m12.4 12.4 4.1 4.1"/>',
 
@@ -119,6 +124,11 @@
     'down': 'chevronDown', 'expand': 'chevronDown',
     'arrow-left': 'arrowLeft', 'arrow-right': 'arrowRight',
     'arrow-up': 'arrowUp', 'arrow-down': 'arrowDown',
+    'chevron-up': 'chevronUp', 'chev-up': 'chevronUp',
+    'paper-plane': 'send', 'plane': 'send', 'handoff': 'send', 'submit': 'send',
+    'square': 'stop', 'cancel': 'stop', 'halt': 'stop',
+    'rehearse': 'play', 'preview': 'play',
+    'write': 'edit', 'handed': 'check',
     'close': 'x', 'dismiss': 'x',
     'warning': 'alert', 'warn': 'alert', 'alert-triangle': 'alert', 'error': 'alert',
     'spark': 'skill', 'sparkle': 'skill', 'sparkles': 'skill', 'skill-md': 'skill',

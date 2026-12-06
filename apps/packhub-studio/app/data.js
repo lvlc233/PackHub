@@ -1,7 +1,7 @@
 /* Packhub Studio · 库里有什么，两个示例长什么样。
-   合约见 docs/redesign-spec.md 第 4 节：catalog 是资源，samples 是只读示例。
+   合约见 docs/redesign-spec-v3.md 第 4 节：catalog 是资源，samples 是只读示例，labels 是令牌的中文兜底。
    文件路径都是资源内的相对路径（SKILL.md、scripts/check-links.mjs、mcp.json）。
-   内容照真实清单和报告的形状写：Markdown 有 front matter，mcp 是真配置，脚本有 shebang。 */
+   内容照真实清单和报告的形状写：Markdown 有 front matter，mcp 是真配置，脚本有 shebang 和 --self-test。 */
 
 (function () {
   'use strict';
@@ -20,7 +20,7 @@ version: 1
 
 ## 1. 机械检查
 
-在文档目录上跑这两条，都要退出码 0：
+先用 tool/lint@1 跑 Markdown 格式检查，再在文档目录上跑这两条，都要退出码 0：
 
     node scripts/check-structure.mjs .
     node scripts/check-links.mjs .
@@ -50,42 +50,69 @@ version: 1
   const CHECK_STRUCTURE = [
     '#!/usr/bin/env node',
     '// 结构检查：一级标题、代码块语言、代码块收尾。',
-    'import { readFileSync, readdirSync, statSync } from "node:fs";',
+    '// Usage: node check-structure.mjs <dir> | --self-test',
+    'import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";',
+    'import { tmpdir } from "node:os";',
     'import { join } from "node:path";',
     '',
-    'const root = process.argv[2] ?? ".";',
-    'const files = [];',
+    'function collect(root) {',
+    '  const files = [];',
     '',
-    'function walk(dir) {',
-    '  for (const name of readdirSync(dir)) {',
-    '    const full = join(dir, name);',
-    '    if (statSync(full).isDirectory()) walk(full);',
-    '    else if (full.endsWith(".md")) files.push(full);',
-    '  }',
-    '}',
-    '',
-    'walk(root);',
-    '',
-    'const problems = [];',
-    '',
-    'for (const file of files) {',
-    '  const lines = readFileSync(file, "utf8").split("\\n");',
-    '  let inFence = false;',
-    '  let h1 = 0;',
-    '',
-    '  lines.forEach((line, index) => {',
-    '    if (line.startsWith("```")) {',
-    '      if (!inFence && line.trim() === "```") problems.push(file + ":" + (index + 1) + " 代码块没写语言");',
-    '      inFence = !inFence;',
-    '      return;',
+    '  function walk(dir) {',
+    '    for (const name of readdirSync(dir)) {',
+    '      const full = join(dir, name);',
+    '      if (statSync(full).isDirectory()) walk(full);',
+    '      else if (full.endsWith(".md")) files.push(full);',
     '    }',
-    '    if (inFence) return;',
-    '    if (line.startsWith("# ")) h1 += 1;',
-    '  });',
+    '  }',
     '',
-    '  if (h1 !== 1) problems.push(file + ": 一级标题 " + h1 + " 个，应当 1 个");',
-    '  if (inFence) problems.push(file + ": 代码块没收尾");',
+    '  walk(root);',
+    '  return files;',
     '}',
+    '',
+    'function check(root) {',
+    '  const files = collect(root);',
+    '  const problems = [];',
+    '',
+    '  for (const file of files) {',
+    '    const lines = readFileSync(file, "utf8").split("\\n");',
+    '    let inFence = false;',
+    '    let h1 = 0;',
+    '',
+    '    lines.forEach((line, index) => {',
+    '      if (line.startsWith("```")) {',
+    '        if (!inFence && line.trim() === "```") problems.push(file + ":" + (index + 1) + " 代码块没写语言");',
+    '        inFence = !inFence;',
+    '        return;',
+    '      }',
+    '      if (inFence) return;',
+    '      if (line.startsWith("# ")) h1 += 1;',
+    '    });',
+    '',
+    '    if (h1 !== 1) problems.push(file + ": 一级标题 " + h1 + " 个，应当 1 个");',
+    '    if (inFence) problems.push(file + ": 代码块没收尾");',
+    '  }',
+    '',
+    '  return { files, problems };',
+    '}',
+    '',
+    'if (process.argv.includes("--self-test")) {',
+    '  const dir = mkdtempSync(join(tmpdir(), "check-structure-"));',
+    '  writeFileSync(join(dir, "ok.md"), "# 标题\\n\\n```js\\nconst a = 1;\\n```\\n", "utf8");',
+    '  writeFileSync(join(dir, "bad.md"), "# 标题\\n\\n```\\n没有语言\\n", "utf8");',
+    '  const good = check(dir).problems.filter((problem) => problem.includes("ok.md"));',
+    '  const bad = check(dir).problems.filter((problem) => problem.includes("bad.md"));',
+    '  rmSync(dir, { recursive: true, force: true });',
+    '  if (good.length || !bad.length) {',
+    '    console.error("self-test failed", { good, bad });',
+    '    process.exit(1);',
+    '  }',
+    '  console.log("self-test ok");',
+    '  process.exit(0);',
+    '}',
+    '',
+    'const root = process.argv[2] ?? ".";',
+    'const { files, problems } = check(root);',
     '',
     'if (problems.length) {',
     '  for (const problem of problems) console.error(problem);',
@@ -98,49 +125,76 @@ version: 1
   const CHECK_LINKS = [
     '#!/usr/bin/env node',
     '// 链接检查：站内相对路径是否存在，锚点是否落在目标文件里。',
-    'import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";',
+    '// Usage: node check-links.mjs <dir> | --self-test',
+    'import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";',
     'import { dirname, join, resolve } from "node:path";',
+    'import { tmpdir } from "node:os";',
+    '',
+    'function collect(root) {',
+    '  const files = [];',
+    '',
+    '  function walk(dir) {',
+    '    for (const name of readdirSync(dir)) {',
+    '      const full = join(dir, name);',
+    '      if (statSync(full).isDirectory()) walk(full);',
+    '      else if (full.endsWith(".md")) files.push(full);',
+    '    }',
+    '  }',
+    '',
+    '  walk(root);',
+    '  return files;',
+    '}',
+    '',
+    'function check(root) {',
+    '  const files = collect(root);',
+    '  const problems = [];',
+    '  const heads = new Map();',
+    '',
+    '  function anchorsOf(file) {',
+    '    if (!heads.has(file)) {',
+    '      const text = existsSync(file) ? readFileSync(file, "utf8") : "";',
+    '      const anchors = text.split("\\n")',
+    '        .filter((line) => line.startsWith("#"))',
+    '        .map((line) => line.replace(/^#+\\s*/, "").trim());',
+    '      heads.set(file, new Set(anchors));',
+    '    }',
+    '    return heads.get(file);',
+    '  }',
+    '',
+    '  for (const file of files) {',
+    '    const text = readFileSync(file, "utf8");',
+    '    for (const line of text.split("\\n")) {',
+    '      const hit = line.match(/\\]\\(([^)\\s]+)\\)/);',
+    '      if (!hit) continue;',
+    '      const href = hit[1];',
+    '      if (/^(https?:|mailto:)/.test(href)) continue;',
+    '      const [path, anchor] = href.split("#");',
+    '      const target = path ? resolve(dirname(file), path) : file;',
+    '      if (!existsSync(target)) problems.push(file + ": 找不到 " + href);',
+    '      else if (anchor && !anchorsOf(target).has(anchor)) problems.push(file + ": 锚点不存在 #" + anchor);',
+    '    }',
+    '  }',
+    '',
+    '  return { files, problems };',
+    '}',
+    '',
+    'if (process.argv.includes("--self-test")) {',
+    '  const dir = mkdtempSync(join(tmpdir(), "check-links-"));',
+    '  writeFileSync(join(dir, "b.md"), "# B\\n", "utf8");',
+    '  writeFileSync(join(dir, "a.md"), "# A\\n\\n[ok](./b.md)\\n[bad](./nope.md)\\n", "utf8");',
+    '  const problems = check(dir).problems;',
+    '  rmSync(dir, { recursive: true, force: true });',
+    '  const ok = problems.length === 1 && problems[0].includes("nope.md");',
+    '  if (!ok) {',
+    '    console.error("self-test failed", problems);',
+    '    process.exit(1);',
+    '  }',
+    '  console.log("self-test ok");',
+    '  process.exit(0);',
+    '}',
     '',
     'const root = process.argv[2] ?? ".";',
-    'const files = [];',
-    '',
-    'function walk(dir) {',
-    '  for (const name of readdirSync(dir)) {',
-    '    const full = join(dir, name);',
-    '    if (statSync(full).isDirectory()) walk(full);',
-    '    else if (full.endsWith(".md")) files.push(full);',
-    '  }',
-    '}',
-    '',
-    'walk(root);',
-    '',
-    'const problems = [];',
-    'const heads = new Map();',
-    '',
-    'function anchorsOf(file) {',
-    '  if (!heads.has(file)) {',
-    '    const text = existsSync(file) ? readFileSync(file, "utf8") : "";',
-    '    const anchors = text.split("\\n")',
-    '      .filter((line) => line.startsWith("#"))',
-    '      .map((line) => line.replace(/^#+\\s*/, "").trim());',
-    '    heads.set(file, new Set(anchors));',
-    '  }',
-    '  return heads.get(file);',
-    '}',
-    '',
-    'for (const file of files) {',
-    '  const text = readFileSync(file, "utf8");',
-    '  for (const line of text.split("\\n")) {',
-    '    const hit = line.match(/\\]\\(([^)\\s]+)\\)/);',
-    '    if (!hit) continue;',
-    '    const href = hit[1];',
-    '    if (/^(https?:|mailto:)/.test(href)) continue;',
-    '    const [path, anchor] = href.split("#");',
-    '    const target = path ? resolve(dirname(file), path) : file;',
-    '    if (!existsSync(target)) problems.push(file + ": 找不到 " + href);',
-    '    else if (anchor && !anchorsOf(target).has(anchor)) problems.push(file + ": 锚点不存在 #" + anchor);',
-    '  }',
-    '}',
+    'const { files, problems } = check(root);',
     '',
     'if (problems.length) {',
     '  for (const problem of problems) console.error(problem);',
@@ -257,7 +311,7 @@ version: 2
 
 # 写作教练
 
-拿到一份草稿，按 content/style-guide@1 和 content/team-conventions@1 改。别一次全改，先只做两件事。
+拿到一份草稿，按 content/style-guide@1 改。别一次全改，先只做两件事。
 
 ## 1. 砍
 
@@ -267,7 +321,7 @@ version: 2
 ## 2. 说清楚
 
 - 每个「这个」「那个」，换成具体名词。
-- 每个「进行」「处理」，换成动作：跑、写、删、装。
+- 每个「进行」「处理」，换成动作：跑、写、删、装。拿不准去查 content/team-conventions@1。
 
 ## 输出
 
@@ -301,7 +355,7 @@ kind: prompt
 
 - 新增：装完之后 agent 先跑结构和链接检查，再冷读。
 - 变了：只有两类问题算阻断，建议项不再计入。
-- 要你做的：重新试装一次，旧证据会过期。
+- 要你做的：重新排一次，旧记录会过期。
 `;
 
   /* ---------- 库 ---------- */
@@ -310,6 +364,7 @@ kind: prompt
     {
       id: 'doc-review',
       name: 'doc-review',
+      label: '文档验收',
       type: 'skill',
       summary: '跑完结构和链接检查，再让一个没读过的人冷读，只修阻断项。',
       source: {
@@ -330,6 +385,7 @@ kind: prompt
     {
       id: 'markdownlint',
       name: 'markdownlint',
+      label: 'lint 检查',
       type: 'mcp',
       summary: '在 agent 里跑 Markdown 格式检查，给出行号和规则名。',
       source: {
@@ -348,15 +404,16 @@ kind: prompt
     {
       id: 'review-rubric',
       name: 'review-rubric',
+      label: '验收标准',
       type: 'knowledge',
       summary: '说明什么样的文档问题算阻断，什么样的不算。',
       source: {
-        kind: 'local',
-        label: '本机 · 验收笔记',
-        ref: './resources/review-rubric.md',
-        pinned: null
+        kind: 'library',
+        label: '团队库',
+        ref: 'library:review-rubric@1.0.0',
+        pinned: '1.0.0'
       },
-      license: 'UNLICENSED',
+      license: 'MIT',
       files: [
         { path: 'review-rubric.md', content: REVIEW_RUBRIC }
       ],
@@ -366,15 +423,16 @@ kind: prompt
     {
       id: 'reader-brief',
       name: 'reader-brief',
+      label: '读者简报',
       type: 'prompt',
       summary: '给冷读者的一段话：只回答两个问题，不提建议。',
       source: {
-        kind: 'local',
-        label: '本机 · 冷读说明',
-        ref: './resources/reader-brief.md',
-        pinned: null
+        kind: 'library',
+        label: '团队库',
+        ref: 'library:reader-brief@1.0.0',
+        pinned: '1.0.0'
       },
-      license: 'UNLICENSED',
+      license: 'MIT',
       files: [
         { path: 'reader-brief.md', content: READER_BRIEF }
       ],
@@ -384,12 +442,13 @@ kind: prompt
     {
       id: 'team-conventions',
       name: 'team-conventions',
+      label: '团队约定',
       type: 'knowledge',
       summary: '提交、分支、文档改动的团队约定。',
       source: {
         kind: 'library',
         label: '团队库',
-        ref: 'library:team-conventions@1',
+        ref: 'library:team-conventions@1.2.0',
         pinned: '1.2.0'
       },
       license: 'UNLICENSED',
@@ -402,13 +461,14 @@ kind: prompt
     {
       id: 'style-guide',
       name: 'style-guide',
+      label: '风格指南',
       type: 'knowledge',
       summary: '句子、段落、用词的规矩，给改稿的人当尺子。',
       source: {
-        kind: 'local',
-        label: '本机 · 风格指南',
-        ref: './docs/style-guide.md',
-        pinned: null
+        kind: 'library',
+        label: '团队库',
+        ref: 'library:style-guide@1.0.0',
+        pinned: '1.0.0'
       },
       license: 'UNLICENSED',
       files: [
@@ -420,12 +480,13 @@ kind: prompt
     {
       id: 'writing-coach',
       name: 'writing-coach',
+      label: '写作教练',
       type: 'skill',
       summary: '按风格指南和团队约定改稿：先砍，再说清楚。',
       source: {
         kind: 'library',
         label: '团队库',
-        ref: 'library:writing-coach@1',
+        ref: 'library:writing-coach@1.1.0',
         pinned: '1.1.0'
       },
       license: 'Apache-2.0',
@@ -438,12 +499,13 @@ kind: prompt
     {
       id: 'release-notes',
       name: 'release-notes',
+      label: '变更说明',
       type: 'prompt',
       summary: '写变更说明的三段：新增、变了、要你做什么。',
       source: {
         kind: 'library',
         label: '团队库',
-        ref: 'library:release-notes@1',
+        ref: 'library:release-notes@0.4.0',
         pinned: '0.4.0'
       },
       license: 'UNLICENSED',
@@ -455,10 +517,43 @@ kind: prompt
     }
   ];
 
+  /* 令牌没有提供者、或拿不到资源 label 时的中文兜底。 */
+  const labels = {
+    'content/reader-brief@1': '读者简报',
+    'content/review-rubric@1': '验收标准',
+    'tool/lint@1': 'lint 检查',
+    'content/style-guide@1': '风格指南',
+    'content/team-conventions@1': '团队约定',
+    'content/release-notes@1': '变更说明',
+    'skill/doc-review@1': '文档验收',
+    'skill/writing-coach@1': '写作教练'
+  };
+
   const pick = (id) => {
     const item = catalog.find((entry) => entry.id === id);
     if (!item) throw new Error('库里没有 ' + id);
     return item;
+  };
+
+  /* 示例是只读的完整包。本机的三个资源在示例里当作团队库的钉版副本，
+     这样 dsh 上的排练能全过；用户自己从本机加的资源仍然没有 pinned，排练会失败。 */
+  const fromLibrary = (id, pinned) => ({
+    kind: 'library',
+    label: '团队库',
+    ref: 'library:' + id + '@' + pinned,
+    pinned: pinned
+  });
+
+  const put = (id, instanceId, importedAt, revisions, sourcePatch) => {
+    const item = pick(id);
+    const resource = {
+      instanceId: instanceId,
+      ...item,
+      importedAt: importedAt,
+      revisions: revisions || {}
+    };
+    if (sourcePatch) resource.source = { ...item.source, ...sourcePatch };
+    return resource;
   };
 
   /* ---------- 示例 ---------- */
@@ -476,107 +571,64 @@ kind: prompt
       createdAt: '2026-11-22T08:40:00.000Z',
       updatedAt: '2026-11-22T09:41:12.000Z',
       resources: [
-        {
-          instanceId: 'r1',
-          ...pick('doc-review'),
-          importedAt: '2026-11-22T08:44:00.000Z',
-          revisions: {
-            'SKILL.md': {
-              before: DOC_REVIEW_SKILL,
-              after: DOC_REVIEW_SKILL_REVISED,
-              at: '2026-11-22T09:12:40.000Z'
-            }
+        put('doc-review', 'r1', '2026-11-22T08:44:00.000Z', {
+          'SKILL.md': {
+            before: DOC_REVIEW_SKILL,
+            after: DOC_REVIEW_SKILL_REVISED,
+            at: '2026-11-22T09:12:40.000Z'
           }
-        },
-        {
-          instanceId: 'r2',
-          ...pick('markdownlint'),
-          importedAt: '2026-11-22T08:46:00.000Z',
-          revisions: {}
-        },
-        {
-          instanceId: 'r3',
-          ...pick('review-rubric'),
-          importedAt: '2026-11-22T08:47:30.000Z',
-          revisions: {
-            'review-rubric.md': {
-              before: REVIEW_RUBRIC,
-              after: REVIEW_RUBRIC_REVISED,
-              at: '2026-11-22T09:18:05.000Z'
-            }
+        }),
+        put('markdownlint', 'r2', '2026-11-22T08:46:00.000Z', {}),
+        put('review-rubric', 'r3', '2026-11-22T08:47:30.000Z', {
+          'review-rubric.md': {
+            before: REVIEW_RUBRIC,
+            after: REVIEW_RUBRIC_REVISED,
+            at: '2026-11-22T09:18:05.000Z'
           }
-        },
-        {
-          instanceId: 'r4',
-          ...pick('reader-brief'),
-          importedAt: '2026-11-22T08:49:00.000Z',
-          revisions: {}
-        }
+        }, fromLibrary('review-rubric', '1.0.0')),
+        put('reader-brief', 'r4', '2026-11-22T08:49:00.000Z', {}, fromLibrary('reader-brief', '1.0.0'))
       ],
-      proofs: {
+      verify: [
+        { type: 'command', run: ['node', 'scripts/check-structure.mjs', '--self-test'] },
+        { type: 'command', run: ['node', 'scripts/check-links.mjs', '--self-test'] }
+      ],
+      rehearsals: {
         dsh: {
           host: 'dsh',
           ok: true,
           ranAt: '2026-11-22T09:41:12.000Z',
+          contentHash: 'sha256-zr3ftn/RbXzttZN6qgDegAMjKaDfqNpcZ6ozxj0EARk=',
+          planHash: 'sha256-fq5Dhy5TVBh6h4nz0jCh65COGznxED0QmcNYO4YjC4c=',
           checks: [
-            {
-              id: 'manifest',
-              label: '清单',
-              status: 'pass',
-              detail: '解析清单 · 4 个资源，2 处修订'
-            },
-            {
-              id: 'capabilities',
-              label: '能力',
-              status: 'pass',
-              detail: '4 项需要都有提供者'
-            },
-            {
-              id: 'resolve',
-              label: '取回',
-              status: 'pass',
-              detail: '4 个资源都取到钉住的版本'
-            },
-            {
-              id: 'layout',
-              label: '落点',
-              status: 'pass',
-              detail: '按 dsh 的目录写入 skills/ 与 resources/'
-            },
-            {
-              id: 'mcp',
-              label: '工具服务',
-              status: 'pass',
-              detail: 'markdownlint 注册为 stdio 工具服务'
-            },
-            {
-              id: 'revisions',
-              label: '你的修订',
-              status: 'pass',
-              detail: '2 处修订写进文件，上游原文没动'
-            },
-            {
-              id: 'integrity',
-              label: '完整性',
-              status: 'pass',
-              detail: '内容指纹和计划指纹都能复算'
-            },
-            {
-              id: 'command',
-              label: '检查命令',
-              status: 'pass',
-              detail: '2 条自检退出码 0'
-            }
+            { id: 'manifest', type: 'manifest', label: '清单', status: 'pass', detail: '标题、承诺、标识、版本、许可证、宿主都齐' },
+            { id: 'closure', type: 'closure', label: '能力', status: 'pass', detail: 'doc-review 要的三样都接上了：lint 检查、验收标准、读者简报' },
+            { id: 'skill-frontmatter', type: 'skill-frontmatter', label: '技能说明', status: 'pass', detail: 'doc-review 的 SKILL.md 有 name 和 description' },
+            { id: 'pinned', type: 'pinned', label: '钉版本', status: 'pass', detail: '4 个资源都钉在具体版本' },
+            { id: 'references', type: 'references', label: '引用', status: 'pass', detail: '正文引用的令牌都在声明里：tool/lint@1、content/reader-brief@1、content/review-rubric@1' },
+            { id: 'layout', type: 'layout', label: '落点', status: 'pass', detail: '技能 → skills/doc-review；其余写进 resources/' },
+            { id: 'command', type: 'command', label: '自检', status: 'pass', detail: '2 条自检退出码 0' },
+            { id: 'license', type: 'license', label: '许可证', status: 'pass', detail: 'MIT' }
           ],
           outcomes: [
-            { resource: 'doc-review', detail: 'skill → skills/doc-review' },
-            { resource: 'markdownlint', detail: 'mcp → 注册到 dsh 的工具服务' },
-            { resource: 'review-rubric', detail: 'knowledge → resources/review-rubric.md' },
-            { resource: 'reader-brief', detail: 'prompt → resources/reader-brief.md' }
-          ]
+            { resource: 'doc-review', op: 'link.skill', detail: '技能 → skills/doc-review' },
+            { resource: 'markdownlint', op: 'register.mcp', detail: '工具服务 → dsh 的 markdownlint' },
+            { resource: 'review-rubric', op: 'write', detail: '参考资料 → resources/review-rubric.md' },
+            { resource: 'reader-brief', op: 'write', detail: '提示词 → resources/reader-brief.md' }
+          ],
+          steps: [
+            { index: 1, title: '机械检查', status: 'pass', detail: 'lint、结构、链接都过，退出码 0' },
+            { index: 2, title: '冷读', status: 'pass', detail: '读者只回答了两个问题，没有提建议' },
+            { index: 3, title: '只修阻断项，不顺手改文风', status: 'pass', detail: '改了 1 处阻断项，措辞和版式没动' },
+            { index: 4, title: '输出', status: 'pass', detail: '一张表：位置 · 问题 · 是否阻断 · 怎么改' }
+          ],
+          env: {
+            runtime: 'packhub-studio',
+            platform: 'win32',
+            arch: 'x64'
+          }
         }
       },
-      shipped: null
+      submitted: null
     },
     {
       id: 'sample-writing',
@@ -590,29 +642,15 @@ kind: prompt
       createdAt: '2026-11-28T06:12:00.000Z',
       updatedAt: '2026-12-02T03:20:00.000Z',
       resources: [
-        {
-          instanceId: 'r1',
-          ...pick('writing-coach'),
-          importedAt: '2026-11-28T06:14:00.000Z',
-          revisions: {}
-        },
-        {
-          instanceId: 'r2',
-          ...pick('style-guide'),
-          importedAt: '2026-11-28T06:15:20.000Z',
-          revisions: {}
-        },
-        {
-          instanceId: 'r3',
-          ...pick('release-notes'),
-          importedAt: '2026-12-02T03:19:00.000Z',
-          revisions: {}
-        }
+        put('writing-coach', 'r1', '2026-11-28T06:14:00.000Z', {}),
+        put('style-guide', 'r2', '2026-11-28T06:15:20.000Z', {}, fromLibrary('style-guide', '1.0.0')),
+        put('release-notes', 'r3', '2026-12-02T03:19:00.000Z', {})
       ],
-      proofs: {},
-      shipped: null
+      verify: [],
+      rehearsals: {},
+      submitted: null
     }
   ];
 
-  window.PH_DATA = { catalog, samples };
+  window.PH_DATA = { catalog: catalog, samples: samples, labels: labels };
 })();

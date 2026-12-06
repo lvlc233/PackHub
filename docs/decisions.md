@@ -414,3 +414,11 @@ managed 的 home 是 PAL 数据目录下自己那一段，dsh app 认不认 `DSH
 
 代价：退出码的分档要在 registry 的 `PublishError` 与 CLI 的映射两处保持一致；git 对象损坏这类分支只能靠注入探针测试。
 
+### Studio 不伪造 registry 的 verify 报告
+
+现状：`apps/packhub-studio` 交出的 zip 里写 `rehearsal.json`（`packhub.dev/studio-rehearsal/v0`，`provenance: packhub-studio`，`authoritative: false`，含 Studio 口径的 `contentHash` / `studioPlanHash` / 检查 / 落点），不写 `verify.json`，也不写 `planHash`。registry 收包后重新验证、生成自己的 `verify.json`；Studio 只显示自己的排练记录。
+
+没选另一条：在浏览器里复刻内核的 `buildPlan`，让 `planHash` 与 `pnpm packhub plan` 逐字节一致。Studio 是 `file://` 静态页，没有内核；复刻等于把 core 的计划算法在 app 里再实现一份，两份一旦漂移就是更贵的假绿。
+
+代价：zip 里的证据不是权威报告，安装者 / registry 需要重新验证；界面、README 与复跑 QA 都要把这条边界说清。
+
