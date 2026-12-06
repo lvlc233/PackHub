@@ -1,7 +1,5 @@
 # Packhub Studio v2 · 实现规格
 
-> v2 历史。v3 见 [redesign-spec-v3.md](redesign-spec-v3.md)。
-
 Status: 实现合约。所有参与者的产出必须符合这份文件；缺什么先改这里，再改代码。
 
 方向来自 [design-review.md](design-review.md)：**包是对象，不是文件夹；作者看的是「这个包会成为什么」，不是「这个文件长什么样」。**

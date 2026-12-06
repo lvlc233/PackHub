@@ -1,12 +1,9 @@
-/* Packhub Studio v3 — producer workbench. No dependencies, no modules.
-   方向：apps/packhub-studio/docs/design-review-v3.md
-   合约：apps/packhub-studio/docs/redesign-spec-v3.md */
+/* Packhub Studio v2 — producer workbench. No dependencies, no modules. */
 (function () {
   'use strict';
 
   const C = window.PH_COPY || {};
-  const D = window.PH_DATA || { catalog: [], samples: [], labels: {} };
-  const L = window.PH_LIB || {};
+  const D = window.PH_DATA || { catalog: [], samples: [] };
   const phIcon = typeof window.phIcon === 'function' ? window.phIcon : function () { return ''; };
 
   const HOSTS = [
@@ -25,13 +22,10 @@
     config: { label: '配置', icon: 'config' }
   };
 
-  const STORE_KEY = 'packhub.studio.v3';
-  const LEGACY_KEY = 'packhub.studio.v2';
+  const STORE_KEY = 'packhub.studio.v2';
   const TOKEN_RE = /^(tool|skill|content|config)\/[a-z][a-z0-9-]*@[1-9][0-9]*$/;
-  const TOKEN_SCAN_RE = /\b(tool|skill|content|config)\/[a-z][a-z0-9-]*@[1-9][0-9]*/g;
   const SLUG_RE = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
   const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-  const LABELS = D.labels || {};
 
   const S = {
     packs: [],
@@ -41,19 +35,17 @@
     lastKey: '',
     selected: null,
     editorPath: null,
-    editorMode: 'edit',
-    rehearsalHost: null,
-    rehearsalResultHost: null,
-    dryRehearsal: null,
-    run: null,
+    editorMode: 'mine',
+    proofHost: null,
+    verify: null,
     dialog: null,
     importState: null,
     confirm: null,
     saveTimer: 0,
-    focusNext: null,
-    home: { query: '', status: 'all' },
-    wide: true,
-    editorWide: true
+    toastSeq: 0,
+    focusSegmented: false,
+    proofResultHost: null,
+    home: { view: 'list', query: '', status: 'all', host: 'all', sort: 'updated' }
   };
 
   /* ---------------------------------------------------------------- utilities */
@@ -87,13 +79,14 @@
   }
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
+
   function nowIso() { return new Date().toISOString(); }
-  function delay(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
 
   function fmtRelative(iso) {
     const time = Date.parse(iso);
     if (Number.isNaN(time)) return '';
     const delta = Date.now() - time;
+    if (delta < 0) return '刚刚';
     if (delta < 60e3) return '刚刚';
     if (delta < 3600e3) return Math.max(1, Math.floor(delta / 60e3)) + ' 分钟前';
     if (delta < 86400e3) return Math.floor(delta / 3600e3) + ' 小时前';
@@ -117,88 +110,116 @@
     return m[1] + '.' + m[2] + '.' + (Number(m[3]) + 1);
   }
 
-  function uniqueSlugFrom(base, packs, ignoreId) {
-    if (!base) return '';
-    let candidate = 'you/' + base;
-    let n = 2;
-    while ((packs || []).some(function (pack) { return pack.id !== ignoreId && pack.slug === candidate; })) {
-      candidate = 'you/' + base + '-' + n;
-      n += 1;
+  function fnv(value) {
+    let hash = 0x811c9dc5;
+    const text = String(value);
+    for (let i = 0; i < text.length; i += 1) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
     }
-    return candidate;
+    return 'fnv-' + (hash >>> 0).toString(16).padStart(8, '0');
   }
 
-  function slugBase(title, sourceSlug) {
-    return slugify(title) || slugify(String(sourceSlug || '').split('/').pop()) || '';
+  function signatureSource(pack) {
+    const resources = (pack.resources || []).map(function (r) {
+      const files = (r.files || []).map(function (f) {
+        return { path: f.path, content: f.content };
+      }).sort(function (a, b) { return a.path.localeCompare(b.path); });
+      const revisions = Object.keys(r.revisions || {}).sort().map(function (path) {
+        return { path: path, after: r.revisions[path].after };
+      });
+      return {
+        instanceId: r.instanceId,
+        id: r.id,
+        type: r.type,
+        ref: r.source && r.source.ref ? r.source.ref : '',
+        files: files,
+        revisions: revisions
+      };
+    }).sort(function (a, b) { return String(a.instanceId).localeCompare(String(b.instanceId)); });
+    return JSON.stringify({
+      slug: pack.slug || '',
+      title: pack.title || '',
+      promise: pack.promise || '',
+      license: pack.license || '',
+      hosts: (pack.hosts || []).slice().sort(),
+      resources: resources
+    });
   }
 
-  function uniqueSlug(title, packs, ignoreId) {
-    const base = slugify(title);
-    if (base) return uniqueSlugFrom(base, packs, ignoreId);
-    let n = 1;
-    let candidate = 'you/pack-' + n;
-    while ((packs || []).some(function (pack) { return pack.id !== ignoreId && pack.slug === candidate; })) {
-      n += 1;
-      candidate = 'you/pack-' + n;
-    }
-    return candidate;
+  function fingerprint(pack) { return fnv(signatureSource(pack)); }
+
+  function stateFingerprint(pack) {
+    return fnv(JSON.stringify({
+      slug: pack.slug || '',
+      title: pack.title || '',
+      promise: pack.promise || '',
+      version: pack.version || '',
+      license: pack.license || '',
+      content: fingerprint(pack)
+    }));
   }
 
-  function hostName(id) {
-    const found = HOSTS.filter(function (host) { return host.id === id; })[0];
-    return found ? found.name : id;
+  function findPack(id) {
+    return S.packs.find(function (p) { return p.id === id; }) || S.samples.find(function (p) { return p.id === id; }) || null;
   }
+
+  function currentPack() {
+    return S.route.id ? findPack(S.route.id) : null;
+  }
+
+  function isWide() { return window.matchMedia('(min-width: 1000px)').matches; }
+  function isEditorWide() { return window.matchMedia('(min-width: 900px)').matches; }
 
   function typeLabel(type) { return (TYPES[type] || TYPES.knowledge).label; }
   function typeIcon(type) { return (TYPES[type] || TYPES.knowledge).icon; }
 
-  function tokenLabel(token, pack) {
-    const known = LABELS[token];
-    if (known) return known;
-    const resource = ((pack && pack.resources) || []).filter(function (item) {
-      return (item.provides || []).indexOf(token) >= 0;
-    })[0];
-    if (resource && (resource.label || resource.name)) return resource.label || resource.name;
+  function capForm(token) { return String(token || '').split('/')[0] || ''; }
+  function capFormLabel(token) {
+    return { tool: '工具调用', skill: '技能', content: '内容', config: '配置' }[capForm(token)] || '能力';
+  }
+  function capName(token) {
     const tail = String(token || '').split('/')[1] || token || '';
     return tail.split('@')[0];
   }
 
-  function findPack(id) {
-    return S.packs.filter(function (pack) { return pack.id === id; })[0] ||
-      S.samples.filter(function (pack) { return pack.id === id; })[0] || null;
+  function capabilityModel(pack) {
+    const map = new Map();
+    const resources = pack.resources || [];
+    resources.forEach(function (r) {
+      (r.provides || []).forEach(function (token) {
+        if (!map.has(token)) map.set(token, { token: token, providers: [], consumers: [] });
+        map.get(token).providers.push(r);
+      });
+      (r.needs || []).forEach(function (token) {
+        if (!map.has(token)) map.set(token, { token: token, providers: [], consumers: [] });
+        map.get(token).consumers.push(r);
+      });
+    });
+    const tokens = Array.from(map.values()).sort(function (a, b) { return a.token.localeCompare(b.token); });
+    const gaps = tokens.filter(function (item) { return item.consumers.length > 0 && item.providers.length === 0; });
+    return { tokens: tokens, gaps: gaps };
   }
 
-  function currentPack() { return S.route.id ? findPack(S.route.id) : null; }
-
-  function isWide() { return window.matchMedia('(min-width: 1000px)').matches; }
-  function isEditorWide() { return window.matchMedia('(min-width: 900px)').matches; }
-  function isNarrow() { return window.matchMedia('(max-width: 720px)').matches; }
-
   function resourceById(pack, instanceId) {
-    return (pack.resources || []).filter(function (resource) { return resource.instanceId === instanceId; })[0] || null;
+    return (pack.resources || []).find(function (r) { return r.instanceId === instanceId; }) || null;
   }
 
   function revisionsOf(resource) {
     return resource && resource.revisions ? Object.keys(resource.revisions).sort() : [];
   }
 
-  function revisionCount(pack) {
-    return (pack.resources || []).reduce(function (total, resource) {
-      return total + revisionsOf(resource).length;
-    }, 0);
-  }
-
   function effectiveContent(resource, path) {
     if (!resource) return '';
     const revision = resource.revisions && resource.revisions[path];
     if (revision) return revision.after;
-    const file = (resource.files || []).filter(function (item) { return item.path === path; })[0];
+    const file = (resource.files || []).find(function (f) { return f.path === path; });
     return file ? file.content : '';
   }
 
   function originalContent(resource, path) {
     if (!resource) return '';
-    const file = (resource.files || []).filter(function (item) { return item.path === path; })[0];
+    const file = (resource.files || []).find(function (f) { return f.path === path; });
     return file ? file.content : '';
   }
 
@@ -238,70 +259,48 @@
     return out;
   }
 
-  function changeMap(before, after) {
-    const lines = diffLines(before, after);
-    const marks = {};
-    let newNo = 0;
-    let pendingDel = false;
-    lines.forEach(function (line) {
-      if (line.type === 'eq') {
-        newNo += 1;
-        pendingDel = false;
-      } else if (line.type === 'del') {
-        pendingDel = true;
-      } else {
-        newNo += 1;
-        marks[newNo] = pendingDel ? 'change' : 'add';
-        pendingDel = false;
-      }
+  function verifiedHosts(pack) {
+    const fp = fingerprint(pack);
+    return (pack.hosts || []).filter(function (host) {
+      const proof = pack.proofs && pack.proofs[host];
+      return proof && proof.ok && proof.fingerprint === fp;
     });
-    return marks;
   }
 
-  /* ---------------------------------------------------------------- identity + state */
-
-  function contentHashOf(pack) { return L.contentHashOf ? L.contentHashOf(pack) : ''; }
-  function stateHashOf(pack) { return L.stateHashOf ? L.stateHashOf(pack) : ''; }
-  function planHashOf(pack, host) { return L.planHashOf ? L.planHashOf(pack, host) : ''; }
-
-  function rehearsalOf(pack, host) {
-    return (pack.rehearsals && pack.rehearsals[host]) || null;
-  }
-
-  function freshRehearsal(pack, host) {
-    const rehearsal = rehearsalOf(pack, host);
-    if (!rehearsal || !rehearsal.ok || rehearsal.legacy) return null;
-    return rehearsal.contentHash === contentHashOf(pack) ? rehearsal : null;
-  }
-
-  function freshHosts(pack) {
-    return (pack.hosts || []).filter(function (host) { return !!freshRehearsal(pack, host); });
-  }
-
-  function staleHosts(pack) {
-    const hash = contentHashOf(pack);
-    return Object.keys(pack.rehearsals || {}).filter(function (host) {
-      const rehearsal = pack.rehearsals[host];
-      return rehearsal && rehearsal.ok && rehearsal.contentHash !== hash;
+  function staleProofs(pack) {
+    const fp = fingerprint(pack);
+    return Object.keys(pack.proofs || {}).filter(function (host) {
+      const proof = pack.proofs[host];
+      return proof && proof.ok && proof.fingerprint !== fp;
     });
   }
 
   function isDirty(pack) {
-    return !!(pack.submitted && pack.submitted.stateHash !== stateHashOf(pack));
+    return !!(pack.shipped && pack.shipped.stateFingerprint !== stateFingerprint(pack));
+  }
+
+  function nextStep(pack) {
+    if (!(pack.resources || []).length) return { kind: 'add' };
+    const model = capabilityModel(pack);
+    if (model.gaps.length) return { kind: 'gaps', gaps: model.gaps };
+    const fresh = verifiedHosts(pack);
+    if (fresh.length < (pack.hosts || []).length) {
+      return { kind: 'verify', missing: (pack.hosts || []).filter(function (h) { return fresh.indexOf(h) < 0; }) };
+    }
+    if (!pack.shipped || isDirty(pack)) return { kind: 'ship' };
+    return { kind: 'published' };
   }
 
   function statusOf(pack) {
-    if (pack.submitted) {
-      return isDirty(pack)
-        ? { key: 'dirty', label: t('status.dirty', '有未交改动'), tone: 'warn' }
-        : { key: 'handed', label: t('status.handed', '已交'), tone: 'ok' };
+    const fresh = verifiedHosts(pack);
+    if (pack.shipped) {
+      if (!isDirty(pack)) return { key: 'published', label: '已发布', tone: 'published' };
+      if (!fresh.length) return { key: 'stale', label: '需重新试装', tone: 'warn' };
+      return { key: 'dirty', label: '有未发布改动', tone: 'warn' };
     }
-    const fresh = freshHosts(pack);
-    if (fresh.length && fresh.length === (pack.hosts || []).length) {
-      return { key: 'rehearsed', label: t('status.rehearsed', '已排'), tone: 'ok' };
-    }
-    if (staleHosts(pack).length) return { key: 'stale', label: t('status.stale', '需重排'), tone: 'warn' };
-    return { key: 'draft', label: t('status.draft', '草稿'), tone: 'draft' };
+    if (fresh.length) return { key: 'verified', label: '已验证', tone: 'ok' };
+    if (staleProofs(pack).length) return { key: 'stale', label: '需重新试装', tone: 'warn' };
+    return { key: 'draft', label: '草稿', tone: 'draft' };
   }
 
   function statusPill(pack) {
@@ -309,8 +308,8 @@
     return '<span class="status-pill status-pill--' + status.tone + '" data-testid="status-pill">' + esc(status.label) + '</span>';
   }
 
-  function hostChips(pack, fresh) {
-    const ok = fresh || freshHosts(pack);
+  function hostChips(pack, verified) {
+    const ok = verified || verifiedHosts(pack);
     return (pack.hosts || []).map(function (host) {
       const isOk = ok.indexOf(host) >= 0;
       return '<span class="chip chip--host' + (isOk ? ' chip--ok' : '') + '">' +
@@ -318,28 +317,48 @@
     }).join('');
   }
 
-  function nextAction(pack) {
-    const id = encodeURIComponent(pack.id);
-    if (!(pack.resources || []).length) {
-      return { label: t('next.addFirst', '加第一个资源'), href: '#/pack/' + id, action: 'import-open' };
+  function downloads(name, text, mime) {
+    try {
+      const blob = new Blob([text], { type: mime || 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    } catch (error) {
+      toast('下载失败：' + error.message, 'error');
     }
-    const fresh = freshHosts(pack);
-    if (fresh.length < (pack.hosts || []).length) {
-      return { label: t('next.rehearse', '去排练'), href: '#/pack/' + id + '/rehearse' };
-    }
-    if (!pack.submitted) {
-      return { label: t('next.handoff', '去交'), href: '#/pack/' + id + '/handoff' };
-    }
-    if (isDirty(pack)) {
-      return { label: t('next.handoffNew', '交新版本'), href: '#/pack/' + id + '/handoff' };
-    }
-    return { label: t('next.viewHandoff', '查看登记'), href: '#/pack/' + id + '/handoff' };
   }
 
-  function canHandoff(pack) {
-    const fresh = freshHosts(pack);
-    return fresh.length > 0 && fresh.length === (pack.hosts || []).length;
+  function copyText(text) {
+    const done = function () { toast(t('proof.copied', '已复制')); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+    function fallback() {
+      try {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', 'readonly');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+        done();
+      } catch (error) {
+        toast('复制失败', 'error');
+      }
+    }
   }
+
+  function delay(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
 
   /* ---------------------------------------------------------------- persistence */
 
@@ -352,201 +371,84 @@
     clearTimeout(S.saveTimer);
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
-        version: 3,
+        version: 2,
         theme: S.theme,
         packs: S.packs,
-        home: { query: S.home.query, status: S.home.status }
+        home: { view: S.home.view, status: S.home.status, host: S.home.host, sort: S.home.sort }
       }));
     } catch (error) {
       /* localStorage can be unavailable on locked-down file:// setups. */
     }
   }
 
-  function sanitizeResource(resource) {
-    if (!resource || !resource.id) return null;
-    return {
-      instanceId: resource.instanceId || uid('r'),
-      id: String(resource.id),
-      name: resource.name || resource.id,
-      label: resource.label || resource.name || resource.id,
-      type: TYPES[resource.type] ? resource.type : 'knowledge',
-      summary: resource.summary || '',
-      source: resource.source || { kind: 'local', label: '本机', ref: 'local:' + (resource.name || resource.id), pinned: '' },
-      license: resource.license || '',
-      files: Array.isArray(resource.files) ? resource.files.filter(function (file) { return file && file.path; }).map(function (file) {
-        return { path: String(file.path), content: String(file.content == null ? '' : file.content) };
-      }) : [],
-      provides: Array.isArray(resource.provides) ? resource.provides.filter(Boolean) : [],
-      needs: Array.isArray(resource.needs) ? resource.needs.filter(Boolean) : [],
-      revisions: resource.revisions && typeof resource.revisions === 'object' ? resource.revisions : {},
-      importedAt: resource.importedAt || nowIso()
-    };
-  }
-
-  function sanitizePack(pack, sample) {
+  function sanitizePack(pack) {
     if (!pack || typeof pack !== 'object' || !pack.id) return null;
-    const resources = (Array.isArray(pack.resources) ? pack.resources : []).map(sanitizeResource).filter(Boolean);
-    const hostList = Array.isArray(pack.hosts) && pack.hosts.length
-      ? pack.hosts.filter(function (host) { return HOSTS.some(function (item) { return item.id === host; }); })
-      : ['dsh'];
     return {
       id: String(pack.id),
-      sample: !!sample,
+      sample: false,
       title: pack.title || '未命名包',
       slug: pack.slug || 'you/untitled',
       promise: pack.promise || '',
       version: pack.version || '0.1.0',
       license: pack.license || 'MIT',
-      hosts: hostList.length ? hostList : ['dsh'],
+      hosts: Array.isArray(pack.hosts) && pack.hosts.length ? pack.hosts.filter(function (h) { return HOSTS.some(function (x) { return x.id === h; }); }) : ['dsh'],
       createdAt: pack.createdAt || nowIso(),
       updatedAt: pack.updatedAt || pack.createdAt || nowIso(),
-      resources: resources,
-      verify: Array.isArray(pack.verify) ? pack.verify.filter(function (item) { return item && item.type && item.run; }) : [],
-      rehearsals: pack.rehearsals && typeof pack.rehearsals === 'object' ? pack.rehearsals : {},
-      submitted: pack.submitted && typeof pack.submitted === 'object' ? pack.submitted : null
+      resources: Array.isArray(pack.resources) ? pack.resources.filter(function (r) { return r && r.id; }).map(function (r) {
+        return Object.assign({}, r, {
+          instanceId: r.instanceId || uid('r'),
+          revisions: r.revisions && typeof r.revisions === 'object' ? r.revisions : {},
+          files: Array.isArray(r.files) ? r.files : [],
+          provides: Array.isArray(r.provides) ? r.provides : [],
+          needs: Array.isArray(r.needs) ? r.needs : [],
+          source: r.source || { kind: 'local', label: '本机', ref: 'local:unknown', pinned: '本机文件' }
+        });
+      }) : [],
+      proofs: pack.proofs && typeof pack.proofs === 'object' ? pack.proofs : {},
+      shipped: pack.shipped || null
     };
   }
 
   function loadState() {
     let stored = null;
-    let legacy = null;
     try { stored = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (error) { stored = null; }
-    try { legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || 'null'); } catch (error) { legacy = null; }
-
     if (stored && stored.theme === 'dark') S.theme = 'dark';
     else if (stored && stored.theme === 'light') S.theme = 'light';
     else S.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-
     if (stored && Array.isArray(stored.packs)) {
-      S.packs = stored.packs.map(function (pack) { return sanitizePack(pack, false); }).filter(Boolean);
-    } else if (legacy && Array.isArray(legacy.packs)) {
-      S.packs = legacy.packs.map(function (pack) {
-        const migrated = sanitizePack(pack, false);
-        if (!migrated) return null;
-        const oldProofs = (pack && pack.proofs && typeof pack.proofs === 'object') ? pack.proofs : {};
-        migrated.rehearsals = {};
-        Object.keys(oldProofs).forEach(function (host) {
-          const proof = oldProofs[host];
-          if (!proof || typeof proof !== 'object') return;
-          migrated.rehearsals[host] = {
-            host: host,
-            ok: !!proof.ok,
-            ranAt: proof.ranAt || '',
-            contentHash: 'legacy',
-            planHash: proof.planFingerprint || '',
-            checks: Array.isArray(proof.checks) ? proof.checks : [],
-            outcomes: Array.isArray(proof.outcomes) ? proof.outcomes : [],
-            steps: [],
-            env: { runtime: 'packhub-studio-v2', platform: '', arch: '' },
-            legacy: true
-          };
-        });
-        migrated.submitted = null;
-        return migrated;
-      }).filter(Boolean);
-      if (S.packs.length) {
-        setTimeout(function () { toast(t('migrate.legacy', '旧版数据已迁移；旧的排练和发布记录不能沿用，需要重排。')); }, 400);
-      }
+      S.packs = stored.packs.map(sanitizePack).filter(Boolean);
     }
-
     if (stored && stored.home && typeof stored.home === 'object') {
-      if (typeof stored.home.query === 'string') S.home.query = stored.home.query;
-      if (['all', 'draft', 'rehearsed', 'handed', 'dirty'].indexOf(stored.home.status) >= 0) S.home.status = stored.home.status;
+      if (stored.home.view === 'list' || stored.home.view === 'grid') S.home.view = stored.home.view;
+      if (['all', 'draft', 'verified', 'published', 'dirty', 'stale'].indexOf(stored.home.status) >= 0) S.home.status = stored.home.status;
+      if (stored.home.host === 'all' || HOSTS.some(function (host) { return host.id === stored.home.host; })) S.home.host = stored.home.host;
+      if (['updated', 'title', 'status'].indexOf(stored.home.sort) >= 0) S.home.sort = stored.home.sort;
     }
   }
 
   function hydrateSamples() {
-    S.samples = (Array.isArray(D.samples) ? D.samples : []).map(function (sample) {
-      const pack = sanitizePack(sample, true);
-      if (!pack) return null;
+    S.samples = clone(Array.isArray(D.samples) ? D.samples : []);
+    S.samples.forEach(function (pack) {
       pack.sample = true;
-      Object.keys(pack.rehearsals || {}).forEach(function (host) {
-        const rehearsal = pack.rehearsals[host];
-        if (!rehearsal) return;
-        if (rehearsal.ok && !rehearsal.legacy) {
-          rehearsal.contentHash = L.contentHashOf ? L.contentHashOf(pack) : rehearsal.contentHash;
-          rehearsal.planHash = L.planHashOf ? L.planHashOf(pack, host) : rehearsal.planHash;
-        }
+      pack.proofs = pack.proofs && typeof pack.proofs === 'object' ? pack.proofs : {};
+      pack.resources = (pack.resources || []).map(function (r, index) {
+        return Object.assign({}, r, {
+          instanceId: r.instanceId || ('sample_' + index),
+          revisions: r.revisions && typeof r.revisions === 'object' ? r.revisions : {},
+          files: Array.isArray(r.files) ? r.files : [],
+          provides: Array.isArray(r.provides) ? r.provides : [],
+          needs: Array.isArray(r.needs) ? r.needs : [],
+          source: r.source || { kind: 'library', label: '示例', ref: 'sample:' + r.id, pinned: '示例' }
+        });
       });
-      return pack;
-    }).filter(Boolean);
-  }
-
-  /* ---------------------------------------------------------------- router + chrome */
-
-  function parseRoute() {
-    const raw = (location.hash || '#/').replace(/^#\/?/, '');
-    const parts = raw.split('/').filter(Boolean).map(function (part) {
-      try { return decodeURIComponent(part); } catch (error) { return part; }
+      Object.keys(pack.proofs).forEach(function (host) {
+        const proof = pack.proofs[host];
+        if (proof && proof.ok) proof.fingerprint = fingerprint(pack);
+      });
     });
-    if (!parts.length) return { name: 'home', key: 'home' };
-    if (parts[0] === 'pack' && parts[1]) {
-      const id = parts[1];
-      if (parts[2] === 'content' && parts[3]) {
-        return { name: 'editor', id: id, rid: parts[3], key: 'editor:' + id + ':' + parts[3] };
-      }
-      if (parts[2] === 'rehearse' || parts[2] === 'proof') {
-        return { name: 'workspace', id: id, mode: 'rehearse', key: 'pack:' + id + ':rehearse' };
-      }
-      if (parts[2] === 'handoff' || parts[2] === 'ship') {
-        return { name: 'workspace', id: id, mode: 'handoff', key: 'pack:' + id + ':handoff' };
-      }
-      return { name: 'workspace', id: id, mode: 'write', key: 'pack:' + id + ':write' };
-    }
-    if (parts[0] === 'sample' && parts[1]) {
-      const id = parts[1];
-      if (parts[2] === 'rehearse' || parts[2] === 'proof') {
-        return { name: 'sample', id: id, mode: 'rehearse', key: 'sample:' + id + ':rehearse' };
-      }
-      return { name: 'sample', id: id, mode: 'write', key: 'sample:' + id + ':write' };
-    }
-    return { name: 'home', key: 'home' };
   }
 
-  function canonicalHash() {
-    const raw = (location.hash || '').replace(/^#\/?/, '');
-    const parts = raw.split('/').filter(Boolean);
-    if (parts[0] !== 'pack' || !parts[1]) return null;
-    const id = parts[1];
-    if (parts[2] === 'proof') return '#/pack/' + encodeURIComponent(id) + '/rehearse';
-    if (parts[2] === 'ship') return '#/pack/' + encodeURIComponent(id) + '/handoff';
-    if (parts[2] === 'write') return '#/pack/' + encodeURIComponent(id);
-    return null;
-  }
-
-  function go(hash) {
-    if (location.hash === hash) applyRoute();
-    else location.hash = hash;
-  }
-
-  function applyRoute() {
-    if (S.run) { S.run.cancelled = true; S.run = null; }
-    closeDialog();
-    clearToasts();
-    saveNow();
-    const canonical = canonicalHash();
-    if (canonical) history.replaceState(null, '', canonical);
-    S.route = parseRoute();
-    if (S.route.name !== 'editor') S.editorMode = 'edit';
-    S.selected = null;
-    S.rehearsalHost = null;
-    S.rehearsalResultHost = null;
-    render();
-  }
-
-  function setCrumb(pack, route) {
-    const crumb = document.getElementById('crumb');
-    if (!crumb) return;
-    if (!pack) { crumb.textContent = ''; return; }
-    let suffix = '';
-    if (route.mode === 'rehearse') suffix = t('mode.rehearse', '排练');
-    if (route.mode === 'handoff') suffix = t('mode.handoff', '交');
-    if (route.name === 'editor') {
-      const resource = resourceById(pack, route.rid);
-      suffix = resource ? resource.name : t('editor.title', '内容');
-    }
-    crumb.textContent = pack.title + (suffix ? ' / ' + suffix : '');
-  }
+  /* ---------------------------------------------------------------- chrome + shell */
 
   function updateChrome() {
     const mark = document.getElementById('brandMark');
@@ -561,6 +463,20 @@
     document.documentElement.dataset.theme = S.theme;
   }
 
+  function setCrumb(pack, route) {
+    const crumb = document.getElementById('crumb');
+    if (!crumb) return;
+    if (!pack) { crumb.textContent = ''; return; }
+    let suffix = '';
+    if (route.name === 'proof' || route.name === 'sampleProof') suffix = '试装';
+    if (route.name === 'ship') suffix = '出厂';
+    if (route.name === 'editor') {
+      const resource = resourceById(pack, route.rid);
+      suffix = resource ? resource.name : '内容';
+    }
+    crumb.textContent = suffix ? pack.title + ' / ' + suffix : pack.title;
+  }
+
   function render() {
     updateChrome();
     const route = S.route;
@@ -571,20 +487,17 @@
     }
     let html = '';
     if (route.name === 'home') html = renderHome();
+    else if (route.name === 'workspace' || route.name === 'sample') html = renderWorkspace(pack);
     else if (route.name === 'editor') html = renderEditorView(pack);
-    else if (route.name === 'sample') html = renderPack(pack, route.mode, true);
-    else html = renderPack(pack, route.mode || 'write', false);
+    else if (route.name === 'proof' || route.name === 'sampleProof') html = renderProofView(pack, route.name === 'sampleProof');
+    else if (route.name === 'ship') html = renderShipView(pack);
+    else html = renderHome();
 
     const main = document.getElementById('main');
     main.innerHTML = html;
     setCrumb(pack, route);
     document.title = pack ? pack.title + ' · Packhub Studio' : 'Packhub Studio';
     updateChrome();
-    if (S.focusNext) {
-      const target = $(S.focusNext);
-      S.focusNext = null;
-      if (target) target.focus({ preventScroll: true });
-    }
     if (route.key !== S.lastKey) {
       S.lastKey = route.key;
       window.scrollTo(0, 0);
@@ -594,61 +507,37 @@
 
   /* ---------------------------------------------------------------- home */
 
-  function visiblePacks() {
-    let packs = S.packs.slice();
-    const query = S.home.query.trim().toLowerCase();
-    if (query) {
-      packs = packs.filter(function (pack) {
-        const show = L.showOf ? L.showOf(pack, LABELS) : { steps: [] };
-        return [
-          pack.title, pack.promise, pack.slug,
-          (pack.hosts || []).join(' '),
-          (show.steps || []).map(function (step) { return step.title; }).join(' '),
-          (pack.resources || []).map(function (resource) { return resource.name + ' ' + (resource.label || ''); }).join(' ')
-        ].join(' ').toLowerCase().indexOf(query) >= 0;
-      });
-    }
-    if (S.home.status !== 'all') {
-      packs = packs.filter(function (pack) { return statusOf(pack).key === S.home.status; });
-    }
-    return packs.sort(function (a, b) { return Date.parse(b.updatedAt) - Date.parse(a.updatedAt); });
-  }
-
-  function sortedPacks() {
-    return S.packs.slice().sort(function (a, b) { return Date.parse(b.updatedAt) - Date.parse(a.updatedAt); });
-  }
-
   function renderHome() {
+    const samples = S.samples;
     const hasPacks = S.packs.length > 0;
     const visible = visiblePacks();
-    const recent = sortedPacks()[0];
-    const samples = S.samples;
     return '<section class="home" data-testid="home">' +
       '<header class="hero">' +
         '<p class="eyebrow">' + esc(t('home.eyebrow', '你的作品集')) + '</p>' +
         '<h1 class="display">' + esc(t('home.title', '你的包')) + '</h1>' +
-        '<p class="lede">' + esc(t('home.lede', '一个包就是一次交付：它让 agent 多会做什么、装到哪、排过没有。')) + '</p>' +
+        '<p class="lede">' + esc(t('home.lede', '把一套会用的工作方式，做成别人装得上、跑得通的东西。')) + '</p>' +
         '<div class="hero-actions">' +
-          (hasPacks
-            ? '<button class="btn btn--primary" type="button" data-action="new-pack" data-testid="new-pack">' + phIcon('plus') + '<span>' + esc(t('home.newPack', '新建包')) + '</span></button>'
-            : '<a class="btn btn--primary" href="#examples" data-action="scroll-examples">' + esc(t('home.emptyCta', '先看一个例子')) + '</a>' +
-              '<button class="btn" type="button" data-action="new-pack" data-testid="new-pack">' + esc(t('home.emptyStart', '从空白开始')) + '</button>') +
+          (hasPacks ? '<button class="btn btn--primary" type="button" data-action="new-pack" data-testid="new-pack">' +
+            phIcon('plus') + '<span>' + esc(t('home.newPack', '新建包')) + '</span>' +
+          '</button>' : '') +
+          '<a class="btn btn--quiet" href="#examples" data-action="scroll-examples">' +
+            esc(t('home.exampleLink', '先看一个例子')) +
+          '</a>' +
         '</div>' +
       '</header>' +
-      (hasPacks ? renderContinue(recent) : '') +
-      (hasPacks && S.packs.length > 1 ? '<section class="section" data-testid="pack-list" aria-labelledby="yourPacksTitle">' +
-        '<div class="section-head"><div><h2 class="section-title" id="yourPacksTitle">' + esc(t('home.yourPacks', '你的包')) + '</h2>' +
-        '<p class="section-note">' + esc(t('home.yourPacksNote', '按最近修改排。')) + '</p></div></div>' +
-        (S.packs.length >= 4 ? portfolioBar() : '') +
+      '<section class="section" data-testid="pack-list" aria-labelledby="yourPacksTitle">' +
+        '<div class="section-head portfolio-head">' +
+          '<h2 class="section-title" id="yourPacksTitle">' + esc(t('home.yourPacks', '你的包')) + '</h2>' +
+          (hasPacks ? '<span class="portfolio-count" data-testid="home-count">' + homeCountText(visible.length) + '</span>' : '') +
+        '</div>' +
+        (hasPacks ? portfolioBar() : '') +
         '<div id="packList">' + packListHTML(visible) + '</div>' +
-      '</section>' : '') +
-      (hasPacks ? '' : '<section class="empty empty--home" data-testid="home-empty">' +
-        '<h2>' + esc(t('home.emptyTitle', '还没有包')) + '</h2>' +
-        '<p>' + esc(t('home.emptyNext', '先看一个完整的包怎么走，或者从空白开始。')) + '</p>' +
-      '</section>') +
+      '</section>' +
       (samples.length ? '<section class="section examples" id="examples" aria-labelledby="examplesTitle">' +
-        '<div class="section-head"><div><h2 class="section-title" id="examplesTitle">' + esc(t('home.examplesTitle', '示例')) + '</h2>' +
-        '<p class="section-note">' + esc(t('home.examplesLede', '只读。看结构，复制一份就能改。')) + '</p></div></div>' +
+        '<div class="section-head">' +
+          '<div><h2 class="section-title" id="examplesTitle">' + esc(t('home.examplesTitle', '示例')) + '</h2>' +
+          '<p class="section-note">' + esc(t('home.examplesLede', '只读。看一个包可以长成什么样。')) + '</p></div>' +
+        '</div>' +
         '<div class="sample-list">' + samples.map(sampleCard).join('') + '</div>' +
       '</section>' : '') +
       '<footer class="page-foot">' +
@@ -658,437 +547,363 @@
     '</section>';
   }
 
-  function renderContinue(pack) {
-    const action = nextAction(pack);
-    return '<section class="continue" data-testid="continue-card" aria-labelledby="continueTitle">' +
-      '<h2 class="section-title" id="continueTitle">' + esc(t('home.continue', '继续')) + '</h2>' +
-      '<a class="continue-card" href="' + esc(action.href) + '">' +
-        '<div class="continue-main">' +
-          '<span class="continue-kicker">' + esc(t('home.continueKicker', '上次写到')) + ' · ' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
-          '<span class="continue-name">' + esc(pack.title) + '</span>' +
-          '<span class="continue-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没写承诺。')) + '</span>' +
-          '<span class="continue-meta">' + statusPill(pack) + '<span class="muted mono">' + esc(pack.slug) + '</span></span>' +
-        '</div>' +
-        '<span class="continue-side"><span class="continue-next">' + esc(action.label) + phIcon('chevronRight') + '</span></span>' +
-      '</a>' +
-    '</section>';
+  var HOME_STATUS = [
+    ['all', '全部'],
+    ['draft', '草稿'],
+    ['verified', '已验证'],
+    ['published', '已发布'],
+    ['dirty', '有改动'],
+    ['stale', '需重新试装']
+  ];
+
+  function visiblePacks() {
+    let packs = S.packs.slice();
+    const query = S.home.query.trim().toLowerCase();
+    if (query) {
+      packs = packs.filter(function (pack) {
+        const haystack = [
+          pack.title, pack.promise, pack.slug, (pack.hosts || []).join(' '),
+          (pack.resources || []).map(function (resource) { return resource.name; }).join(' ')
+        ].join(' ').toLowerCase();
+        return haystack.indexOf(query) >= 0;
+      });
+    }
+    if (S.home.status !== 'all') {
+      packs = packs.filter(function (pack) { return statusOf(pack).key === S.home.status; });
+    }
+    if (S.home.host !== 'all') {
+      packs = packs.filter(function (pack) { return (pack.hosts || []).indexOf(S.home.host) >= 0; });
+    }
+    const statusOrder = { draft: 0, stale: 1, verified: 2, dirty: 3, published: 4 };
+    packs.sort(function (a, b) {
+      if (S.home.sort === 'title') return String(a.title).localeCompare(String(b.title), 'zh-CN');
+      if (S.home.sort === 'status') {
+        const orderOf = function (pack) {
+          const key = statusOf(pack).key;
+          return Object.prototype.hasOwnProperty.call(statusOrder, key) ? statusOrder[key] : 9;
+        };
+        return orderOf(a) - orderOf(b)
+          || String(a.title).localeCompare(String(b.title), 'zh-CN');
+      }
+      return String(b.updatedAt).localeCompare(String(a.updatedAt));
+    });
+    return packs;
+  }
+
+  function homeCountText(visible) {
+    if (visible === S.packs.length) return String(S.packs.length);
+    return visible + ' / ' + S.packs.length;
   }
 
   function portfolioBar() {
+    const statusOptions = HOME_STATUS.map(function (item) {
+      return '<option value="' + item[0] + '"' + (S.home.status === item[0] ? ' selected' : '') + '>' + esc(item[1]) + '</option>';
+    }).join('');
+    const hostOptions = [['all', '全部宿主']].concat(HOSTS.map(function (host) { return [host.id, host.name]; })).map(function (item) {
+      return '<option value="' + item[0] + '"' + (S.home.host === item[0] ? ' selected' : '') + '>' + esc(item[1]) + '</option>';
+    }).join('');
+    const sortOptions = [['updated', '最近修改'], ['title', '名称'], ['status', '状态']].map(function (item) {
+      return '<option value="' + item[0] + '"' + (S.home.sort === item[0] ? ' selected' : '') + '>' + esc(item[1]) + '</option>';
+    }).join('');
     return '<div class="portfolio-bar" data-testid="portfolio-bar">' +
-      '<label class="portfolio-search">' + phIcon('search') +
-        '<input class="input input--search" type="search" id="homeSearch" aria-label="' + esc(t('home.searchLabel', '搜索包')) + '" placeholder="' + esc(t('home.searchPlaceholder', '搜索包')) + '" value="' + esc(S.home.query) + '">' +
-      '</label>' +
-      '<select class="select" id="homeStatus" aria-label="' + esc(t('home.filterStatus', '按状态筛选')) + '">' +
-        [['all', t('home.filterAll', '全部状态')], ['draft', t('status.draft', '草稿')], ['rehearsed', t('status.rehearsed', '已排')], ['handed', t('status.handed', '已交')], ['dirty', t('status.dirty', '有未交改动')]]
-          .map(function (item) { return '<option value="' + item[0] + '"' + (S.home.status === item[0] ? ' selected' : '') + '>' + esc(item[1]) + '</option>'; }).join('') +
-      '</select>' +
+      '<div class="portfolio-search">' + phIcon('search') +
+        '<input class="input" id="homeSearch" type="search" data-testid="home-search" aria-label="搜索包" placeholder="搜索包、资源、宿主" value="' + esc(S.home.query) + '">' +
+      '</div>' +
+      '<select class="select" id="homeStatus" data-testid="home-status" aria-label="按状态筛选">' + statusOptions + '</select>' +
+      '<select class="select" id="homeHost" data-testid="home-host" aria-label="按宿主筛选">' + hostOptions + '</select>' +
+      '<select class="select" id="homeSort" data-testid="home-sort" aria-label="排序">' + sortOptions + '</select>' +
+      '<div class="segmented portfolio-view" role="group" aria-label="视图">' +
+        '<button class="segmented-btn" type="button" aria-pressed="' + (S.home.view === 'list') + '" data-action="home-view" data-view="list" data-testid="home-view-list">' + phIcon('layers') + '<span>列表</span></button>' +
+        '<button class="segmented-btn" type="button" aria-pressed="' + (S.home.view === 'grid') + '" data-action="home-view" data-view="grid" data-testid="home-view-grid">' + phIcon('box') + '<span>卡片</span></button>' +
+      '</div>' +
     '</div>';
   }
 
-  function packListHTML(packs) {
-    if (!packs.length) {
-      return '<div class="empty empty--filtered" data-testid="home-filtered-empty">' +
-        '<p>' + esc(t('home.filtered', '没有匹配的包。换一个搜索词，或者清掉筛选。')) + '</p>' +
-        '<button class="btn btn--sm" type="button" data-action="clear-home-filters">' + esc(t('home.clearFilters', '清除筛选')) + '</button>' +
-      '</div>';
-    }
-    return '<ul class="pack-list">' + packs.map(packRow).join('') + '</ul>';
+  function packListHTML(visible) {
+    if (!S.packs.length) return emptyHome();
+    if (!visible.length) return emptyFiltered();
+    if (S.home.view === 'grid') return '<div class="pack-grid">' + visible.map(packTile).join('') + '</div>';
+    return '<div class="pack-list">' + visible.map(packRow).join('') + '</div>';
   }
 
-  function showSummary(pack) {
-    const show = L.showOf ? L.showOf(pack, LABELS) : { steps: [] };
-    const steps = (show.steps || []).map(function (step) { return step.title; });
-    if (!steps.length) return t('home.noShow', '还没有走位。');
-    const head = steps.slice(0, 2).join(' · ');
-    return steps.length > 2 ? head + ' …' : head;
+  function resourceChips(pack, limit) {
+    const resources = pack.resources || [];
+    const max = limit || 3;
+    if (!resources.length) return '<span class="pack-row-empty">还没有资源</span>';
+    return resources.slice(0, max).map(function (resource) {
+      return '<span class="pack-row-chip">' + esc(resource.name) + '</span>';
+    }).join('') + (resources.length > max ? '<span class="pack-row-chip">+' + (resources.length - max) + '</span>' : '');
+  }
+
+  function packMenu(pack) {
+    return '<details class="pack-item-menu" data-menu>' +
+      '<summary class="icon-btn" aria-label="管理 ' + esc(pack.title) + '" title="管理">' + phIcon('more') + '</summary>' +
+      '<div class="menu" role="menu">' +
+        '<button class="menu-item" role="menuitem" type="button" data-action="duplicate-pack" data-pack-id="' + esc(pack.id) + '">' + phIcon('copy') + '<span>复制一份</span></button>' +
+        '<button class="menu-item" role="menuitem" type="button" data-action="export-draft" data-pack-id="' + esc(pack.id) + '">' + phIcon('download') + '<span>导出草稿</span></button>' +
+        '<button class="menu-item menu-item--danger" role="menuitem" type="button" data-action="delete-pack" data-pack-id="' + esc(pack.id) + '">' + phIcon('trash') + '<span>删除这个包</span></button>' +
+      '</div>' +
+    '</details>';
   }
 
   function packRow(pack) {
-    const status = statusOf(pack);
-    return '<li class="pack-row" data-testid="pack-row">' +
+    const fresh = verifiedHosts(pack);
+    return '<div class="pack-row" data-testid="pack-card" data-pack="' + esc(pack.id) + '">' +
       '<a class="pack-row-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' +
-        '<span class="pack-row-main">' +
-          '<span class="pack-row-name">' + esc(pack.title) + '</span>' +
-          '<span class="pack-row-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没写承诺。')) + '</span>' +
-        '</span>' +
+        '<div class="pack-row-main">' +
+          '<span class="pack-row-name pack-card-name">' + esc(pack.title) + '</span>' +
+          '<p class="pack-row-promise pack-card-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
+        '</div>' +
+        '<div class="pack-row-preview" aria-label="包里的资源">' + resourceChips(pack) + '</div>' +
+        '<div class="pack-row-side">' +
+          statusPill(pack) +
+          '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
+          '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
+          (isDirty(pack) ? '<span class="pack-row-note">' + esc(t('ship.dirty', '有未发布改动')) + '</span>' : '') +
+          '<span class="pack-row-open">' + phIcon('arrowRight') + '<span>打开</span></span>' +
+        '</div>' +
       '</a>' +
-      '<span class="pack-row-preview">' + esc(showSummary(pack)) + '</span>' +
-      '<span class="pack-row-side">' +
-        '<span class="status-pill status-pill--' + status.tone + '">' + esc(status.label) + '</span>' +
-        '<span class="host-row">' + hostChips(pack) + '</span>' +
-        '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
-      '</span>' +
-      '<a class="pack-row-open" href="#/pack/' + encodeURIComponent(pack.id) + '">' + esc(t('common.open', '打开')) + phIcon('chevronRight') + '</a>' +
-    '</li>';
+      packMenu(pack) +
+    '</div>';
   }
 
-  function sampleNote(pack) {
-    if (pack.note) return pack.note;
-    let note = '';
-    if (pack.id === 'sample-doc-review') note = t('home.exampleDocNote', '一个完整的包：有改动、有排练记录。');
-    else if (pack.id === 'sample-writing') note = t('home.exampleWritingNote', '故意缺一个提供者，用来看排练失败。');
-    if (note.indexOf(pack.title + ' · ') === 0) note = note.slice((pack.title + ' · ').length);
-    if (note) return note;
-    const show = L.showOf ? L.showOf(pack, LABELS) : { gaps: [] };
-    if (show.gaps && show.gaps.length) return t('sample.failNote', '故意缺一个提供者，用来看排练失败。');
-    if (freshHosts(pack).length) return t('sample.passNote', '一个完整的包：有改动、有排练记录。');
-    return t('sample.structureNote', '看结构，也看它缺什么。');
+  function packTile(pack) {
+    const fresh = verifiedHosts(pack);
+    return '<article class="pack-tile" data-testid="pack-card" data-pack="' + esc(pack.id) + '">' +
+      '<a class="pack-tile-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' +
+        '<div class="pack-tile-head"><span class="pack-tile-name pack-card-name">' + esc(pack.title) + '</span></div>' +
+        '<p class="pack-tile-promise pack-card-promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
+        '<div class="pack-row-preview" aria-label="包里的资源">' + resourceChips(pack) + '</div>' +
+        '<div class="pack-tile-foot">' +
+          statusPill(pack) +
+          '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
+          '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
+          '<span class="pack-row-open">' + phIcon('arrowRight') + '<span>打开</span></span>' +
+        '</div>' +
+      '</a>' +
+      packMenu(pack) +
+    '</article>';
   }
 
   function sampleCard(pack) {
-    return '<a class="sample-card" href="#/sample/' + encodeURIComponent(pack.id) + '" data-testid="sample-card">' +
-      '<span class="sample-card-head"><span class="sample-card-name">' + esc(pack.title) + '</span>' +
-        '<span class="chip chip--sample">' + esc(t('sample.readonly', '示例 · 只读')) + '</span></span>' +
-      '<span class="sample-card-promise">' + esc(pack.promise) + '</span>' +
-      '<span class="sample-card-note">' + esc(sampleNote(pack)) + '</span>' +
-      '<span class="sample-card-foot">' + '<span class="host-row">' + hostChips(pack) + '</span>' +
-        '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span></span>' +
+    return '<a class="pack-card sample-card" href="#/sample/' + encodeURIComponent(pack.id) + '" data-testid="sample-card">' +
+      '<div class="pack-card-head">' +
+        '<span class="pack-card-name">' + esc(pack.title) + '</span>' +
+        '<span class="status-pill status-pill--sample">示例 · 只读</span>' +
+      '</div>' +
+      '<p class="pack-card-promise">' + esc(pack.promise) + '</p>' +
+      '<div class="pack-card-foot">' +
+        '<span class="host-row">' + hostChips(pack, verifiedHosts(pack)) + '</span>' +
+        '<span class="muted">' + ((pack.proofs && Object.keys(pack.proofs).length) ? '含试装证据' : '含一处断点') + '</span>' +
+      '</div>' +
     '</a>';
   }
 
-  /* ---------------------------------------------------------------- new pack + edit pack */
+  function emptyFiltered() {
+    return '<div class="empty empty--filtered" data-testid="home-filtered-empty">' +
+      '<span class="empty-icon">' + phIcon('search') + '</span>' +
+      '<h3>' + esc(t('home.filteredTitle', '没有匹配的包')) + '</h3>' +
+      '<p>' + esc(t('home.filteredBody', '换一个搜索词，或者把筛选清掉。')) + '</p>' +
+      '<button class="btn" type="button" data-action="clear-home-filters">' + esc(t('home.clearFilters', '清除筛选')) + '</button>' +
+    '</div>';
+  }
 
-  function newPackDialog() {
-    const hostChecks = HOSTS.map(function (host) {
-      return '<label class="check"><input type="checkbox" name="hosts" value="' + esc(host.id) + '"' + (host.id === 'dsh' ? ' checked' : '') + '><span>' + esc(host.name) + '</span></label>';
-    }).join('');
-    const body = '<form class="form" id="newPackForm" data-form="new-pack" novalidate>' +
-      '<div class="field"><label class="field-label" for="npTitle">' + esc(t('newPack.name', '名字')) + '</label>' +
-        '<input class="input" id="npTitle" name="title" autocomplete="off" autofocus placeholder="' + esc(t('newPack.namePlaceholder', '给这个包起个名字')) + '">' +
-        '<p class="field-hint">' + esc(t('newPack.nameHint', '作者看到的名字，随时能改。')) + '</p></div>' +
-      '<div class="field"><label class="field-label" for="npPromise">' + esc(t('newPack.promise', '一句话承诺')) + '</label>' +
-        '<input class="input" id="npPromise" name="promise" autocomplete="off" placeholder="' + esc(t('newPack.promisePlaceholder', '它让 agent 多会做什么')) + '">' +
-        '<p class="field-hint">' + esc(t('newPack.promiseHint', '说清结果，不写机制。')) + '</p></div>' +
-      '<div class="field"><span class="field-label">' + esc(t('newPack.hosts', '给谁用')) + '</span><div class="check-row">' + hostChecks + '</div>' +
-        '<p class="field-hint">' + esc(t('newPack.hostsHint', '至少一个。装到哪，就在哪排。')) + '</p></div>' +
-      '<div class="field"><label class="field-label" for="npSlug">' + esc(t('newPack.slug', '标识')) + '</label>' +
-        '<input class="input mono" id="npSlug" name="slug" autocomplete="off" value="' + esc(uniqueSlug('', S.packs)) + '" placeholder="you/your-pack">' +
-        '<p class="field-hint">' + esc(t('newPack.slugHint', '会出现在安装指令里；中文名字可以用默认，之后再改。')) + '</p></div>' +
-    '</form>';
-    openDialog({
-      title: t('newPack.title', '新建一个包'),
-      sub: t('newPack.sub', '先写下它为什么存在，内容之后再加。'),
-      body: body,
-      foot: '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>' +
-        '<button class="btn btn--primary" type="submit" form="newPackForm" data-testid="new-pack-submit">' + esc(t('newPack.submit', '创建')) + '</button>',
-      onMount: function (dialog) {
-        const title = $('#npTitle', dialog);
-        const slug = $('#npSlug', dialog);
-        let touched = false;
-        if (slug) slug.addEventListener('input', function () { touched = true; });
-        if (title) title.addEventListener('input', function () {
-          if (!touched && slug) slug.value = uniqueSlug(title.value, S.packs);
-        });
-      }
+  function renderHomeList() {
+    const root = document.getElementById('packList');
+    if (!root) return;
+    const visible = visiblePacks();
+    root.innerHTML = packListHTML(visible);
+    const count = document.querySelector('.portfolio-count');
+    if (count) count.textContent = homeCountText(visible.length);
+    $$('.portfolio-view .segmented-btn').forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-view') === S.home.view));
     });
   }
 
-  function createPack(form) {
-    const title = (form.querySelector('#npTitle').value || '').trim();
-    const promise = (form.querySelector('#npPromise').value || '').trim();
-    const hosts = $$('input[name="hosts"]:checked', form).map(function (input) { return input.value; });
-    let slug = (form.querySelector('#npSlug').value || '').trim();
-    if (!title) { setFormError(form, t('newPack.errName', '给它一个名字。')); return; }
-    if (!promise) { setFormError(form, t('newPack.errPromise', '写一句它让 agent 多会做什么。')); return; }
-    if (!hosts.length) { setFormError(form, t('newPack.errHosts', '至少选一个宿主。')); return; }
-    if (!SLUG_RE.test(slug)) { setFormError(form, t('newPack.errSlug', '标识要像 owner/name，小写字母、数字、连字符；中文名字请补一个英文标识。')); return; }
-    if (S.packs.some(function (pack) { return pack.slug === slug; })) {
-      setFormError(form, t('newPack.errSlugTaken', '这个标识已经有人在用了。'));
-      return;
-    }
-    const pack = {
-      id: uid('pack'), sample: false, title: title, slug: slug, promise: promise,
-      version: '0.1.0', license: 'MIT', hosts: hosts,
-      createdAt: nowIso(), updatedAt: nowIso(),
-      resources: [], verify: [], rehearsals: {}, submitted: null
-    };
-    S.packs.push(pack);
-    saveNow();
-    closeDialog();
-    go('#/pack/' + encodeURIComponent(pack.id));
-    toast(t('newPack.created', '建好了。'));
-  }
-
-  function editPackDialog(pack) {
-    if (pack.sample) return;
-    const hostChecks = HOSTS.map(function (host) {
-      return '<label class="check"><input type="checkbox" name="hosts" value="' + esc(host.id) + '"' + ((pack.hosts || []).indexOf(host.id) >= 0 ? ' checked' : '') + '><span>' + esc(host.name) + '</span></label>';
-    }).join('');
-    const body = '<form class="form" id="editPackForm" data-form="edit-pack" novalidate>' +
-      '<div class="field"><label class="field-label" for="epTitle">' + esc(t('newPack.name', '名字')) + '</label><input class="input" id="epTitle" name="title" autofocus value="' + esc(pack.title) + '"></div>' +
-      '<div class="field"><label class="field-label" for="epPromise">' + esc(t('newPack.promise', '一句话承诺')) + '</label><input class="input" id="epPromise" name="promise" value="' + esc(pack.promise) + '"></div>' +
-      '<div class="field"><label class="field-label" for="epSlug">' + esc(t('newPack.slug', '标识')) + '</label><input class="input mono" id="epSlug" name="slug" value="' + esc(pack.slug) + '"><p class="field-hint">' + esc(t('newPack.slugHint', 'owner/name，小写连字符。')) + '</p></div>' +
-      '<div class="field"><span class="field-label">' + esc(t('newPack.hosts', '给谁用')) + '</span><div class="check-row">' + hostChecks + '</div></div>' +
-      '<div class="field"><label class="field-label" for="epLicense">' + esc(t('newPack.license', '许可证')) + '</label><select class="select" id="epLicense" name="license">' +
-        ['MIT', 'Apache-2.0', 'UNLICENSED'].map(function (value) { return '<option value="' + value + '"' + (pack.license === value ? ' selected' : '') + '>' + value + '</option>'; }).join('') +
-      '</select><p class="field-hint">' + esc(t('newPack.licenseHint', '改许可证会让旧排练失效。')) + '</p></div>' +
-    '</form>';
-    openDialog({
-      title: t('packInfo.title', '包信息'),
-      body: body,
-      foot: '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>' +
-        '<button class="btn btn--primary" type="submit" form="editPackForm">' + esc(t('common.save', '保存')) + '</button>'
-    });
-  }
-
-  function updatePack(form, pack) {
-    const title = (form.querySelector('#epTitle').value || '').trim();
-    const promise = (form.querySelector('#epPromise').value || '').trim();
-    const slug = (form.querySelector('#epSlug').value || '').trim();
-    const hosts = $$('input[name="hosts"]:checked', form).map(function (input) { return input.value; });
-    const license = form.querySelector('#epLicense').value;
-    if (!title) { setFormError(form, t('newPack.errName', '给它一个名字。')); return; }
-    if (!promise) { setFormError(form, t('newPack.errPromise', '写一句它让 agent 多会做什么。')); return; }
-    if (!hosts.length) { setFormError(form, t('newPack.errHosts', '至少选一个宿主。')); return; }
-    if (!SLUG_RE.test(slug)) { setFormError(form, t('newPack.errSlug', '标识要像 owner/name，小写字母、数字、连字符；中文名字请补一个英文标识。')); return; }
-    if (S.packs.some(function (item) { return item.id !== pack.id && item.slug === slug; })) {
-      setFormError(form, t('newPack.errSlugTaken', '这个标识已经有人在用了。'));
-      return;
-    }
-    pack.title = title;
-    pack.promise = promise;
-    pack.slug = slug;
-    pack.hosts = hosts;
-    pack.license = license;
-    pack.updatedAt = nowIso();
-    saveNow();
-    closeDialog();
+  function clearHomeFilters() {
+    S.home.query = '';
+    S.home.status = 'all';
+    S.home.host = 'all';
+    save();
     render();
-    toast(t('packInfo.saved', '已保存。'));
   }
 
-  /* ---------------------------------------------------------------- pack shell */
+  function emptyHome() {
+    return '<div class="empty empty--home" data-testid="home-empty">' +
+      '<span class="empty-icon">' + phIcon('mark') + '</span>' +
+      '<h3>' + esc(t('home.emptyTitle', '还没有包')) + '</h3>' +
+      '<p>' + esc(t('home.emptyBody', '从一个问题开始：它让 agent 多会做什么？')) + '</p>' +
+      '<button class="btn btn--primary" type="button" data-action="new-pack" data-testid="new-pack">' +
+        phIcon('plus') + '<span>' + esc(t('home.emptyCta', '新建第一个包')) + '</span>' +
+      '</button>' +
+    '</div>';
+  }
 
-  function renderPack(pack, mode, sample) {
-    const safeMode = sample && mode === 'handoff' ? 'write' : mode;
-    const body = safeMode === 'rehearse'
-      ? rehearsalView(pack, sample)
-      : safeMode === 'handoff'
-        ? handoffView(pack)
-        : writeView(pack, sample);
+  /* ---------------------------------------------------------------- workspace */
+
+  function renderWorkspace(pack) {
+    const sample = !!pack.sample;
+    const hasResources = (pack.resources || []).length > 0;
+    const model = capabilityModel(pack);
+    const step = nextStep(pack);
+    const fresh = verifiedHosts(pack);
+    const stale = staleProofs(pack);
+    const primary = primaryAction(pack, step, sample, fresh);
     return '<section class="workspace" data-testid="workspace">' +
-      packHead(pack, safeMode, sample) +
-      '<div class="workspace-body">' + body + '</div>' +
+      '<header class="pack-head">' +
+        '<div class="pack-head-top">' +
+          '<a class="back-link" href="#/">' + phIcon('chevronLeft') + '<span>' + esc(t('workspace.back', '作品集')) + '</span></a>' +
+          (!sample ? moreMenu() : '') +
+        '</div>' +
+        '<div class="pack-title-row">' +
+          '<div class="pack-title-main">' +
+            '<h1 class="pack-title" data-testid="pack-title" tabindex="-1">' + esc(pack.title) + '</h1>' +
+            (sample ? '<span class="status-pill status-pill--sample">示例</span>' : statusPill(pack)) +
+          '</div>' +
+          (primary ? '<div class="head-actions" data-testid="primary-action">' + primary + '</div>' : '') +
+        '</div>' +
+        '<p class="promise" data-testid="promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
+        '<div class="pack-sub">' +
+          '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
+          (pack.shipped
+            ? '<span class="muted">已发布 ' + esc(pack.shipped.version) + (isDirty(pack) ? ' · 有未发布改动' : '') + '</span>'
+            : '<span class="muted mono">v' + esc(pack.version) + '</span>') +
+          (stale.length ? '<span class="stale-note">' + phIcon('alert') + '上次试装后内容改过</span>' : '') +
+        '</div>' +
+        (sample ? sampleBanner(pack) : '') +
+      '</header>' +
+      (!sample && hasResources && step.kind !== 'published' ? nextStepsCard(pack, step, fresh) : '') +
+      '<div class="workspace-layout">' +
+        '<div class="workspace-main">' +
+          capabilitiesSection(pack, model) +
+          gapsSection(pack, model) +
+          resourcesSection(pack, sample, hasResources) +
+        '</div>' +
+        '<aside class="inspector" data-testid="inspector">' + inspector(pack, sample) + '</aside>' +
+      '</div>' +
+      (primary ? '<div class="action-bar" aria-label="主要操作" data-testid="primary-action-bar">' + primary + '</div>' : '') +
     '</section>';
   }
 
-  function packHead(pack, mode, sample) {
-    const status = statusOf(pack);
-    const stale = staleHosts(pack);
-    return '<header class="pack-head">' +
-      '<div class="pack-head-top">' +
-        '<a class="back-link" href="#/">' + phIcon('chevronLeft') + '<span>' + esc(t('workspace.back', '返回')) + '</span></a>' +
-        (!sample ? moreMenu() : '<span class="chip chip--sample">' + esc(t('workspace.readOnly', '只读')) + '</span>') +
-      '</div>' +
-      '<div class="pack-title-row">' +
-        '<div class="pack-title-main">' +
-          '<h1 class="pack-title" data-testid="pack-title" tabindex="-1">' + esc(pack.title) + '</h1>' +
-          (sample ? '<span class="status-pill status-pill--sample">' + esc(t('workspace.samplePill', '示例')) + '</span>' : statusPill(pack)) +
-        '</div>' +
-      '</div>' +
-      '<p class="promise" data-testid="promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没写承诺。')) + '</p>' +
-      '<div class="pack-meta">' +
-        '<span class="mono">' + esc(pack.slug) + '</span>' +
-        '<span class="meta-dot" aria-hidden="true">·</span>' +
-        '<span class="mono">v' + esc(pack.version) + '</span>' +
-        '<span class="meta-dot" aria-hidden="true">·</span>' +
-        '<span class="host-row">' + hostChips(pack) + '</span>' +
-        '<span class="meta-dot" aria-hidden="true">·</span>' +
-        '<span class="muted">' + esc(t('workspace.meta', '最近修改')) + ' ' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
-        (stale.length ? '<span class="stale-note">' + phIcon('alert') + esc(t('workspace.stale', '内容改过，上次排练不算数。')) + '</span>' : '') +
-      '</div>' +
-      modeNav(pack, mode, sample) +
-      (sample ? sampleBanner(pack) : '') +
-    '</header>';
-  }
-
-  function modeNav(pack, mode, sample) {
-    const base = sample ? '#/sample/' + encodeURIComponent(pack.id) : '#/pack/' + encodeURIComponent(pack.id);
-    const items = [
-      ['write', t('workspace.modes.write', '写'), base],
-      ['rehearse', t('workspace.modes.rehearse', '排练'), base + '/rehearse']
-    ];
-    if (!sample) items.push(['handoff', t('workspace.modes.handoff', '交'), base + '/handoff']);
-    return '<nav class="modes" aria-label="' + esc(t('workspace.modesLabel', '包的三种姿态')) + '" data-testid="mode-nav">' +
-      items.map(function (item) {
-        return '<a class="mode-tab' + (mode === item[0] ? ' is-active' : '') + '" href="' + item[2] + '"' +
-          (mode === item[0] ? ' aria-current="page"' : '') + ' data-mode="' + item[0] + '">' + esc(item[1]) + '</a>';
-      }).join('') +
-    '</nav>';
-  }
-
-  function moreMenu() {
-    return '<details class="more">' +
-      '<summary class="icon-btn" aria-label="' + esc(t('workspace.more', '更多')) + '" title="' + esc(t('workspace.more', '更多')) + '">' + phIcon('more') + '</summary>' +
-      '<div class="menu" role="menu">' +
-        '<button class="menu-item" role="menuitem" type="button" data-action="edit-pack">' + phIcon('edit') + '<span>' + esc(t('workspace.settings', '编辑包信息')) + '</span></button>' +
-        '<button class="menu-item" role="menuitem" type="button" data-action="duplicate-pack">' + phIcon('copy') + '<span>' + esc(t('workspace.duplicate', '复制一份')) + '</span></button>' +
-        '<button class="menu-item menu-item--danger" role="menuitem" type="button" data-action="delete-pack">' + phIcon('trash') + '<span>' + esc(t('workspace.delete', '删除')) + '</span></button>' +
-      '</div>' +
-    '</details>';
+  function primaryAction(pack, step, sample, fresh) {
+    const id = encodeURIComponent(pack.id);
+    if (sample) {
+      const proofHost = Object.keys(pack.proofs || {}).find(function (host) { return pack.proofs[host] && pack.proofs[host].ok; });
+      return '<button class="btn btn--primary" type="button" data-action="copy-sample" data-id="' + esc(pack.id) + '">' +
+          phIcon('copy') + '<span>' + esc(t('workspace.copySample', '复制成我的包')) + '</span></button>' +
+        (proofHost ? '<a class="btn btn--quiet" href="#/sample/' + id + '/proof">' + phIcon('shield') + '<span>查看证据</span></a>' : '') +
+        '<span class="hint-inline">' + esc(t('workspace.readOnly', '只读示例')) + '</span>';
+    }
+    if (step.kind === 'add') {
+      return '';
+    }
+    if (step.kind === 'gaps') {
+      return '<button class="btn btn--primary" type="button" data-action="focus-gaps">' +
+        phIcon('alert') + '<span>' + esc(t('workspace.nextGaps', '补全能力')) + '</span></button>';
+    }
+    if (step.kind === 'verify') {
+      return '<a class="btn btn--primary" href="#/pack/' + id + '/proof">' +
+        phIcon('play') + '<span>' + esc(t('workspace.verify', '去试装')) + '</span></a>';
+    }
+    if (step.kind === 'ship') {
+      return '<a class="btn btn--primary" href="#/pack/' + id + '/ship">' +
+        phIcon('shield') + '<span>' + (pack.shipped ? '去发布新版本' : esc(t('workspace.ship', '去发布'))) + '</span></a>';
+    }
+    return '<a class="btn btn--primary" href="#/pack/' + id + '/ship">' +
+      phIcon('check') + '<span>查看发布</span></a>';
   }
 
   function sampleBanner(pack) {
     return '<div class="banner" role="note">' +
       '<span>' + phIcon('info') + esc(t('workspace.sampleBanner', '示例包 · 只读。复制一份，就能改。')) + '</span>' +
-      '<button class="btn btn--sm" type="button" data-action="copy-sample" data-id="' + esc(pack.id) + '">' + esc(t('workspace.copySample', '复制成我的包')) + '</button>' +
     '</div>';
   }
 
-  /* ---------------------------------------------------------------- write */
-
-  function writeView(pack, sample) {
-    const show = L.showOf ? L.showOf(pack, LABELS) : { hasSkill: false, steps: [], preamble: [], gaps: [] };
-    const primary = writePrimary(pack, sample);
-    return '<div class="workspace-layout">' +
-      '<div class="workspace-main">' +
-        showSection(pack, show, sample) +
-        gapsSection(show) +
-        wiringSection(pack) +
-        resourcesSection(pack, sample) +
-        '<div class="action-bar task-actions" data-testid="primary-action">' + primary + '</div>' +
+  function moreMenu() {
+    return '<details class="more" data-menu>' +
+      '<summary class="icon-btn" aria-label="更多操作" title="更多">' + phIcon('more') + '</summary>' +
+      '<div class="menu" role="menu">' +
+        '<button class="menu-item" role="menuitem" type="button" data-action="edit-pack">' + phIcon('edit') + '<span>编辑包信息</span></button>' +
+        '<button class="menu-item" role="menuitem" type="button" data-action="duplicate-pack">' + phIcon('copy') + '<span>复制一份</span></button>' +
+        '<button class="menu-item" role="menuitem" type="button" data-action="export-draft">' + phIcon('download') + '<span>导出草稿</span></button>' +
+        '<button class="menu-item menu-item--danger" role="menuitem" type="button" data-action="delete-pack">' + phIcon('trash') + '<span>删除这个包</span></button>' +
       '</div>' +
-      '<aside class="inspector" data-testid="inspector">' + inspector(pack, sample) + '</aside>' +
-    '</div>';
-  }
-
-  function writePrimary(pack, sample) {
-    if (sample) {
-      return '<button class="btn btn--primary" type="button" data-action="copy-sample" data-id="' + esc(pack.id) + '">' +
-        phIcon('copy') + '<span>' + esc(t('workspace.copySample', '复制成我的包')) + '</span></button>' +
-        (Object.keys(pack.rehearsals || {}).length ? '<a class="btn" href="#/sample/' + encodeURIComponent(pack.id) + '/rehearse">' + esc(t('workspace.viewRecord', '看排练记录')) + '</a>' : '');
-    }
-    if (!(pack.resources || []).length) {
-      return '<button class="btn btn--primary" type="button" data-action="import-open" data-testid="primary-add">' +
-        phIcon('plus') + '<span>' + esc(t('workspace.actionAddFirst', '加第一个资源')) + '</span></button>';
-    }
-    const action = nextAction(pack);
-    if (action.action === 'import-open') {
-      return '<button class="btn btn--primary" type="button" data-action="import-open">' + phIcon('plus') + '<span>' + esc(action.label) + '</span></button>';
-    }
-    return '<a class="btn btn--primary" href="' + esc(action.href) + '" data-testid="primary-action-link">' + phIcon(action.href.indexOf('rehearse') >= 0 ? 'play' : 'shield') + '<span>' + esc(action.label) + '</span></a>' +
-      (showGapsHint(pack) ? '<span class="hint-inline">' + esc(t('rehearse.canRun', '有缺口也能排；让它断在报告里。')) + '</span>' : '');
-  }
-
-  function showGapsHint(pack) {
-    const show = L.showOf ? L.showOf(pack, LABELS) : { gaps: [] };
-    return !!(show.gaps && show.gaps.length);
-  }
-
-  function showSection(pack, show, sample) {
-    const hasSteps = show.hasSkill && show.steps.length;
-    return '<section class="show" data-testid="show" aria-labelledby="showTitle">' +
-      '<div class="section-head"><div><h2 class="section-title" id="showTitle">' + esc(t('show.title', '它会怎么做')) + '</h2>' +
-        '<p class="section-note">' + esc(t('show.sub', '按技能的步骤，和每一步要用的东西。')) + '</p></div></div>' +
-      (!show.hasSkill
-        ? '<p class="empty-inline">' + esc(t('show.noSkill', '这个包还没有主角。加一个技能，才知道它会怎么做。')) + '</p>'
-        : (hasSteps ? '<ol class="show-list">' +
-            (show.preamble.length ? showPrepare(show.preamble) : '') +
-            show.steps.map(function (step, index) { return showStep(step, index, sample); }).join('') +
-          '</ol>'
-          : '<p class="empty-inline">' + esc(t('show.noSteps', '这个技能还没写出步骤。')) + '</p>')) +
-    '</section>';
-  }
-
-  function showPrepare(tokens) {
-    return '<li class="show-step show-step--prepare">' +
-      '<span class="show-step-num">' + phIcon('layers') + '</span>' +
-      '<span class="show-step-body">' +
-        '<span class="show-step-title">' + esc(t('show.prepareTitle', '先拿到这些东西')) + '</span>' +
-        '<span class="show-step-tokens">' + tokens.map(function (token) { return showToken(token); }).join('') + '</span>' +
-      '</span>' +
-    '</li>';
-  }
-
-  function showStep(step, index, sample) {
-    const missing = step.tokens.filter(function (token) { return token.missing; });
-    return '<li class="show-step' + (step.missing ? ' is-missing' : '') + '">' +
-      '<span class="show-step-num">' + (step.missing ? phIcon('alert') : String(index + 1)) + '</span>' +
-      '<span class="show-step-body">' +
-        '<span class="show-step-title">' + esc(step.title) + '</span>' +
-        (step.tokens.length ? '<span class="show-step-tokens">' + step.tokens.map(function (token) {
-          return showToken(token);
-        }).join('') + '</span>' : '') +
-        (missing.length ? '<span class="show-missing">' + phIcon('alert') + esc(t('show.missing', '还没接上')) +
-          missing.map(function (token) {
-            if (sample) return '';
-            return '<button class="link" type="button" data-action="import-open" data-need="' + esc(token.token) + '">' + esc(t('gaps.find', '去找一个')) + '</button>';
-          }).join('') + '</span>' : '') +
-      '</span>' +
-    '</li>';
-  }
-
-  function showToken(token) {
-    return '<span class="show-token' + (token.missing ? ' show-token--missing' : '') + '">' +
-      '<span class="show-token-name">' + esc(token.label || token.name) + '</span>' +
-      '<span class="show-token-ref mono">' + esc(token.token) + '</span>' +
-    '</span>';
-  }
-
-  function gapsSection(show) {
-    const gaps = show.gaps || [];
-    if (!gaps.length) return '';
-    return '<section class="gaps" data-testid="gap-list" aria-labelledby="gapsTitle">' +
-      '<h2 class="section-title" id="gapsTitle">' + esc(t('gaps.title', '还差')) + ' ' + gaps.length + ' ' + esc(t('gaps.unit', '样')) + '</h2>' +      '<ul class="gap-list">' + gaps.map(function (gap) {
-        return '<li class="gap-row">' +
-          '<span class="gap-icon">' + phIcon('alert') + '</span>' +
-          '<span class="gap-name">' + esc(gap.label || gap.name) + '</span>' +
-          '<span class="gap-consumer">' + esc(t('gaps.consumer', '需要它')) + ' · ' + esc((gap.consumers || []).join('、')) + '</span>' +
-          '<button class="btn btn--sm" type="button" data-action="import-open" data-need="' + esc(gap.token) + '">' + esc(t('gaps.find', '去找一个')) + '</button>' +
-        '</li>';
-      }).join('') + '</ul>' +
-    '</section>';
-  }
-
-  function capabilityRows(pack) {
-    const map = {};
-    (pack.resources || []).forEach(function (resource) {
-      (resource.provides || []).forEach(function (token) {
-        if (!map[token]) map[token] = { token: token, providers: [], consumers: [] };
-        map[token].providers.push(resource);
-      });
-      (resource.needs || []).forEach(function (token) {
-        if (!map[token]) map[token] = { token: token, providers: [], consumers: [] };
-        map[token].consumers.push(resource);
-      });
-    });
-    return Object.keys(map).map(function (token) {
-      const row = map[token];
-      return {
-        token: token,
-        label: tokenLabel(token, pack),
-        providers: row.providers.map(function (resource) { return resource.label || resource.name; }),
-        consumers: row.consumers.map(function (resource) { return resource.label || resource.name; }),
-        missing: row.consumers.length > 0 && row.providers.length === 0
-      };
-    }).sort(function (a, b) { return a.label.localeCompare(b.label); });
-  }
-
-  function wiringSection(pack) {
-    const rows = capabilityRows(pack);
-    return '<details class="wiring" data-testid="wiring">' +
-      '<summary>' + phIcon('chevronRight') + '<span>' + esc(t('wiring.title', '接线')) + '</span><span class="muted">' + rows.length + ' ' + esc(t('wiring.unit', '项')) + '</span></summary>' +
-      (rows.length ? '<ul class="wiring-list">' + rows.map(function (row) {
-        return '<li class="wiring-row">' +
-          '<span class="wiring-token">' +
-            '<span class="wiring-name">' + esc(row.label) + '</span>' +
-            '<span class="mono">' + esc(row.token) + '</span>' +
-          '</span>' +
-          '<span class="wiring-provider">' + esc(t('wiring.provider', '谁提供') + '：' + (row.providers.join('、') || t('wiring.missing', '还没接上'))) + '</span>' +
-          '<span class="wiring-consumer">' + esc(t('wiring.consumer', '谁需要') + '：' + (row.consumers.join('、') || '—')) + '</span>' +
-          '<span class="chip ' + (row.missing ? 'chip--warn' : 'chip--ok') + '">' + esc(row.missing ? t('wiring.missing', '还没接上') : t('wiring.satisfied', '已接上')) + '</span>' +
-        '</li>';
-      }).join('') + '</ul>' : '<p class="empty-inline">' + esc(t('wiring.empty', '还没有要接的东西。')) + '</p>') +
     '</details>';
   }
 
-  function resourcesSection(pack, sample) {
+  function nextStepsCard(pack, step, fresh) {
+    const model = capabilityModel(pack);
+    const items = [
+      { done: (pack.resources || []).length > 0, label: '添加资源', action: 'import-open' },
+      { done: model.gaps.length === 0 && (pack.resources || []).length > 0, label: '补全能力', action: 'focus-gaps' },
+      { done: fresh.length === (pack.hosts || []).length && fresh.length > 0, label: '在目标宿主上试装', href: '#/pack/' + encodeURIComponent(pack.id) + '/proof' },
+      { done: !!pack.shipped && !isDirty(pack), label: '发布', href: '#/pack/' + encodeURIComponent(pack.id) + '/ship' }
+    ];
+    return '<section class="next-steps" data-testid="next-steps" aria-labelledby="nextTitle">' +
+      '<h2 class="section-title" id="nextTitle">' + esc(t('workspace.next', '下一步')) + '</h2>' +
+      '<ol>' + items.map(function (item, index) {
+        const content = '<span class="step-num">' + (item.done ? phIcon('check') : String(index + 1)) + '</span><span>' + esc(item.label) + '</span>';
+        return '<li class="step' + (item.done ? ' is-done' : '') + '">' +
+          (item.href ? '<a class="step-link" href="' + item.href + '">' + content + '</a>' :
+            '<button class="step-link" type="button" data-action="' + item.action + '">' + content + '</button>') +
+        '</li>';
+      }).join('') + '</ol>' +
+    '</section>';
+  }
+
+  function capabilitiesSection(pack, model) {
+    return '<section class="section" data-testid="capability-list" aria-labelledby="capTitle">' +
+      '<div class="section-head">' +
+        '<div><h2 class="section-title" id="capTitle">' + esc(t('workspace.capabilities', '能力')) + '</h2>' +
+        '<p class="section-note">装好之后，agent 会多出来的东西。</p></div>' +
+      '</div>' +
+      (model.tokens.length ? '<ul class="capability-list">' + model.tokens.map(capRow).join('') + '</ul>' :
+        '<p class="empty-inline">还没有能力。加入第一个资源后，这里会长出它给 agent 的东西。</p>') +
+    '</section>';
+  }
+
+  function capRow(item) {
+    const gap = item.consumers.length > 0 && item.providers.length === 0;
+    const providerNames = item.providers.map(function (r) { return r.name; });
+    const consumerNames = item.consumers.map(function (r) { return r.name; });
+    const form = capForm(item.token);
+    const iconName = form === 'skill' ? 'skill' : form === 'content' ? 'knowledge' : form === 'config' ? 'config' : 'tool2';
+    const state = gap ? '还没有提供者' : (item.providers.length > 1 ? item.providers.length + ' 个提供者' : '由 ' + providerNames.join('、') + ' 提供');
+    return '<li class="capability-row' + (gap ? ' is-gap' : '') + '" data-testid="capability-row">' +
+      '<span class="cap-icon">' + phIcon(gap ? 'alert' : iconName) + '</span>' +
+      '<span class="cap-main">' +
+        '<span class="cap-token mono">' + esc(item.token) + '</span>' +
+        '<span class="cap-name">' + esc(capFormLabel(item.token)) + ' · ' + esc(state) +
+          (consumerNames.length ? ' · 被 ' + esc(consumerNames.join('、')) + ' 需要' : '') +
+        '</span>' +
+      '</span>' +
+      '<span class="cap-state' + (gap ? ' is-gap' : '') + '">' + (gap ? '断点' : '已满足') + '</span>' +
+    '</li>';
+  }
+
+  function gapsSection(pack, model) {
+    if (!model.gaps.length) return '';
+    return '<section class="section" data-testid="gap-callout" aria-labelledby="gapTitle">' +
+      '<h2 class="section-title" id="gapTitle">' + esc(t('workspace.gaps', '断点')) + '</h2>' +
+      model.gaps.map(function (gap) {
+        const consumers = gap.consumers.map(function (r) { return r.name; }).join('、');
+        return '<div class="gap-callout callout callout--warn">' +
+          '<div class="callout-head">' + phIcon('alert') + '<strong>' + esc(gap.token) + '</strong></div>' +
+          '<p>' + esc(consumers) + ' 需要它，还没有提供者。</p>' +
+          '<button class="btn btn--sm" type="button" data-action="import-open" data-need="' + esc(gap.token) + '">去找一个</button>' +
+        '</div>';
+      }).join('') +
+    '</section>';
+  }
+
+  function resourcesSection(pack, sample, hasResources) {
     const resources = pack.resources || [];
-    return '<section class="resources" data-testid="resource-list" aria-labelledby="resourcesTitle">' +
-      '<div class="section-head"><div><h2 class="section-title" id="resourcesTitle">' + esc(t('resources.title', '资源')) + '</h2>' +
-        '<p class="section-note">' + esc(t('resources.sub', '上游原文 + 你的改动。原件不会被改。')) + '</p></div>' +
-        (!sample ? '<button class="btn btn--sm" type="button" data-action="import-open" data-source="library">' + phIcon('plus') + '<span>' + esc(t('resources.add', '添加资源')) + '</span></button>' : '') +
+    return '<section class="section" data-testid="resource-list" aria-labelledby="resTitle">' +
+      '<div class="section-head">' +
+        '<div><h2 class="section-title" id="resTitle">' + esc(t('workspace.resources', '资源')) + '</h2>' +
+        '<p class="section-note">上游原文 + 你的修订。原件不会被改。</p></div>' +
+        (!sample && hasResources ? '<button class="btn btn--sm" type="button" data-action="import-open" data-source="library">' +
+          phIcon('plus') + '<span>' + esc(t('workspace.addResource', '添加资源')) + '</span></button>' : '') +
       '</div>' +
       (resources.length ? '<ul class="resource-list">' + resources.map(function (resource) { return resourceCard(resource, sample); }).join('') + '</ul>' : emptyResources(sample)) +
     '</section>';
@@ -1101,29 +916,30 @@
       '<button class="resource-select" type="button" data-action="select-resource" data-id="' + esc(resource.instanceId) + '">' +
         '<span class="resource-icon">' + phIcon(typeIcon(resource.type)) + '</span>' +
         '<span class="resource-body">' +
-          '<span class="resource-name">' + esc(resource.label || resource.name) + '</span>' +
+          '<span class="resource-name">' + esc(resource.name) + '</span>' +
           '<span class="resource-meta">' + esc(typeLabel(resource.type)) + ' · ' + esc(resource.source.label) + '</span>' +
         '</span>' +
-        (revisions.length ? '<span class="rev-badge" data-testid="revision-badge">' + phIcon('edit') + esc(t('resources.revisions', '已改')) + ' ' + revisions.length + ' ' + esc(t('resources.revisionsUnit', '处')) + '</span>' : '') +
+        (revisions.length ? '<span class="rev-badge" data-testid="revision-badge">' + phIcon('edit') + '已修订</span>' : '') +
       '</button>' +
-      (!sample ? '<button class="btn btn--sm btn--quiet resource-edit" type="button" data-action="open-editor" data-res="' + esc(resource.instanceId) + '">' + phIcon('edit') + '<span>' + esc(t('resources.edit', '写你的版本')) + '</span></button>' : '') +
+      (!sample ? '<button class="btn btn--sm btn--quiet resource-edit" type="button" data-action="open-editor" data-res="' + esc(resource.instanceId) + '">' +
+        phIcon('edit') + '<span>改内容</span>' +
+      '</button>' : '') +
     '</li>';
   }
 
   function emptyResources(sample) {
-    if (sample) return '<p class="empty-inline">' + esc(t('resources.sampleEmpty', '这个示例没有资源。')) + '</p>';
+    if (sample) return '<p class="empty-inline">这个示例没有资源。</p>';
     return '<div class="empty empty--resources">' +
-      '<h3 class="empty-title">' + esc(t('resources.emptyTitle', '这个包还没有主角')) + '</h3>' +
-      '<p class="empty-body">' + esc(t('resources.emptyBody', '从库、本机或者一个引用加一个进来。')) + '</p>' +
+      '<span class="empty-icon">' + phIcon('layers') + '</span>' +
+      '<h3 class="empty-title">这个包还没有内容</h3>' +
+      '<p class="empty-body">从库、本机，或者一个引用开始。</p>' +
       '<div class="empty-actions">' +
-        '<button class="btn btn--primary" type="button" data-action="import-open" data-source="library">' + esc(t('resources.fromLibrary', '从库')) + '</button>' +
-        '<button class="btn" type="button" data-action="import-open" data-source="local">' + esc(t('resources.fromLocal', '从本机')) + '</button>' +
-        '<button class="btn" type="button" data-action="import-open" data-source="ref">' + esc(t('resources.fromRef', '一个引用')) + '</button>' +
+        '<button class="btn btn--primary" type="button" data-action="import-open" data-source="library">从库导入</button>' +
+        '<button class="btn" type="button" data-action="import-open" data-source="local">从本机导入</button>' +
+        '<button class="btn" type="button" data-action="import-open" data-source="ref">从一个引用导入</button>' +
       '</div>' +
     '</div>';
   }
-
-  /* ---------------------------------------------------------------- inspector */
 
   function inspector(pack, sample) {
     const selected = S.selected ? resourceById(pack, S.selected) : null;
@@ -1131,656 +947,89 @@
   }
 
   function packInspector(pack, sample) {
-    const status = statusOf(pack);
-    const records = Object.keys(pack.rehearsals || {});
+    const empty = !(pack.resources || []).length;
+    const help = sample
+      ? '这是示例。复制成自己的包后，就可以改内容、补能力、试装。'
+      : empty
+        ? '先加一个资源。加入后，下一步会出现在这里。'
+        : '先加资源，再补能力，最后试装。屏幕中间会一直告诉你下一步。';
     return '<div class="inspector-section">' +
-      '<h2 class="section-title">' + esc(t('inspector.packTitle', '这个包')) + '</h2>' +
+      '<h2 class="section-title">这个包</h2>' +
       '<dl class="facts">' +
-        '<div class="fact"><dt>' + esc(t('newPack.slug', '标识')) + '</dt><dd class="mono">' + esc(pack.slug) + '</dd></div>' +
-        '<div class="fact"><dt>' + esc(t('handoff.version', '版本')) + '</dt><dd class="mono">' + esc(pack.version) + '</dd></div>' +
-        '<div class="fact"><dt>' + esc(t('newPack.hosts', '目标宿主')) + '</dt><dd><span class="host-row">' + hostChips(pack) + '</span></dd></div>' +
-        '<div class="fact"><dt>' + esc(t('handoff.license', '许可证')) + '</dt><dd>' + esc(pack.license) + '</dd></div>' +
-        '<div class="fact"><dt>' + esc(t('workspace.meta', '最近修改')) + '</dt><dd>' + esc(fmtRelative(pack.updatedAt)) + '</dd></div>' +
+        '<div class="fact"><dt>标识</dt><dd class="mono">' + esc(pack.slug) + '</dd></div>' +
+        '<div class="fact"><dt>版本</dt><dd class="mono">' + esc(pack.version) + '</dd></div>' +
+        '<div class="fact"><dt>目标宿主</dt><dd><span class="host-row">' + hostChips(pack, verifiedHosts(pack)) + '</span></dd></div>' +
+        '<div class="fact"><dt>许可证</dt><dd>' + esc(pack.license) + '</dd></div>' +
+        '<div class="fact"><dt>最近修改</dt><dd>' + esc(fmtRelative(pack.updatedAt)) + '</dd></div>' +
       '</dl>' +
-      (!sample ? '<button class="btn btn--sm" type="button" data-action="edit-pack">' + phIcon('edit') + '<span>' + esc(t('workspace.settings', '编辑包信息')) + '</span></button>' : '') +
+      (!sample ? '<button class="btn btn--sm" type="button" data-action="edit-pack">' + phIcon('edit') + '<span>编辑包信息</span></button>' : '') +
     '</div>' +
     '<div class="inspector-section">' +
-      '<h3>' + esc(t('inspector.stateTitle', '状态')) + '</h3>' +
-      '<p class="inspector-state"><span class="status-pill status-pill--' + status.tone + '">' + esc(status.label) + '</span></p>' +
-      (pack.submitted
-        ? '<p class="muted">' + esc(t('inspector.submitted', '已交')) + ' ' + esc(pack.submitted.version) + ' · ' + esc(t('handoff.received', 'registry 已收')) + '</p>'
-        : (records.length
-          ? '<p class="muted">' + esc(t('inspector.records', '排练记录')) + '：' + records.map(function (host) {
-            const rehearsal = pack.rehearsals[host];
-            return host + ' · ' + (freshRehearsal(pack, host) ? t('rehearse.lastPass', '通过') : t('rehearse.lastFail', '需重排'));
-          }).join('，') + '</p>'
-          : '<p class="muted">' + esc(t('inspector.noRecords', '还没排过。')) + '</p>')) +
-      (sample ? '<p class="muted">' + esc(t('workspace.sampleBanner', '示例包 · 只读。')) + '</p>' : '') +
+      '<h3>' + (sample ? '只读' : '怎么开始') + '</h3>' +
+      '<p class="muted">' + esc(help) + '</p>' +
     '</div>';
   }
 
   function resourceInspector(pack, resource, sample, options) {
     const opts = options || {};
     const revisions = revisionsOf(resource);
+    const providers = capabilityModel(pack).tokens;
     const provides = resource.provides || [];
     const needs = resource.needs || [];
+    const pin = resource.source.pinned ? '钉在 ' + resource.source.pinned : t('inspector.unpinned', '本机文件，不钉版本');
     return (opts.hideHead ? '' : '<div class="inspector-head">' +
         '<span class="resource-icon">' + phIcon(typeIcon(resource.type)) + '</span>' +
-        '<div><h2>' + esc(resource.label || resource.name) + '</h2><p class="muted">' + esc(typeLabel(resource.type)) + ' · ' + esc(resource.source.label) + '</p></div>' +
+        '<div><h2>' + esc(resource.name) + '</h2><p class="muted">' + esc(typeLabel(resource.type)) + ' · ' + esc(resource.source.label) + '</p></div>' +
       '</div>') +
       '<div class="inspector-section">' +
         '<h3>' + esc(t('inspector.source', '来源')) + '</h3>' +
-        '<p class="muted">' + esc(resource.source.label || resource.source.kind) + '</p>' +
         '<p class="mono source-ref">' + esc(resource.source.ref) + '</p>' +
-        '<p class="muted">' + esc(resource.source.pinned ? t('inspector.pinned', '钉住的版本') + ' ' + resource.source.pinned : t('inspector.unpinned', '本机资源，没钉版本。')) + ' · ' + esc(resource.license || '—') + '</p>' +
-        '<button class="link" type="button" data-action="copy-ref" data-ref="' + esc(resource.source.ref) + '">' + esc(t('inspector.copyRef', '复制引用')) + '</button>' +
+        '<p class="muted">' + esc(pin) + ' · ' + esc(resource.license || '—') + '</p>' +
+        '<button class="link" type="button" data-action="copy-ref" data-ref="' + esc(resource.source.ref) + '">复制引用</button>' +
       '</div>' +
       '<div class="inspector-section">' +
         '<h3>' + esc(t('inspector.provides', '它给 agent 的')) + '</h3>' +
         (provides.length ? '<ul class="token-list">' + provides.map(function (token) {
-          return '<li><span>' + esc(tokenLabel(token, pack)) + '</span><span class="mono">' + esc(token) + '</span></li>';
-        }).join('') + '</ul>' : '<p class="muted">' + esc(t('inspector.noProvides', '还没有声明它给什么。')) + '</p>') +
+          return '<li><span class="mono">' + esc(token) + '</span></li>';
+        }).join('') + '</ul>' : '<p class="muted">还没有声明它给什么。</p>') +
       '</div>' +
       '<div class="inspector-section">' +
         '<h3>' + esc(t('inspector.needs', '它需要的')) + '</h3>' +
         (needs.length ? '<ul class="token-list">' + needs.map(function (token) {
-          const satisfied = capabilityRows(pack).some(function (row) { return row.token === token && !row.missing; });
-          return '<li><span>' + esc(tokenLabel(token, pack)) + '</span><span class="mono">' + esc(token) + '</span>' +
-            '<span class="chip ' + (satisfied ? 'chip--ok' : 'chip--warn') + '">' + esc(satisfied ? t('inspector.satisfied', '已接上') : t('inspector.gap', '还没接上')) + '</span></li>';
-        }).join('') + '</ul>' : '<p class="muted">' + esc(t('inspector.noNeeds', '不需要其它能力。')) + '</p>') +
+          const matched = providers.find(function (item) { return item.token === token && item.providers.length; });
+          return '<li><span class="mono">' + esc(token) + '</span>' +
+            (matched ? '<span class="chip chip--ok">已满足</span>' : '<span class="chip chip--warn">断点</span>') +
+            '</li>';
+        }).join('') + '</ul>' : '<p class="muted">不需要其它能力。</p>') +
       '</div>' +
       '<div class="inspector-section">' +
-        '<h3>' + esc(t('inspector.revisions', '你的改动')) + '</h3>' +
+        '<h3>' + esc(t('inspector.revisions', '你的修订')) + '</h3>' +
         (revisions.length ? '<ul class="revision-list">' + revisions.map(function (path) {
           const revision = resource.revisions[path];
           const delta = lineDelta(revision.before, revision.after);
           return '<li class="revision-row">' +
             '<span class="revision-path mono">' + esc(path) + '</span>' +
             '<span class="revision-delta">+' + delta.add + ' −' + delta.del + '</span>' +
-            (sample ? '<span class="chip">' + esc(t('workspace.readOnly', '只读')) + '</span>' :
-              '<button class="link" type="button" data-action="open-editor" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(path) + '" data-mode="diff">' + esc(t('inspector.viewDiff', '看改动')) + '</button>' +
-              '<button class="link" type="button" data-action="revert-revision" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(path) + '">' + esc(t('inspector.revert', '恢复')) + '</button>') +
+            (sample ? '<span class="chip">只读</span>' :
+              '<button class="link" type="button" data-action="open-editor" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(path) + '" data-mode="diff">对比</button>' +
+              '<button class="link" type="button" data-action="revert-revision" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(path) + '">撤销</button>') +
           '</li>';
-        }).join('') + '</ul>' : '<p class="muted">' + esc(t('inspector.noRevisions', '还没改过。')) + '</p>') +
+        }).join('') + '</ul>' : '<p class="muted">还没有修订。改内容不会动上游原文。</p>') +
       '</div>' +
       '<div class="inspector-section">' +
         '<h3>' + esc(t('inspector.files', '文件')) + '</h3>' +
-        '<ul class="file-list">' + (resource.files || []).map(function (file) {
+        '<ul class="file-list">' + resource.files.map(function (file) {
           const revised = resource.revisions && resource.revisions[file.path];
-          const body = phIcon('file') + '<span class="mono">' + esc(file.path) + '</span>' + (revised ? '<span class="rev-dot" aria-label="' + esc(t('resources.revisions', '已改')) + '"></span>' : '');
+          const body = phIcon('file') + '<span class="mono">' + esc(file.path) + '</span>' + (revised ? '<span class="rev-dot" aria-label="已修订"></span>' : '');
           return '<li>' + (sample ? '<span class="file-row static">' + body + '</span>' :
             '<button class="file-row" type="button" data-action="open-editor" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(file.path) + '">' + body + '</button>') + '</li>';
         }).join('') + '</ul>' +
       '</div>' +
       '<div class="inspector-actions">' +
-        (!sample ? '<button class="btn btn--primary" type="button" data-action="open-editor" data-res="' + esc(resource.instanceId) + '">' + phIcon('edit') + '<span>' + esc(t('inspector.edit', '写你的版本')) + '</span></button>' : '') +
-        (!sample ? '<button class="btn btn--sm" type="button" data-action="edit-capabilities" data-res="' + esc(resource.instanceId) + '">' + esc(t('inspector.editCapabilities', '编辑能力')) + '</button>' : '') +
+        (!sample ? '<button class="btn btn--primary" type="button" data-action="open-editor" data-res="' + esc(resource.instanceId) + '">' + phIcon('edit') + '<span>' + esc(t('inspector.edit', '改内容')) + '</span></button>' : '') +
+        (!sample ? '<button class="btn btn--sm" type="button" data-action="edit-capabilities" data-res="' + esc(resource.instanceId) + '">编辑能力</button>' : '') +
         (!sample ? '<button class="btn btn--sm btn--quiet" type="button" data-action="remove-resource" data-res="' + esc(resource.instanceId) + '">' + esc(t('inspector.remove', '从包里移除')) + '</button>' : '') +
       '</div>';
-  }
-
-  /* ---------------------------------------------------------------- rehearsal */
-
-  function rehearsalView(pack, sample) {
-    if (!(pack.resources || []).length) {
-      return '<div class="rehearsal">' +
-        '<div class="callout callout--quiet" data-testid="rehearsal-blocked">' +
-          '<p>' + esc(t('rehearse.noResources', '先加一个资源。')) + '</p>' +
-          '<a class="btn btn--sm" href="#/' + (sample ? 'sample/' : 'pack/') + encodeURIComponent(pack.id) + '">' + esc(t('rehearse.back', '回到包')) + '</a>' +
-        '</div>' +
-      '</div>';
-    }
-    const host = S.rehearsalHost || (pack.hosts || [])[0] || 'dsh';
-    const resultHost = S.rehearsalResultHost || (rehearsalOf(pack, host) ? host : null);
-    const dry = S.dryRehearsal && S.dryRehearsal.packId === pack.id ? S.dryRehearsal.rehearsal : null;
-    const rehearsal = dry || (resultHost ? rehearsalOf(pack, resultHost) : null);
-    if (S.run) return rehearsalRunning(pack, sample);
-    if (rehearsal) return rehearsalResult(pack, rehearsal, sample);
-    return rehearsalSetup(pack, host, sample);
-  }
-
-  function rehearsalHostChips(pack, selected) {
-    return '<div class="host-row" data-testid="rehearsal-hosts">' + (pack.hosts || []).map(function (host) {
-      const fresh = freshRehearsal(pack, host);
-      const last = rehearsalOf(pack, host);
-      let state = 'none';
-      let label = t('rehearse.notRun', '没排过');
-      if (fresh) { state = 'pass'; label = t('rehearse.lastPass', '通过'); }
-      else if (last) { state = last.ok ? 'stale' : 'fail'; label = last.ok ? t('rehearse.stale', '需重排') : t('rehearse.lastFail', '没通过'); }
-      return '<button class="chip chip--host chip--' + state + '" type="button" aria-pressed="' + (host === selected) + '" data-action="rehearsal-host" data-host="' + esc(host) + '">' +
-        (state === 'pass' ? phIcon('check') : state === 'fail' ? phIcon('alert') : '') + esc(host) + ' · ' + esc(label) + '</button>';
-    }).join('') + '</div>';
-  }
-
-  function rehearsalSetup(pack, host, sample) {
-    const show = L.showOf ? L.showOf(pack, LABELS) : { steps: [], gaps: [] };
-    const last = rehearsalOf(pack, host);
-    const stale = last && !freshRehearsal(pack, host);
-    return '<div class="rehearsal" data-testid="rehearsal">' +
-      '<header class="rehearsal-head">' +
-        '<h2 class="section-title">' + esc(t('rehearse.title', '排练')) + '</h2>' +
-        '<p class="section-note">' + esc(t('rehearse.sub', '按宿主装一遍，看它断在哪。')) + '</p>' +
-        rehearsalHostChips(pack, host) +
-      '</header>' +
-      (stale ? '<div class="callout callout--quiet"><p>' + esc(t('rehearse.stale', '内容改过，上次排练不算数。')) + '</p></div>' : '') +
-      '<section class="rehearsal-plan">' +
-        '<h3>' + esc(t('rehearse.planTitle', '这场戏')) + '</h3>' +
-        (show.steps.length ? '<ol class="show-list show-list--compact">' + show.steps.map(function (step, index) {
-          return '<li class="show-step' + (step.missing ? ' is-missing' : '') + '">' +
-            '<span class="show-step-num">' + (index + 1) + '</span>' +
-            '<span class="show-step-body"><span class="show-step-title">' + esc(step.title) + '</span>' +
-              (step.missing ? '<span class="show-missing">' + phIcon('alert') + esc(t('show.missing', '还没接上')) + '</span>' : '') +
-            '</span></li>';
-        }).join('') + '</ol>' : '<p class="empty-inline">' + esc(t('show.noSkill', '这个包还没有主角。')) + '</p>') +
-      '</section>' +
-      (show.gaps && show.gaps.length ? '<p class="hint-inline">' + esc(t('rehearse.canRun', '有缺口也能排；让它断在报告里。')) + '</p>' : '') +
-      '<div class="action-bar task-actions">' +
-        '<button class="btn btn--primary" type="button" data-action="start-rehearsal" data-testid="rehearse-start">' + phIcon('play') + '<span>' + esc(sample ? t('rehearse.sampleStart', '排练一次（不改示例）') : t('rehearse.start', '开始排练')) + '</span></button>' +
-      '</div>' +
-      '<p class="demo-note">' + esc(t('rehearse.demoNote', '演示环境：这一遍按包的数据排练，不会启动真实宿主。')) + '</p>' +
-    '</div>';
-  }
-
-  function rehearsalRunning(pack, sample) {
-    const run = S.run;
-    return '<div class="rehearsal">' +
-      '<header class="rehearsal-head">' +
-        '<h2 class="section-title">' + esc(t('rehearse.running', '正在排练')) + '</h2>' +
-        '<p class="section-note">' + esc(run.host) + ' · ' + esc(t('rehearse.running', '正在排练')) + '</p>' +
-      '</header>' +
-      '<ol class="run-list" id="runSteps" data-testid="rehearse-progress" role="status" aria-live="polite" aria-atomic="true">' + runStepsHTML(run) + '</ol>' +
-      '<div class="task-actions"><button class="btn btn--quiet" type="button" data-action="cancel-rehearsal">' + esc(t('rehearse.cancel', '取消')) + '</button></div>' +
-    '</div>';
-  }
-
-  function runStepsHTML(run) {
-    return run.labels.map(function (label, index) {
-      const done = index < run.index;
-      const active = index === run.index;
-      return '<li class="run-row' + (done ? ' is-done' : '') + (active ? ' is-active' : '') + '">' +
-        '<span class="run-icon">' + (done ? phIcon('check') : active ? '<span class="spinner" aria-hidden="true"></span>' : String(index + 1)) + '</span>' +
-        '<span>' + esc(label) + '</span></li>';
-    }).join('');
-  }
-
-  function startRehearsal() {
-    const pack = currentPack();
-    if (!pack) return;
-    if (!(pack.resources || []).length) { toast(t('rehearse.noResources', '先加一个资源。'), 'error'); return; }
-    const host = S.rehearsalHost || (pack.hosts || [])[0];
-    if (!host) { toast(t('rehearse.noHost', '先选一个目标宿主。'), 'error'); return; }
-    let outcome;
-    try {
-      outcome = L.checksOf ? L.checksOf(pack, host) : null;
-    } catch (error) {
-      toast(t('rehearse.libError', '排练没起来：') + (error && error.message ? error.message : '未知错误'), 'error');
-      return;
-    }
-    if (!outcome) { toast(t('rehearse.libError', '排练没起来：') + 'lib.js 未加载', 'error'); return; }
-    const show = L.showOf ? L.showOf(pack, LABELS) : { steps: [] };
-    const run = {
-      packId: pack.id,
-      host: host,
-      cancelled: false,
-      index: 0,
-      labels: show.steps.map(function (step) { return step.title; }).concat(outcome.checks.map(function (check) { return check.label; })),
-      checks: outcome
-    };
-    S.rehearsalResultHost = null;
-    S.run = run;
-    render();
-    void executeRun(run, pack, host);
-  }
-
-  async function executeRun(run, pack, host) {
-    for (let index = 0; index < run.labels.length; index += 1) {
-      if (run.cancelled || S.run !== run) return;
-      run.index = index;
-      updateRun(run);
-      await delay(190);
-    }
-    if (run.cancelled || S.run !== run) return;
-    run.index = run.labels.length;
-    updateRun(run);
-    await delay(160);
-    if (run.cancelled || S.run !== run) return;
-    const target = findPack(pack.id);
-    if (!target) return;
-    const rehearsal = makeRehearsal(target, host, run.checks);
-    if (target.sample) {
-      S.run = null;
-      S.rehearsalHost = host;
-      S.rehearsalResultHost = null;
-      S.dryRehearsal = { packId: target.id, rehearsal: rehearsal };
-      render();
-      toast(rehearsal.ok ? t('toast.rehearsedPass', '排练通过了。') : t('toast.rehearsedFail', '没通过，看第一条。'), rehearsal.ok ? undefined : 'error');
-      return;
-    }
-    target.rehearsals = target.rehearsals || {};
-    target.rehearsals[host] = rehearsal;
-    target.updatedAt = nowIso();
-    saveNow();
-    S.run = null;
-    S.rehearsalHost = host;
-    S.rehearsalResultHost = host;
-    render();
-    toast(rehearsal.ok ? t('toast.rehearsedPass', '排练通过了。') : t('toast.rehearsedFail', '没通过，看第一条。'), rehearsal.ok ? undefined : 'error');
-  }
-
-  function updateRun(run) {
-    const target = document.getElementById('runSteps');
-    if (target) target.innerHTML = runStepsHTML(run);
-  }
-
-  function cancelRehearsal() {
-    if (!S.run) return;
-    S.run.cancelled = true;
-    S.run = null;
-    render();
-    toast(t('rehearse.cancelled', '这次排练作废，什么都没写进去。'));
-  }
-
-  function makeRehearsal(pack, host, checksResult) {
-    const show = L.showOf ? L.showOf(pack, LABELS) : { steps: [] };
-    return {
-      host: host,
-      ok: !!checksResult.ok,
-      ranAt: nowIso(),
-      contentHash: L.contentHashOf(pack),
-      planHash: L.planHashOf(pack, host),
-      checks: checksResult.checks || [],
-      outcomes: checksResult.outcomes || [],
-      steps: (show.steps || []).map(function (step, index) {
-        return {
-          index: index,
-          title: step.title,
-          status: step.missing ? 'fail' : 'pass',
-          detail: step.missing ? (step.tokens || []).filter(function (token) { return token.missing; }).map(function (token) { return token.label; }).join('、') + ' ' + t('show.missing', '还没接上') : ''
-        };
-      }),
-      env: {
-        runtime: 'packhub-studio',
-        platform: (navigator.platform || '') + '',
-        arch: ''
-      }
-    };
-  }
-
-  function rehearsalResult(pack, rehearsal, sample) {
-    const checks = rehearsal.checks || [];
-    const failedCheck = checks.filter(function (check) { return check.status === 'fail'; })[0];
-    const failedStep = (rehearsal.steps || []).filter(function (step) { return step.status === 'fail'; })[0];
-    const contentChanged = rehearsal.contentHash !== contentHashOf(pack) || !!rehearsal.legacy;
-    const sub = rehearsal.ok
-      ? t('rehearse.passSub', '在 ' + rehearsal.host + ' 上，都走通了。')
-      : (failedStep ? t('rehearse.firstFailure', '先看这条：') + failedStep.title + (failedStep.detail ? ' · ' + failedStep.detail : '') : (failedCheck ? failedCheck.detail : t('rehearse.failSub', '有检查没过。')));
-    return '<div class="rehearsal" data-testid="rehearsal-result">' +
-      '<header class="rehearsal-head">' +
-        '<h2 class="section-title">' + esc(t('rehearse.title', '排练')) + '</h2>' +
-        rehearsalHostChips(pack, rehearsal.host) +
-      '</header>' +
-      (contentChanged ? '<div class="callout callout--quiet"><p>' + esc(t('workspace.stale', '内容改过，上次排练不算数。')) + '</p></div>' : '') +
-      '<div class="result-head ' + (rehearsal.ok ? 'is-ok' : 'is-bad') + '">' +        '<span class="result-icon">' + phIcon(rehearsal.ok ? 'check' : 'alert') + '</span>' +
-        '<div><h3 class="result-title">' + esc(rehearsal.ok ? t('rehearse.pass', '通过了') : t('rehearse.fail', '没通过')) + '</h3>' +
-        '<p class="result-sub">' + esc(sub) + '</p></div>' +
-      '</div>' +
-      ((rehearsal.steps || []).length ? '<section class="rehearsal-steps"><h3>' + esc(t('rehearse.showTitle', '这场戏')) + '</h3>' +
-        '<ol class="show-list show-list--compact">' + rehearsal.steps.map(function (step) {
-          return '<li class="show-step is-' + esc(step.status) + '">' +
-            '<span class="show-step-num">' + (step.status === 'pass' ? phIcon('check') : phIcon('alert')) + '</span>' +
-            '<span class="show-step-body"><span class="show-step-title">' + esc(step.title) + '</span>' +
-              (step.detail ? '<span class="show-missing">' + esc(step.detail) + '</span>' : '') +
-            '</span></li>';
-        }).join('') + '</ol></section>' : '') +
-      '<section class="rehearsal-outcomes"><h3>' + esc(t('rehearse.installed', '装好之后')) + '</h3>' +
-        ((rehearsal.outcomes || []).length ? '<ul class="outcome-list">' + rehearsal.outcomes.map(function (outcome) {
-          const resource = (pack.resources || []).filter(function (item) { return item.id === outcome.resource || item.name === outcome.resource; })[0];
-          const name = resource ? (resource.label || resource.name) : outcome.resource;
-          return '<li class="outcome-row"><span class="outcome-name">' + esc(name) + '</span><span class="mono">' + esc(outcome.detail) + '</span></li>';
-        }).join('') + '</ul>' : '<p class="muted">' + esc(t('rehearse.noOutcomes', '没有落点可展示。')) + '</p>') +
-      '</section>' +
-      '<section class="rehearsal-checks"><h3>' + esc(t('rehearse.checksTitle', '检查')) + '</h3>' +
-        '<ul class="check-list">' + checks.map(function (check) {
-          return '<li class="check-row is-' + esc(check.status || 'pass') + '">' +
-            '<span class="check-icon">' + phIcon(check.status === 'pass' ? 'check' : 'alert') + '</span>' +
-            '<span class="check-label">' + esc(check.label) + '</span>' +
-            '<span class="check-detail">' + esc(check.detail) + '</span></li>';
-        }).join('') + '</ul>' +
-      '</section>' +
-      '<details class="evidence">' +
-        '<summary>' + esc(t('rehearse.record', '排练记录')) + '</summary>' +
-        '<dl>' +
-          '<div class="evidence-row"><dt>' + esc(t('rehearse.contentHash', '内容哈希')) + '</dt><dd><span class="mono">' + esc(rehearsal.contentHash) + '</span>' +
-            '<button class="link" type="button" data-action="copy-value" data-value="' + esc(rehearsal.contentHash) + '">' + esc(t('rehearse.copy', '复制')) + '</button></dd></div>' +
-          '<div class="evidence-row"><dt>' + esc(t('rehearse.planHash', '计划哈希')) + '</dt><dd class="mono">' + esc(rehearsal.planHash) + '</dd></div>' +
-          '<div class="evidence-row"><dt>' + esc(t('rehearse.hostLabel', '宿主')) + '</dt><dd>' + esc(rehearsal.host) + '</dd></div>' +
-          '<div class="evidence-row"><dt>' + esc(t('rehearse.ranAt', '时间')) + '</dt><dd>' + esc(fmtDate(rehearsal.ranAt)) + '</dd></div>' +
-          '<div class="evidence-row"><dt>' + esc(t('rehearse.env', '环境')) + '</dt><dd>' + esc((rehearsal.env && (rehearsal.env.runtime + ' · ' + rehearsal.env.platform)) || '—') + '</dd></div>' +
-        '</dl>' +
-      '</details>' +
-      '<div class="action-bar task-actions rehearsal-actions">' +
-        '<button class="btn' + (contentChanged || !rehearsal.ok ? ' btn--primary' : '') + '" type="button" data-action="start-rehearsal">' + phIcon('play') + '<span>' + esc(t('rehearse.again', '再排一次')) + '</span></button>' +
-        '<a class="btn btn--quiet" href="#/' + (sample ? 'sample/' : 'pack/') + encodeURIComponent(pack.id) + '">' + esc(t('rehearse.back', '回到包')) + '</a>' +
-        (!sample && canHandoff(pack) ? '<a class="btn btn--primary" href="#/pack/' + encodeURIComponent(pack.id) + '/handoff">' + phIcon('shield') + '<span>' + esc(t('rehearse.handoff', '去交')) + '</span></a>' : '') +
-      '</div>' +
-      (sample ? '<p class="demo-note">' + esc(t('rehearse.sampleNote', '示例记录 · 只读。复制成自己的包后可以重新排练。')) + '</p>' : '<p class="demo-note">' + esc(t('rehearse.demoNote', '演示环境：这一遍按包的数据排练，不会启动真实宿主。')) + '</p>') +
-    '</div>';
-  }
-
-  /* ---------------------------------------------------------------- handoff */
-
-  function handoffView(pack) {
-    if (pack.submitted && !isDirty(pack)) return handoffCover(pack);
-    if (!canHandoff(pack)) return handoffBlocked(pack);
-    return handoffForm(pack);
-  }
-
-  function handoffBlocked(pack) {
-    const fresh = freshHosts(pack);
-    return '<div class="handoff" data-testid="handoff-blocked">' +
-      '<div class="callout callout--quiet">' +
-        '<h2 class="section-title">' + esc(t('handoff.notReady', '还差一场通过的排练')) + '</h2>' +
-        '<p>' + esc(t('handoff.notReadyBody', '每个目标宿主都要有一次通过的排练，才能交。')) + '</p>' +
-        '<ul class="blocked-list">' + (pack.hosts || []).map(function (host) {
-          const ok = fresh.indexOf(host) >= 0;
-          return '<li>' + (ok ? phIcon('check') : phIcon('alert')) + '<span>' + esc(host) + ' · ' + esc(ok ? t('rehearse.lastPass', '通过') : t('rehearse.notRun', '没排过')) + '</span></li>';
-        }).join('') + '</ul>' +
-        '<a class="btn btn--primary" href="#/pack/' + encodeURIComponent(pack.id) + '/rehearse">' + esc(t('handoff.goRehearse', '去排练')) + '</a>' +
-      '</div>' +
-    '</div>';
-  }
-
-  function handoffForm(pack) {
-    const baseVersion = pack.submitted ? pack.submitted.version : pack.version;
-    const hosts = freshHosts(pack);
-    return '<div class="handoff" data-testid="handoff">' +
-      (pack.submitted ? '<div class="callout callout--quiet"><p>' + esc(t('handoff.dirty', '有未交改动')) + ' · ' + esc(t('handoff.newVersion', '交新版本')) + '</p></div>' : '') +
-      '<form class="handoff-form" id="handoffForm" data-form="handoff" novalidate data-testid="handoff-form">' +
-        '<div class="section-head"><div><h2 class="section-title">' + esc(t('handoff.formTitle', '交给 registry')) + '</h2>' +
-          '<p class="section-note">' + esc(t('handoff.formSub', 'registry 收下它，装的人拿到的是这份记录。')) + '</p></div></div>' +
-        '<div class="field"><span class="field-label">' + esc(t('handoff.identity', '身份')) + '</span>' +
-          '<p class="handoff-id"><span class="mono">' + esc(pack.slug) + '</span><span class="mono">@</span><span class="mono" id="handoffIdVersion">' + esc(bumpPatch(baseVersion)) + '</span></p></div>' +
-        '<div class="field"><label class="field-label" for="handoffVersion">' + esc(t('handoff.version', '版本')) + '</label>' +
-          '<input class="input mono" id="handoffVersion" name="version" value="' + esc(bumpPatch(baseVersion)) + '" autocomplete="off">' +
-          '<p class="field-hint">' + esc(t('handoff.versionHint', '默认 patch +1，可以改。')) + '</p></div>' +
-        '<div class="field"><label class="field-label" for="handoffSummary">' + esc(t('handoff.summary', '变更说明')) + '</label>' +
-          '<textarea class="textarea" id="handoffSummary" name="summary" rows="3" placeholder="' + esc(t('handoff.summaryPlaceholder', '这次改了什么，装的人要知道什么')) + '"></textarea>' +
-          '<p class="field-hint">' + esc(t('handoff.summaryHint', '必填。一条一行，动词开头。')) + '</p></div>' +
-        '<div class="field"><span class="field-label">' + esc(t('handoff.hosts', '宿主')) + '</span>' +
-          '<p>' + hosts.map(function (host) { return '<span class="chip chip--ok">' + phIcon('check') + esc(host) + '</span>'; }).join(' ') + '</p>' +
-          '<p class="field-hint">' + esc(t('handoff.hostsHint', '这些都是排练通过的目标。')) + '</p></div>' +
-        '<div class="field"><span class="field-label">' + esc(t('handoff.license', '许可证')) + '</span>' +
-          '<p class="mono">' + esc(pack.license) + '</p>' +
-          '<p class="field-hint">' + esc(t('handoff.licenseHint', '要改许可证，回包信息改；改完要重排。')) + '</p></div>' +
-        '<div class="action-bar task-actions"><button class="btn btn--primary" type="submit" data-testid="handoff-submit">' + phIcon('shield') + '<span>' + esc(t('handoff.submit', '交给 registry')) + '</span></button></div>' +
-        '<p class="demo-note">' + esc(t('handoff.demoNote', '演示环境：包只写到这台机器；正式安装走 pal。')) + '</p>' +
-      '</form>' +
-    '</div>';
-  }
-
-  function handoffCover(pack) {
-    const submitted = pack.submitted;
-    const commands = submitted.installCommands && submitted.installCommands.length
-      ? submitted.installCommands
-      : (L.installCommands ? L.installCommands(pack, submitted.version) : []);
-    return '<div class="handoff" data-testid="handoff-cover">' +
-      '<div class="cover">' +
-        '<p class="cover-kicker">' + esc(t('handoff.submitted', '已交')) + '</p>' +
-        '<h2 class="cover-id mono">' + esc(pack.slug) + '@' + esc(submitted.version) + '</h2>' +
-        '<p class="cover-promise">' + esc(pack.promise) + '</p>' +
-        '<p class="cover-received">' + phIcon('check') + esc(t('handoff.received', 'registry 已收')) + ' · ' + esc((submitted.hosts || []).join('、')) + ' ' + esc(t('handoff.pastTense', '排过。')) + '</p>' +
-      '</div>' +
-      '<section class="handoff-install"><h3>' + esc(t('handoff.install', '安装指令')) + '</h3>' +
-        commands.map(function (item) {
-          return '<div class="install-command"><code>' + esc(item.command) + '</code>' +
-            '<button class="btn btn--sm" type="button" data-action="copy-value" data-value="' + esc(item.command) + '">' + esc(t('handoff.copy', '复制')) + '</button></div>';
-        }).join('') +
-        '<p class="field-hint">' + esc(t('handoff.installHint', '先把包解压，再在解压后的目录里运行。')) + '</p>' +
-      '</section>' +
-      '<div class="action-bar task-actions handoff-actions">' +
-        '<button class="btn btn--primary" type="button" data-action="download-artifact" data-testid="download-artifact">' + phIcon('download') + '<span>' + esc(t('handoff.download', '下载包')) + '</span></button>' +
-        '<a class="btn" href="#/pack/' + encodeURIComponent(pack.id) + '">' + esc(t('handoff.back', '回到包')) + '</a>' +
-      '</div>' +
-      '<details class="evidence"><summary>' + esc(t('handoff.evidence', '排练记录')) + '</summary>' +
-        '<dl>' +
-          '<div class="evidence-row"><dt>' + esc(t('rehearse.contentHash', '内容哈希')) + '</dt><dd class="mono">' + esc(submitted.contentHash) + '</dd></div>' +
-          '<div class="evidence-row"><dt>' + esc(t('handoff.submittedAt', '交出时间')) + '</dt><dd>' + esc(fmtDate(submitted.at)) + '</dd></div>' +
-          '<div class="evidence-row"><dt>' + esc(t('handoff.file', '包文件')) + '</dt><dd class="mono">' + esc(submitted.fileName) + '</dd></div>' +
-        '</dl>' +
-      '</details>' +
-      '<p class="demo-note">' + esc(t('handoff.demoNote', '演示环境：包只写到这台机器；正式安装走 pal。')) + '</p>' +
-    '</div>';
-  }
-
-  function submitHandoff(form) {
-    const pack = currentPack();
-    if (!pack || pack.sample) return;
-    const version = (form.querySelector('#handoffVersion').value || '').trim();
-    const summary = (form.querySelector('#handoffSummary').value || '').trim();
-    if (!SEMVER_RE.test(version)) { setFormError(form, t('handoff.errVersion', '版本要像 0.2.0。')); return; }
-    if (!summary) { setFormError(form, t('handoff.errSummary', '写一句这次交的是什么。')); return; }
-    if (!canHandoff(pack)) { setFormError(form, t('handoff.notReady', '还差一场通过的排练。')); return; }
-    confirmDialog({
-      title: t('handoff.confirmTitle', '交这个版本？'),
-      body: t('handoff.confirmBody', '确认版本、宿主和说明。交出去之后，registry 会收下它。') + '\n' +
-        pack.slug + '@' + version + ' · ' + freshHosts(pack).join('、') + '\n' + summary,
-      confirmLabel: t('handoff.submit', '交给 registry'),
-      onConfirm: function () {
-        const current = findPack(pack.id);
-        if (!current) return;
-        current.version = version;
-        current.submitted = {
-          version: version,
-          summary: summary,
-          at: nowIso(),
-          contentHash: L.contentHashOf(current),
-          stateHash: L.stateHashOf(current),
-          hosts: freshHosts(current),
-          installCommands: L.installCommands ? L.installCommands(current, version) : [],
-          fileName: L.artifactName ? L.artifactName(current, version) : (current.slug + '-' + version + '.zip'),
-          status: 'accepted'
-        };
-        current.updatedAt = nowIso();
-        saveNow();
-        render();
-        toast(t('toast.submitted', 'registry 已收。'));
-      }
-    });
-  }
-
-  function downloadArtifact() {
-    const pack = currentPack();
-    if (!pack || !pack.submitted) return;
-    const host = (pack.submitted.hosts || [])[0];
-    const rehearsal = freshRehearsal(pack, host) || rehearsalOf(pack, host);
-    try {
-      const files = L.packFilesOf ? L.packFilesOf(pack, pack.submitted.version, rehearsal) : null;
-      if (!files) { toast(t('handoff.downloadError', '包还没生成：lib.js 未加载。'), 'error'); return; }
-      const bytes = L.zipOf(files);
-      const blob = new Blob([bytes], { type: 'application/zip' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = pack.submitted.fileName || (pack.slug + '-' + pack.submitted.version + '.zip');
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
-    } catch (error) {
-      toast(t('handoff.downloadError', '下载失败：') + (error && error.message ? error.message : '未知错误'), 'error');
-    }
-  }
-
-  function copyValue(value) {
-    copyText(value, t('common.copied', '已复制'));
-  }
-
-  /* ---------------------------------------------------------------- editor */
-
-  function renderEditorView(pack) {
-    if (!pack || pack.sample) return '';
-    const resource = resourceById(pack, S.route.rid);
-    if (!resource) return '';
-    if (!S.editorPath || !(resource.files || []).some(function (file) { return file.path === S.editorPath; })) {
-      S.editorPath = resource.files && resource.files[0] ? resource.files[0].path : null;
-    }
-    const file = (resource.files || []).filter(function (item) { return item.path === S.editorPath; })[0];
-    if (!file) return '';
-    const revision = resource.revisions && resource.revisions[file.path];
-    const original = file.content;
-    const mine = revision ? revision.after : original;
-    const changed = Object.keys(changeMap(original, mine)).length;
-    const wide = isEditorWide();
-    const mode = wide ? (S.editorMode === 'diff' ? 'diff' : 'edit') : (S.editorMode || 'mine');
-    const fileButtons = (resource.files || []).map(function (item) {
-      const revised = resource.revisions && resource.revisions[item.path];
-      return '<li><button class="file-row' + (item.path === file.path ? ' is-current' : '') + '" type="button" data-action="editor-file" data-path="' + esc(item.path) + '">' +
-        phIcon('file') + '<span class="mono">' + esc(item.path) + '</span>' + (revised ? '<span class="rev-dot" aria-label="' + esc(t('resources.revisions', '已改')) + '"></span>' : '') +
-      '</button></li>';
-    }).join('');
-    const revAction = revision
-      ? '<button class="btn btn--sm" type="button" data-action="revert-revision" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(file.path) + '" data-testid="revert-revision">' + phIcon('undo') + '<span>' + esc(t('editor.revert', '恢复上游原文')) + '</span></button>'
-      : '<span class="chip">' + esc(t('editor.unchanged', '未改动')) + '</span>';
-    const segmented = wide ? '' :
-      '<div class="segmented editor-segmented" role="group" aria-label="' + esc(t('editor.viewMode', '查看方式')) + '">' +
-        [['original', t('editor.original', '原文')], ['mine', t('editor.mine', '你的版本')], ['diff', t('editor.diff', '对比')]].map(function (item) {
-          return '<button class="segmented-btn" type="button" aria-pressed="' + (mode === item[0]) + '" data-action="editor-mode" data-mode="' + item[0] + '">' + esc(item[1]) + '</button>';
-        }).join('') +
-      '</div>';
-    const originalPane = '<section class="editor-pane"' + (wide || mode === 'original' ? '' : ' hidden') + '>' +
-        '<div class="pane-head"><span>' + esc(t('editor.upstream', '上游原文')) + '</span><span class="mono">' + esc(resource.source.pinned || resource.source.ref) + '</span></div>' +
-        '<div class="code" data-testid="editor-original">' + codeHTML(original) + '</div>' +
-      '</section>';
-    const minePane = '<section class="editor-pane editor-pane--edit"' + ((wide && mode === 'edit') || (!wide && mode === 'mine') ? '' : ' hidden') + '>' +
-        '<div class="pane-head"><span>' + esc(t('editor.yours', '你的版本')) + '</span><span class="muted" id="editorStatus">' + esc(changed ? t('editor.changed', '已改') + ' ' + changed + ' ' + t('editor.changes', '处改动') : t('editor.unchanged', '未改动')) + ' · ' + esc(t('editor.saved', '自动保存到草稿')) + '</span></div>' +
-        '<div class="code-edit">' +
-          '<div class="gutter" id="mineGutter" aria-hidden="true">' + gutterHTML(mine, original) + '</div>' +
-          '<textarea class="code-input" id="editorMine" data-testid="editor-mine" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(file.path) + '" spellcheck="false" wrap="off" aria-label="' + esc(t('editor.yours', '你的版本')) + '">' + esc(mine) + '</textarea>' +
-        '</div>' +
-      '</section>';
-    const diffPane = '<section class="editor-pane editor-pane--diff"' + ((wide && mode === 'diff') || (!wide && mode === 'diff') ? '' : ' hidden') + '>' +
-        '<div class="pane-head"><span>' + esc(t('editor.diff', '对比')) + '</span><span class="muted">' + esc(t('editor.diffSub', '上游原文 ↔ 你的版本')) + '</span></div>' +
-        '<div class="code diff" data-testid="editor-diff">' + diffHTML(original, mine) + '</div>' +
-      '</section>';
-    return '<section class="editor" data-testid="editor">' +
-      '<header class="editor-head">' +
-        '<a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>' + esc(t('editor.back', '返回包')) + '</span></a>' +
-        '<div class="editor-title"><h1>' + esc(resource.label || resource.name) + '</h1><p class="mono">' + esc(file.path) + '</p></div>' +
-        '<div class="head-actions">' +
-          '<span class="editor-changed" id="editorChanged">' + (changed ? changed + ' ' + esc(t('editor.changes', '处改动')) : esc(t('editor.unchanged', '未改动'))) + '</span>' +
-          (wide ? '<button class="btn btn--sm" type="button" data-action="editor-mode" data-mode="' + (mode === 'diff' ? 'edit' : 'diff') + '">' + esc(mode === 'diff' ? t('editor.keepWriting', '继续写') : t('editor.viewDiff', '看对比')) + '</button>' : '') +
-          '<span id="editorRevAction">' + revAction + '</span>' +
-        '</div>' +
-      '</header>' +
-      '<div class="editor-body">' +
-        '<aside class="editor-files" aria-label="' + esc(t('editor.filesLabel', '资源文件')) + '"><ul>' + fileButtons + '</ul></aside>' +
-        '<div class="editor-main">' + segmented + '<div class="editor-panes">' + originalPane + minePane + diffPane + '</div></div>' +
-      '</div>' +
-    '</section>';
-  }
-
-  function codeHTML(text) {
-    const lines = String(text == null ? '' : text).split('\n');
-    return '<div class="code-lines">' + lines.map(function (line, index) {
-      return '<div class="ln"><span class="no">' + (index + 1) + '</span><span class="tx">' + (line ? esc(line) : '&nbsp;') + '</span></div>';
-    }).join('') + '</div>';
-  }
-
-  function gutterHTML(text, original) {
-    const marks = changeMap(original, text);
-    const lines = String(text == null ? '' : text).split('\n');
-    return lines.map(function (_, index) {
-      const type = marks[index + 1] || '';
-      return '<span class="gutter-line">' +
-        '<span class="editor-mark' + (type ? ' editor-mark--' + type : '') + '" aria-hidden="true">' + (type === 'add' ? '+' : type === 'change' ? '~' : '') + '</span>' +
-        '<span class="gutter-no">' + (index + 1) + '</span>' +
-      '</span>';
-    }).join('');
-  }
-
-  function diffHTML(before, after) {
-    const lines = diffLines(before, after);
-    if (!lines.some(function (line) { return line.type !== 'eq'; })) {
-      return '<p class="empty-inline">' + esc(t('editor.noDiff', '没有改动。')) + '</p>';
-    }
-    let oldNo = 0;
-    let newNo = 0;
-    return lines.map(function (line) {
-      if (line.type === 'eq') { oldNo += 1; newNo += 1; }
-      else if (line.type === 'del') oldNo += 1;
-      else newNo += 1;
-      const sign = line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' ';
-      const no = line.type === 'add' ? newNo : oldNo;
-      return '<div class="diff-line is-' + line.type + '"><span class="diff-no">' + no + '</span><span class="diff-sign">' + sign + '</span><span class="diff-text">' + (line.text ? esc(line.text) : '&nbsp;') + '</span></div>';
-    }).join('');
-  }
-
-  function changedCount(resource, path) {
-    const before = originalContent(resource, path);
-    const after = effectiveContent(resource, path);
-    return Object.keys(changeMap(before, after)).length;
-  }
-
-  function onEditorInput(textarea) {
-    const pack = currentPack();
-    if (!pack || pack.sample) return;
-    const resource = resourceById(pack, textarea.dataset.res);
-    if (!resource) return;
-    const path = textarea.dataset.path;
-    const before = originalContent(resource, path);
-    const value = textarea.value;
-    resource.revisions = resource.revisions || {};
-    if (value === before) delete resource.revisions[path];
-    else resource.revisions[path] = { before: before, after: value, at: nowIso() };
-    pack.updatedAt = nowIso();
-    save();
-    const gutter = document.getElementById('mineGutter');
-    if (gutter) gutter.innerHTML = gutterHTML(value, before);
-    const changed = Object.keys(changeMap(before, value)).length;
-    const status = document.getElementById('editorStatus');
-    if (status) status.textContent = (changed ? t('editor.changed', '已改') + ' ' + changed + ' ' + t('editor.changes', '处改动') : t('editor.unchanged', '未改动')) + ' · ' + t('editor.saved', '自动保存到草稿');
-    const summary = document.getElementById('editorChanged');
-    if (summary) summary.textContent = changed ? changed + ' ' + t('editor.changes', '处改动') : t('editor.unchanged', '未改动');
-    const action = document.getElementById('editorRevAction');
-    if (action) {
-      action.innerHTML = changed
-        ? '<button class="btn btn--sm" type="button" data-action="revert-revision" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(path) + '" data-testid="revert-revision">' + phIcon('undo') + '<span>' + esc(t('editor.revert', '恢复上游原文')) + '</span></button>'
-        : '<span class="chip">' + esc(t('editor.unchanged', '未改动')) + '</span>';
-    }
-  }
-
-  function openEditor(resourceId, path, mode) {
-    const pack = currentPack();
-    if (!pack || pack.sample) return;
-    if (resourceId) S.selected = resourceId;
-    S.editorPath = path || null;
-    S.editorMode = mode === 'diff' ? 'diff' : 'edit';
-    closeDialog();
-    go('#/pack/' + encodeURIComponent(pack.id) + '/content/' + encodeURIComponent(resourceId));
-    requestAnimationFrame(function () {
-      const area = document.getElementById('editorMine');
-      if (area && S.editorMode !== 'diff') area.focus();
-    });
-  }
-
-  function revertRevision(resourceId, path) {
-    const pack = currentPack();
-    if (!pack || pack.sample) return;
-    const resource = resourceById(pack, resourceId);
-    if (!resource || !resource.revisions) return;
-    confirmDialog({
-      title: t('editor.revert', '恢复上游原文'),
-      body: t('editor.revertConfirm', '这份文件回到上游原文，你改的会消失。'),
-      danger: true,
-      confirmLabel: t('editor.revertConfirmLabel', '恢复'),
-      onConfirm: function () {
-        delete resource.revisions[path];
-        pack.updatedAt = nowIso();
-        saveNow();
-        render();
-        toast(t('toast.reverted', '已恢复上游原文。'));
-      }
-    });
   }
 
   /* ---------------------------------------------------------------- dialogs + toast */
@@ -1791,8 +1040,8 @@
     const element = document.createElement('div');
     element.className = 'toast' + (tone === 'error' ? ' toast--error' : '');
     element.setAttribute('data-testid', 'toast');
-    element.innerHTML = phIcon(tone === 'error' ? 'alert' : 'check') + '<span class="toast-text"></span>';
-    const text = element.querySelector('.toast-text');
+    element.innerHTML = phIcon(tone === 'error' ? 'alert' : 'check') + '<span></span>';
+    const text = element.querySelector('span');
     if (text) text.textContent = message;
     element.setAttribute('role', tone === 'error' ? 'alert' : 'status');
     root.appendChild(element);
@@ -1827,28 +1076,11 @@
     dialog.addEventListener('click', function (event) {
       if (event.target !== dialog) return;
       const rect = dialog.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
-    });
-    dialog.showModal();
-    dialog.addEventListener('keydown', function (event) {
-      if (event.key !== 'Tab') return;
-      const selector = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-      const focusables = Array.prototype.slice.call(dialog.querySelectorAll(selector)).filter(function (element) {
-        return element.getClientRects().length > 0;
-      });
-      if (!focusables.length) { event.preventDefault(); return; }
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-      const inside = dialog.contains(active);
-      if (event.shiftKey && (!inside || active === first)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (!inside || active === last)) {
-        event.preventDefault();
-        first.focus();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+        dialog.close();
       }
     });
+    dialog.showModal();
     if (opts.onMount) opts.onMount(dialog);
     return dialog;
   }
@@ -1866,7 +1098,7 @@
       className: 'dialog--confirm',
       foot: '<span class="grow"></span>' +
         '<button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>' +
-        '<button class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '" type="button" data-confirm>' + esc(opts.confirmLabel || t('common.confirm', '确认')) + '</button>'
+        '<button class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '" type="button" data-confirm>' + esc(opts.confirmLabel || '确认') + '</button>'
     });
     S.confirm = opts.onConfirm || null;
     dialog.addEventListener('close', function () { S.confirm = null; });
@@ -1888,245 +1120,64 @@
     if (element) element.textContent = '';
   }
 
-  /* ---------------------------------------------------------------- import */
-
-  function openImport(opts) {
-    const pack = currentPack();
-    if (!pack || pack.sample) return;
-    S.importState = {
-      packId: pack.id,
-      source: opts.source || 'library',
-      need: opts.need || null,
-      step: 'list',
-      query: '',
-      type: 'all',
-      selected: null,
-      editable: false,
-      refValue: '',
-      refError: ''
-    };
-    const dialog = openDialog({
-      title: t('import.title', '添加资源'),
-      sub: t('import.sub', '先看清它给什么能力，再加。'),
-      body: '',
-      foot: '<span class="grow"></span>',
-      className: 'dialog--wide',
-      testid: 'import-dialog'
+  function newPackDialog() {
+    const hosts = HOSTS.map(function (host) {
+      return '<label class="check"><input type="checkbox" name="hosts" value="' + esc(host.id) + '"' + (host.id === 'dsh' ? ' checked' : '') + '><span>' + esc(host.name) + '</span></label>';
+    }).join('');
+    const body = '<form class="form" id="newPackForm" data-form="new-pack" novalidate>' +
+      '<div class="field"><label class="field-label" for="npTitle">' + esc(t('newPack.name', '它叫什么')) + '</label>' +
+        '<input class="input" id="npTitle" name="title" autocomplete="off" autofocus placeholder="文档验收"><p class="field-hint">' + esc(t('newPack.nameHint', '作者看到的名字；可以随时改。')) + '</p></div>' +
+      '<div class="field"><label class="field-label" for="npPromise">' + esc(t('newPack.promise', '一句话承诺')) + '</label>' +
+        '<input class="input" id="npPromise" name="promise" autocomplete="off" placeholder="让 agent 在交付前自己跑一遍检查，再做一次冷读。"><p class="field-hint">' + esc(t('newPack.promiseHint', '说清它让 agent 多会做什么，不写机制。')) + '</p></div>' +
+      '<div class="field"><span class="field-label">' + esc(t('newPack.hosts', '给谁用')) + '</span><div class="check-row">' + hosts + '</div><p class="field-hint">' + esc(t('newPack.hostsHint', '先选最主要的；以后可以改。')) + '</p></div>' +
+    '</form>';
+    openDialog({
+      title: t('newPack.title', '新建一个包'),
+      sub: t('newPack.sub', '先把「它为什么存在」写下来。内容可以之后再加。'),
+      body: body,
+      foot: '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>' +
+        '<button class="btn btn--primary" type="submit" form="newPackForm" data-testid="new-pack-submit">' + esc(t('newPack.submit', '创建')) + '</button>'
     });
-    renderImport(dialog);
   }
 
-  function renderImport(dialog) {
-    const state = S.importState;
-    if (!state || !dialog) return;
-    const body = dialog.querySelector('.dialog-body');
-    const foot = dialog.querySelector('.dialog-foot');
-    if (!body || !foot) return;
-    if (state.step === 'detail' && state.selected) {
-      body.innerHTML = importDetailHTML();
-      foot.innerHTML = '<button class="btn btn--quiet" type="button" data-action="import-back">' + phIcon('chevronLeft') + '<span>' + esc(t('common.back', '返回')) + '</span></button>' +
-        '<span class="grow"></span>' +
-        '<button class="btn btn--primary" type="button" data-action="import-add" data-testid="import-add">' + esc(t('import.add', '加入这个包')) + '</button>';
-      requestAnimationFrame(function () {
-        const first = body.querySelector('#importName') || foot.querySelector('[data-testid="import-add"]');
-        if (first) first.focus();
-      });
-    } else {
-      body.innerHTML = importSourceBar() + importViewHTML();
-      foot.innerHTML = '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>';
-      requestAnimationFrame(function () {
-        const target = body.querySelector('#importSearch') || body.querySelector('#refInput') || body.querySelector('[data-action="pick-folder"]');
-        if (target) target.focus();
-      });
-    }
-  }
-
-  function importSourceBar() {
-    const state = S.importState;
-    const sources = [['library', t('import.library', '从库')], ['local', t('import.local', '从本机')], ['ref', t('import.ref', '一个引用')]];
-    return '<div class="segmented" role="group" aria-label="' + esc(t('import.sourceLabel', '来源')) + '">' + sources.map(function (item) {
-      return '<button class="segmented-btn" type="button" aria-pressed="' + (state.source === item[0]) + '" data-action="import-source" data-source="' + item[0] + '">' + esc(item[1]) + '</button>';
-    }).join('') + '</div>';
-  }
-
-  function importViewHTML() {
-    const state = S.importState;
-    if (state.source === 'local') return importLocalHTML();
-    if (state.source === 'ref') return importRefHTML();
-    return importLibraryHTML();
-  }
-
-  function importLibraryHTML() {
-    const state = S.importState;
-    const types = [['all', t('import.filterAll', '全部')], ['skill', typeLabel('skill')], ['mcp', typeLabel('mcp')], ['knowledge', typeLabel('knowledge')], ['prompt', typeLabel('prompt')], ['tool2', typeLabel('tool2')]];
-    return '<div class="import-tools">' +
-        '<input class="input" id="importSearch" type="search" aria-label="' + esc(t('import.search', '搜索名字或能力')) + '" placeholder="' + esc(t('import.search', '搜索名字或能力')) + '" value="' + esc(state.query) + '">' +
-        '<select class="select" id="importType" aria-label="' + esc(t('import.filterType', '按类型筛选')) + '">' + types.map(function (item) {
-          return '<option value="' + item[0] + '"' + (state.type === item[0] ? ' selected' : '') + '>' + esc(item[1]) + '</option>';
-        }).join('') + '</select>' +
-      '</div>' +
-      (state.need ? '<div class="callout callout--quiet"><p>' + esc(t('import.need', '补')) + ' <strong>' + esc(tokenLabel(state.need, findPack(state.packId))) + '</strong> · ' + esc(t('import.needBody', '下面只列能提供它的资源。')) + '</p>' +
-        '<button class="link" type="button" data-action="import-clear-need">' + esc(t('import.clearNeed', '看全部资源')) + '</button></div>' : '') +
-      '<div id="importList" class="import-list">' + importListHTML() + '</div>';
-  }
-
-  function importListHTML() {
-    const state = S.importState;
-    const pack = findPack(state.packId);
-    let items = (D.catalog || []).slice();
-    if (state.need) items = items.filter(function (item) { return (item.provides || []).indexOf(state.need) >= 0; });
-    if (state.type !== 'all') items = items.filter(function (item) { return item.type === state.type; });
-    if (state.query) {
-      const query = state.query.toLowerCase();
-      items = items.filter(function (item) {
-        return (item.name + ' ' + (item.label || '') + ' ' + item.summary + ' ' + (item.provides || []).join(' ')).toLowerCase().indexOf(query) >= 0;
-      });
-    }
-    if (!items.length) {
-      return '<p class="empty-inline">' + esc(state.need ? t('import.noneForNeed', '库里没有能补这个的资源。试试本机或一个引用。') : t('import.empty', '没有匹配的资源。')) + '</p>';
-    }
-    return items.map(function (item) {
-      const added = pack && (pack.resources || []).some(function (resource) { return resource.source && resource.source.ref === item.source.ref; });
-      const firstProvide = (item.provides || [])[0];
-      return '<button class="import-item' + (added ? ' is-added' : '') + '" type="button" data-action="import-item" data-id="' + esc(item.id) + '"' + (added ? ' disabled' : '') + ' data-testid="import-item">' +
-        '<span class="import-icon">' + phIcon(typeIcon(item.type)) + '</span>' +
-        '<span class="import-body">' +
-          '<span class="import-name">' + esc(item.label || item.name) + '</span>' +
-          '<span class="import-summary">' + esc(item.summary) + '</span>' +
-        '</span>' +
-        '<span class="import-side">' +
-          '<span class="muted">' + esc(typeLabel(item.type)) + '</span>' +
-          '<span class="muted">' + esc(firstProvide ? t('import.gives', '给') + ' ' + tokenLabel(firstProvide, pack) : '') + '</span>' +
-        '</span>' +
-        (added ? '<span class="chip">' + esc(t('import.already', '已在包里')) + '</span>' : '') +
-      '</button>';
+  function editPackDialog(pack) {
+    const hosts = HOSTS.map(function (host) {
+      return '<label class="check"><input type="checkbox" name="hosts" value="' + esc(host.id) + '"' + ((pack.hosts || []).indexOf(host.id) >= 0 ? ' checked' : '') + '><span>' + esc(host.name) + '</span></label>';
     }).join('');
+    const body = '<form class="form" id="editPackForm" data-form="edit-pack" novalidate>' +
+      '<div class="field"><label class="field-label" for="epTitle">标题</label><input class="input" id="epTitle" name="title" autofocus value="' + esc(pack.title) + '"></div>' +
+      '<div class="field"><label class="field-label" for="epPromise">一句话承诺</label><input class="input" id="epPromise" name="promise" value="' + esc(pack.promise) + '"></div>' +
+      '<div class="field"><label class="field-label" for="epSlug">标识</label><input class="input mono" id="epSlug" name="slug" value="' + esc(pack.slug) + '"><p class="field-hint">owner/name，小写、连字符。</p></div>' +
+      '<div class="field"><span class="field-label">目标宿主</span><div class="check-row">' + hosts + '</div></div>' +
+      '<div class="field"><label class="field-label" for="epLicense">许可证</label><select class="select" id="epLicense" name="license">' +
+        ['MIT', 'Apache-2.0', 'UNLICENSED'].map(function (value) { return '<option value="' + value + '"' + (pack.license === value ? ' selected' : '') + '>' + value + '</option>'; }).join('') +
+      '</select></div>' +
+    '</form>';
+    openDialog({
+      title: '编辑包信息',
+      body: body,
+      foot: '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>' +
+        '<button class="btn btn--primary" type="submit" form="editPackForm">' + esc(t('common.save', '保存')) + '</button>'
+    });
   }
 
-  function importLocalHTML() {
-    return '<div class="import-local">' +
-      '<p class="lede">' + esc(t('import.localHint', '选一个文件夹或几个文件。只读文本，类型先猜一次，你可以改。')) + '</p>' +
-      '<div class="row">' +
-        '<button class="btn btn--primary" type="button" data-action="pick-folder">' + phIcon('folder') + '<span>' + esc(t('import.pickFolder', '选择文件夹')) + '</span></button>' +
-        '<button class="btn" type="button" data-action="pick-files">' + phIcon('file') + '<span>' + esc(t('import.pickFiles', '选择文件')) + '</span></button>' +
-      '</div>' +
-      '<input type="file" id="localFolder" webkitdirectory multiple hidden>' +
-      '<input type="file" id="localFiles" multiple hidden>' +
-      '<p class="field-hint">' + esc(t('import.localPrivacy', '不会上传。内容只留在这个包里。')) + '</p>' +
-    '</div>';
-  }
-
-  function importRefHTML() {
-    const state = S.importState;
-    const examples = (D.catalog || []).slice(0, 3);
-    return '<div class="import-ref">' +
-      '<div class="field"><label class="field-label" for="refInput">' + esc(t('import.refLabel', '引用')) + '</label>' +
-        '<input class="input mono" id="refInput" autocomplete="off" placeholder="npm:@scope/name@1.2.3" value="' + esc(state.refValue || '') + '">' +
-        '<p class="field-hint">' + esc(t('import.refHint', 'npm:名字@版本 · github:作者/仓库/路径@commit')) + '</p></div>' +
-      '<div class="row"><button class="btn btn--primary" type="button" data-action="resolve-ref">' + esc(t('import.resolve', '解析')) + '</button></div>' +
-      (state.refError ? '<p class="form-error" role="alert">' + esc(state.refError) + '</p>' : '') +
-      '<div class="field"><span class="field-label">' + esc(t('import.refExamples', '演示环境能解析的引用')) + '</span>' +
-        '<div class="ref-examples">' + examples.map(function (item) {
-          return '<button class="chip chip--mono" type="button" data-action="ref-example" data-ref="' + esc(item.source.ref) + '">' + esc(item.source.ref) + '</button>';
-        }).join('') + '</div>' +
-      '</div>' +
-    '</div>';
-  }
-
-  function importDetailHTML() {
-    const state = S.importState;
-    const item = state.selected;
-    if (!item) return '';
-    const pack = findPack(state.packId);
-    const editable = !!state.editable;
-    const typeOptions = Object.keys(TYPES).map(function (type) {
-      return '<option value="' + type + '"' + (item.type === type ? ' selected' : '') + '>' + esc(TYPES[type].label) + '</option>';
-    }).join('');
-    const needs = editable && document.getElementById('importNeeds')
-      ? parseTokens(document.getElementById('importNeeds').value)
-      : (item.needs || []);
-    const available = new Set((pack.resources || []).reduce(function (all, resource) { return all.concat(resource.provides || []); }, []).concat(item.provides || []));
-    const gaps = needs.filter(function (token) { return !available.has(token); });
-    return '<div class="import-detail" data-testid="import-detail">' +
-      '<div class="import-detail-head">' +
-        '<span class="import-icon">' + phIcon(typeIcon(item.type)) + '</span>' +
-        '<div><h3>' + esc(item.label || item.name) + '</h3><p class="muted">' + esc(item.summary) + '</p></div>' +
-      '</div>' +
-      '<div class="field"><label class="field-label" for="importName">' + esc(t('import.name', '名字')) + '</label>' +
-        (editable ? '<input class="input" id="importName" value="' + esc(item.name) + '">' : '<p>' + esc(item.label || item.name) + '</p>') + '</div>' +
-      '<div class="field"><label class="field-label" for="importType">' + esc(t('import.type', '类型')) + '</label>' +
-        (editable ? '<select class="select" id="importType">' + typeOptions + '</select>' : '<p>' + esc(typeLabel(item.type)) + '</p>') + '</div>' +
-      '<div class="field"><span class="field-label">' + esc(t('inspector.source', '来源')) + '</span><p class="mono">' + esc(item.source.ref) + '</p>' +
-        '<p class="field-hint">' + esc(item.source.pinned ? t('inspector.pinned', '钉住的版本') + ' ' + item.source.pinned : t('inspector.unpinned', '本机资源，没钉版本。')) + ' · ' + esc(item.license || '—') + '</p></div>' +
-      '<div class="field"><span class="field-label">' + esc(t('inspector.provides', '它给 agent 的')) + '</span>' +
-        (editable ? '<textarea class="textarea mono" id="importProvides" aria-label="' + esc(t('inspector.provides', '它给 agent 的')) + '" rows="2">' + esc((item.provides || []).join('\n')) + '</textarea>' :
-          ((item.provides || []).length ? '<ul class="token-list">' + item.provides.map(function (token) {
-            return '<li><span>' + esc(tokenLabel(token, pack)) + '</span><span class="mono">' + esc(token) + '</span></li>';
-          }).join('') + '</ul>' : '<p class="muted">' + esc(t('import.noProvides', '还没有能力声明。')) + '</p>')) +
-      '</div>' +
-      '<div class="field"><span class="field-label">' + esc(t('inspector.needs', '它需要的')) + '</span>' +
-        (editable ? '<textarea class="textarea mono" id="importNeeds" aria-label="' + esc(t('inspector.needs', '它需要的')) + '" rows="2">' + esc((item.needs || []).join('\n')) + '</textarea>' :
-          ((item.needs || []).length ? '<ul class="token-list">' + item.needs.map(function (token) {
-            return '<li><span>' + esc(tokenLabel(token, pack)) + '</span><span class="mono">' + esc(token) + '</span></li>';
-          }).join('') + '</ul>' : '<p class="muted">' + esc(t('import.noNeeds', '不需要其它能力。')) + '</p>')) +
-      '</div>' +
-      (gaps.length ? '<div class="callout callout--quiet"><p>' + esc(t('import.gapWarn', '加入后会有')) + ' ' + gaps.length + ' ' + esc(t('gaps.unit', '样')) + ' ' + esc(t('show.missing', '还没接上')) + '：' + esc(gaps.map(function (token) { return tokenLabel(token, pack); }).join('、')) + '</p></div>' : '') +
-      '<div class="field"><span class="field-label">' + esc(t('import.files', '会带进的文件')) + '</span>' +
-        '<ul class="file-list">' + (item.files || []).map(function (file) {
-          return '<li><span class="file-row static">' + phIcon('file') + '<span class="mono">' + esc(file.path) + '</span></span></li>';
-        }).join('') + '</ul>' +
-      '</div>' +
-    '</div>';
-  }
-
-  async function readLocalFiles(fileList) {
-    const files = Array.prototype.slice.call(fileList || []);
-    if (!files.length) return;
-    const entries = [];
-    for (const file of files) {
-      if (!/\.(md|markdown|json|mjs|cjs|js|ts|sh|ps1|txt|ya?ml)$/i.test(file.name)) continue;
-      if (file.size > 400000) continue;
-      let content = '';
-      try { content = await file.text(); } catch (error) { continue; }
-      const relative = file.webkitRelativePath ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
-      entries.push({ path: relative || file.name, content: content });
-    }
-    if (!entries.length) { toast(t('import.noText', '没有可读取的文本文件。'), 'error'); return; }
-    const first = files[0];
-    const root = first.webkitRelativePath ? first.webkitRelativePath.split('/')[0] : first.name.replace(/\.[^.]+$/, '');
-    S.importState.selected = {
-      id: 'local-' + (slugify(root) || 'files'),
-      name: root,
-      label: root,
-      type: inferLocalType(entries),
-      summary: t('import.localSummary', '从本机加入') + ' · ' + entries.length + ' ' + t('import.filesUnit', '个文件'),
-      source: { kind: 'local', label: t('source.local', '本机') + ' · ' + root, ref: 'local:' + root, pinned: '' },
-      license: 'UNLICENSED',
-      files: entries,
-      provides: [],
-      needs: []
-    };
-    S.importState.editable = true;
-    S.importState.step = 'detail';
-    renderImport(S.dialog);
-  }
-
-  function inferLocalType(files) {
-    const names = files.map(function (file) { return file.path.toLowerCase(); });
-    const json = files.filter(function (file) { return file.path.toLowerCase().endsWith('.json'); }).map(function (file) { return file.content; }).join('\n');
-    if (names.some(function (name) { return name.endsWith('skill.md'); })) return 'skill';
-    if (json.indexOf('"transport"') >= 0 || json.indexOf('"mcpServers"') >= 0) return 'mcp';
-    if (names.some(function (name) { return name.indexOf('prompt') >= 0; }) && names.some(function (name) { return name.endsWith('.md'); })) return 'prompt';
-    if (names.some(function (name) { return /\.(mjs|cjs|js|sh|ps1)$/.test(name); })) return 'tool2';
-    return 'knowledge';
-  }
-
-  function resolveRefValue(value) {
-    const ref = String(value || '').trim();
-    if (!ref) return null;
-    return (D.catalog || []).filter(function (item) {
-      return item.source.ref === ref || item.id === ref || item.name === ref;
-    })[0] || null;
+  function editCapabilitiesDialog(pack, resource) {
+    if (pack.sample) return;
+    const body = '<form class="form" id="capForm" data-form="capabilities" novalidate data-res="' + esc(resource.instanceId) + '">' +
+      '<div class="field"><label class="field-label" for="capProvides">它给 agent 的</label>' +
+        '<textarea class="textarea mono" id="capProvides" name="provides" rows="3" autofocus>' + esc((resource.provides || []).join('\n')) + '</textarea>' +
+        '<p class="field-hint">一行一个能力令牌，例如 tool/lint@1。</p></div>' +
+      '<div class="field"><label class="field-label" for="capNeeds">它需要的</label>' +
+        '<textarea class="textarea mono" id="capNeeds" name="needs" rows="3">' + esc((resource.needs || []).join('\n')) + '</textarea>' +
+        '<p class="field-hint">缺的提供者会成为断点；成环会被拦下。</p></div>' +
+    '</form>';
+    openDialog({
+      title: '编辑能力 · ' + resource.name,
+      sub: '这是这个包怎么接线的唯一入口。',
+      body: body,
+      foot: '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>' +
+        '<button class="btn btn--primary" type="submit" form="capForm">' + esc(t('common.save', '保存')) + '</button>'
+    });
   }
 
   function parseTokens(text) {
@@ -2135,7 +1186,7 @@
 
   function validateTokens(tokens) {
     for (const token of tokens) {
-      if (!TOKEN_RE.test(token)) return t('import.badToken', '能力令牌写法不对：') + token;
+      if (!TOKEN_RE.test(token)) return '能力令牌写法不对：' + token;
     }
     return '';
   }
@@ -2174,6 +1225,252 @@
     return false;
   }
 
+  /* ---------------------------------------------------------------- import */
+
+  function openImport(opts) {
+    const pack = currentPack();
+    if (!pack || pack.sample) return;
+    S.importState = {
+      packId: pack.id,
+      source: opts.source || 'library',
+      need: opts.need || null,
+      step: 'list',
+      query: '',
+      type: 'all',
+      selected: null,
+      editable: false,
+      refError: ''
+    };
+    const dialog = openDialog({
+      title: t('import.title', '添加资源'),
+      sub: t('import.sub', '先看清它是什么、给了什么、钉在哪个版本，再加入。'),
+      body: '',
+      foot: '<span class="grow"></span>',
+      className: 'dialog--wide',
+      testid: 'import-dialog'
+    });
+    renderImport(dialog);
+  }
+
+  function renderImport(dialog) {
+    const state = S.importState;
+    if (!state || !dialog) return;
+    const body = dialog.querySelector('.dialog-body');
+    const foot = dialog.querySelector('.dialog-foot');
+    if (!body || !foot) return;
+    if (state.step === 'detail' && state.selected) {
+      body.innerHTML = importDetailHTML();
+      foot.innerHTML = '<button class="btn btn--quiet" type="button" data-action="import-back">' + phIcon('chevronLeft') + '<span>返回</span></button>' +
+        '<span class="grow"></span>' +
+        '<button class="btn btn--primary" type="button" data-action="import-add" data-testid="import-add">' + esc(t('import.add', '加入这个包')) + '</button>';
+      requestAnimationFrame(function () {
+        const first = body.querySelector('#importName') || foot.querySelector('[data-testid="import-add"]');
+        if (first) first.focus();
+      });
+    } else {
+      body.innerHTML = importSourceBar() + importViewHTML();
+      foot.innerHTML = '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>';
+      requestAnimationFrame(function () {
+        if (S.focusSegmented) {
+          S.focusSegmented = false;
+          const segment = body.querySelector('[data-action="import-source"][aria-pressed="true"]');
+          if (segment) { segment.focus(); return; }
+        }
+        const target = body.querySelector('#importSearch') || body.querySelector('#refInput') || body.querySelector('[data-action="pick-folder"]');
+        if (target) target.focus();
+      });
+    }
+  }
+
+  function importSourceBar() {
+    const state = S.importState;
+    const sources = [
+      ['library', t('import.library', '从库'), 'import-source-library'],
+      ['local', t('import.local', '从本机'), 'import-source-local'],
+      ['ref', t('import.ref', '一个引用'), 'import-source-ref']
+    ];
+    return '<div class="segmented" role="group" aria-label="来源">' + sources.map(function (item) {
+      return '<button class="segmented-btn" type="button" aria-pressed="' + (state.source === item[0]) + '" data-action="import-source" data-source="' + item[0] + '" data-testid="' + item[2] + '">' + esc(item[1]) + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function importViewHTML() {
+    const state = S.importState;
+    if (state.source === 'local') return importLocalHTML();
+    if (state.source === 'ref') return importRefHTML();
+    return importLibraryHTML();
+  }
+
+  function importLibraryHTML() {
+    const state = S.importState;
+    const types = [['all', t('import.filterAll', '全部')], ['skill', '技能'], ['mcp', '工具服务'], ['knowledge', '参考资料'], ['prompt', '提示词'], ['tool2', '命令行工具']];
+    return '<div class="import-tools">' +
+        '<input class="input" id="importSearch" type="search" data-testid="import-search" aria-label="' + esc(t('import.search', '搜索名字或它做的事')) + '" placeholder="' + esc(t('import.search', '搜索名字或它做的事')) + '" value="' + esc(state.query) + '">' +
+        '<select class="select" id="importType" aria-label="按类型筛选">' + types.map(function (item) {
+          return '<option value="' + item[0] + '"' + (state.type === item[0] ? ' selected' : '') + '>' + esc(item[1]) + '</option>';
+        }).join('') + '</select>' +
+      '</div>' +
+      (state.need ? '<div class="callout callout--warn"><div class="callout-head">' + phIcon('alert') + '<strong>补 ' + esc(state.need) + '</strong></div>' +
+        '<p>下面只列出提供这个能力的资源。</p><button class="link" type="button" data-action="import-clear-need">看全部资源</button></div>' : '') +
+      '<div id="importList" class="import-list">' + importListHTML() + '</div>';
+  }
+
+  function importListHTML() {
+    const state = S.importState;
+    const pack = findPack(state.packId);
+    let items = (D.catalog || []).slice();
+    if (state.need) items = items.filter(function (item) { return (item.provides || []).indexOf(state.need) >= 0; });
+    if (state.type !== 'all') items = items.filter(function (item) { return item.type === state.type; });
+    if (state.query) {
+      const query = state.query.toLowerCase();
+      items = items.filter(function (item) {
+        return (item.name + ' ' + item.summary + ' ' + (item.provides || []).join(' ')).toLowerCase().indexOf(query) >= 0;
+      });
+    }
+    if (!items.length) {
+      return '<p class="empty-inline">' + (state.need ? '库里没有能补这个断点的资源。' : '没有匹配的资源。') + '</p>';
+    }
+    return items.map(function (item) {
+      const added = pack && (pack.resources || []).some(function (resource) { return resource.source && resource.source.ref === item.source.ref; });
+      return '<button class="import-item' + (added ? ' is-added' : '') + '" type="button" data-action="import-item" data-id="' + esc(item.id) + '"' + (added ? ' disabled' : '') + ' data-testid="import-item">' +
+        '<span class="import-icon">' + phIcon(typeIcon(item.type)) + '</span>' +
+        '<span class="import-body">' +
+          '<span class="import-name">' + esc(item.name) + '</span>' +
+          '<span class="import-summary">' + esc(item.summary) + '</span>' +
+        '</span>' +
+        '<span class="import-side">' +
+          '<span class="muted">' + esc(typeLabel(item.type)) + '</span>' +
+          '<span class="mono">' + esc((item.provides || [])[0] || '—') + '</span>' +
+        '</span>' +
+        (added ? '<span class="chip">已在包里</span>' : '') +
+      '</button>';
+    }).join('');
+  }
+
+  function importLocalHTML() {
+    return '<div class="import-local">' +
+      '<p class="lede">' + esc(t('import.localHint', '选一个文件夹或几个文件。只读取文本文件，类型会先猜一次，你可以改。')) + '</p>' +
+      '<div class="row">' +
+        '<button class="btn btn--primary" type="button" data-action="pick-folder">' + phIcon('folder') + '<span>' + esc(t('import.pickFolder', '选择文件夹')) + '</span></button>' +
+        '<button class="btn" type="button" data-action="pick-files">' + phIcon('file') + '<span>' + esc(t('import.pickFiles', '选择文件')) + '</span></button>' +
+      '</div>' +
+      '<input type="file" id="localFolder" webkitdirectory multiple hidden>' +
+      '<input type="file" id="localFiles" multiple hidden>' +
+      '<p class="field-hint">不会上传。内容只留在这个包里。</p>' +
+    '</div>';
+  }
+
+  function importRefHTML() {
+    const state = S.importState;
+    const examples = (D.catalog || []).slice(0, 3);
+    return '<div class="import-ref">' +
+      '<div class="field"><label class="field-label" for="refInput">引用</label>' +
+        '<input class="input mono" id="refInput" autocomplete="off" placeholder="npm:@scope/name@1.2.3" autofocus value="' + esc(state.refValue || '') + '">' +
+        '<p class="field-hint">' + esc(t('import.refHint', 'npm:名字@版本 · github:作者/仓库/路径@commit')) + '</p></div>' +
+      '<div class="row"><button class="btn btn--primary" type="button" data-action="resolve-ref">' + esc(t('import.resolve', '解析')) + '</button></div>' +
+      (state.refError ? '<p class="form-error" role="alert">' + esc(state.refError) + '</p>' : '') +
+      '<div class="field"><span class="field-label">' + esc(t('import.refExamples', '演示环境能解析的引用')) + '</span>' +
+        '<div class="ref-examples">' + examples.map(function (item) {
+          return '<button class="chip chip--mono" type="button" data-action="ref-example" data-ref="' + esc(item.source.ref) + '">' + esc(item.source.ref) + '</button>';
+        }).join('') + '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function importDetailHTML() {
+    const state = S.importState;
+    const item = state.selected;
+    if (!item) return '';
+    const pack = findPack(state.packId);
+    const editable = !!state.editable;
+    const typeOptions = Object.keys(TYPES).map(function (type) {
+      return '<option value="' + type + '"' + (item.type === type ? ' selected' : '') + '>' + esc(TYPES[type].label) + '</option>';
+    }).join('');
+    const files = item.files || [];
+    const needs = parseTokens(editable ? (document.getElementById('importNeeds') ? document.getElementById('importNeeds').value : (item.needs || []).join('\n')) : (item.needs || []).join('\n'));
+    const availableTokens = new Set((pack.resources || []).reduce(function (all, resource) {
+      return all.concat(resource.provides || []);
+    }, []).concat(item.provides || []));
+    const gaps = needs.filter(function (token) { return !availableTokens.has(token); });
+    return '<div class="import-detail" data-testid="import-detail">' +
+      '<div class="import-detail-head">' +
+        '<span class="import-icon">' + phIcon(typeIcon(item.type)) + '</span>' +
+        '<div><h3>' + esc(item.name) + '</h3><p class="muted">' + esc(item.summary) + '</p></div>' +
+      '</div>' +
+      '<div class="field"><label class="field-label" for="importName">名字</label>' +
+        (editable ? '<input class="input" id="importName" value="' + esc(item.name) + '">' : '<p class="mono">' + esc(item.name) + '</p>') + '</div>' +
+      '<div class="field"><label class="field-label" for="importType">类型</label>' +
+        (editable ? '<select class="select" id="importType">' + typeOptions + '</select>' : '<p>' + esc(typeLabel(item.type)) + '</p>') + '</div>' +
+      '<div class="field"><span class="field-label">来源</span><p class="mono">' + esc(item.source.ref) + '</p>' +
+        '<p class="field-hint">' + esc(item.source.pinned ? '钉在 ' + item.source.pinned : t('inspector.unpinned', '本机文件，不钉版本')) + ' · ' + esc(item.license || '—') + '</p></div>' +
+      '<div class="field"><span class="field-label">' + esc(t('import.provides', '它给 agent 的')) + '</span>' +
+        (editable ? '<textarea class="textarea mono" id="importProvides" aria-label="' + esc(t('import.provides', '它给 agent 的')) + '" rows="2">' + esc((item.provides || []).join('\n')) + '</textarea>' :
+          ((item.provides || []).length ? '<p class="mono">' + item.provides.map(esc).join('<br>') + '</p>' : '<p class="muted">还没有能力声明。</p>')) +
+      '</div>' +
+      '<div class="field"><span class="field-label">' + esc(t('import.needs', '它需要的')) + '</span>' +
+        (editable ? '<textarea class="textarea mono" id="importNeeds" aria-label="' + esc(t('import.needs', '它需要的')) + '" rows="2">' + esc((item.needs || []).join('\n')) + '</textarea>' :
+          ((item.needs || []).length ? '<p class="mono">' + item.needs.map(esc).join('<br>') + '</p>' : '<p class="muted">不需要其它能力。</p>')) +
+      '</div>' +
+      (gaps.length ? '<div class="callout callout--warn"><div class="callout-head">' + phIcon('alert') + '<strong>加入后会有 ' + gaps.length + ' 处断点</strong></div>' +
+        '<p>' + esc(gaps.join('、')) + ' 还没有提供者。</p></div>' : '') +
+      '<div class="field"><span class="field-label">' + esc(t('import.files', '会带进的文件')) + '</span>' +
+        '<ul class="file-list">' + files.map(function (file) {
+          return '<li><span class="file-row static">' + phIcon('file') + '<span class="mono">' + esc(file.path) + '</span></span></li>';
+        }).join('') + '</ul>' +
+      '</div>' +
+    '</div>';
+  }
+
+  async function readLocalFiles(fileList) {
+    const files = Array.prototype.slice.call(fileList || []);
+    if (!files.length) return;
+    const entries = [];
+    for (const file of files) {
+      if (!/\.(md|markdown|json|mjs|cjs|js|ts|sh|ps1|txt|ya?ml)$/i.test(file.name)) continue;
+      if (file.size > 400000) continue;
+      let content = '';
+      try { content = await file.text(); } catch (error) { continue; }
+      const relative = file.webkitRelativePath ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
+      entries.push({ path: relative || file.name, content: content });
+    }
+    if (!entries.length) { toast('没有可读取的文本文件。', 'error'); return; }
+    const first = files[0];
+    const root = first.webkitRelativePath ? first.webkitRelativePath.split('/')[0] : first.name.replace(/\.[^.]+$/, '');
+    const type = inferLocalType(entries);
+    S.importState.selected = {
+      id: 'local-' + (slugify(root) || 'files'),
+      name: root,
+      type: type,
+      summary: '从本机加入 · ' + entries.length + ' 个文件',
+      source: { kind: 'local', label: '本机 · ' + root, ref: 'local:' + root, pinned: '本机文件' },
+      license: 'UNLICENSED',
+      files: entries,
+      provides: [],
+      needs: []
+    };
+    S.importState.editable = true;
+    S.importState.step = 'detail';
+    renderImport(S.dialog);
+  }
+
+  function inferLocalType(files) {
+    const names = files.map(function (file) { return file.path.toLowerCase(); });
+    const json = files.filter(function (file) { return file.path.toLowerCase().endsWith('.json'); }).map(function (file) { return file.content; }).join('\n');
+    if (names.some(function (name) { return name.endsWith('skill.md'); }) || names.some(function (name) { return name.endsWith('skill.md'); })) return 'skill';
+    if (json.indexOf('"transport"') >= 0 || json.indexOf('"mcpServers"') >= 0) return 'mcp';
+    if (names.some(function (name) { return name.indexOf('prompt') >= 0; }) && names.some(function (name) { return name.endsWith('.md'); })) return 'prompt';
+    if (names.some(function (name) { return /\.(mjs|cjs|js|sh|ps1)$/.test(name); })) return 'tool2';
+    return 'knowledge';
+  }
+
+  function resolveRefValue(value) {
+    const ref = String(value || '').trim();
+    if (!ref) return null;
+    return (D.catalog || []).find(function (item) {
+      return item.source.ref === ref || item.id === ref || item.name === ref;
+    }) || null;
+  }
+
   function addImportedResource() {
     const state = S.importState;
     const pack = findPack(state.packId);
@@ -2187,18 +1484,17 @@
     const type = editable && typeInput ? typeInput.value : state.selected.type;
     const provides = editable && providesInput ? parseTokens(providesInput.value) : (state.selected.provides || []);
     const needs = editable && needsInput ? parseTokens(needsInput.value) : (state.selected.needs || []);
-    if (!name) { toast(t('import.needName', '给它一个名字。'), 'error'); return; }
+    if (!name) { toast('给它一个名字。', 'error'); return; }
     const tokenError = validateTokens(provides) || validateTokens(needs);
     if (tokenError) { toast(tokenError, 'error'); return; }
     if ((pack.resources || []).some(function (resource) { return resource.source.ref === state.selected.source.ref; })) {
-      toast(t('toast.already', '已经在包里了。'), 'error');
+      toast('这个已经在包里了。', 'error');
       return;
     }
     const resource = {
       instanceId: uid('r'),
       id: state.selected.id || slugify(name),
       name: name,
-      label: state.selected.label || name,
       type: type,
       summary: state.selected.summary,
       source: state.selected.source,
@@ -2219,35 +1515,928 @@
       const card = document.querySelector('[data-res="' + resource.instanceId + '"]');
       if (card) { card.scrollIntoView({ block: 'nearest' }); card.focus({ preventScroll: true }); }
     });
-    toast(t('toast.imported', '加进来了。'));
+    const model = capabilityModel(pack);
+    toast(model.gaps.length ? '已加入 · 还有 ' + model.gaps.length + ' 处断点' : '已加入');
   }
 
-  function editCapabilitiesDialog(pack, resource) {
+  /* ---------------------------------------------------------------- editor */
+
+  function renderEditorView(pack) {
+    if (!pack || pack.sample) return '';
+    const resource = resourceById(pack, S.route.rid);
+    if (!resource) return '';
+    if (!S.editorPath || !(resource.files || []).some(function (file) { return file.path === S.editorPath; })) {
+      S.editorPath = resource.files && resource.files[0] ? resource.files[0].path : null;
+    }
+    const file = (resource.files || []).find(function (item) { return item.path === S.editorPath; });
+    if (!file) return '';
+    const revision = resource.revisions && resource.revisions[file.path];
+    const original = file.content;
+    const mine = revision ? revision.after : original;
+    const wide = isEditorWide();
+    const mode = wide ? 'split' : (S.editorMode || 'mine');
+    const fileButtons = (resource.files || []).map(function (item) {
+      const revised = resource.revisions && resource.revisions[item.path];
+      return '<li><button class="file-row' + (item.path === file.path ? ' is-current' : '') + '" type="button" data-action="editor-file" data-path="' + esc(item.path) + '">' +
+        phIcon('file') + '<span class="mono">' + esc(item.path) + '</span>' + (revised ? '<span class="rev-dot" aria-label="已修订"></span>' : '') +
+      '</button></li>';
+    }).join('');
+    const revAction = revision ?
+      '<button class="btn btn--sm" type="button" data-action="revert-revision" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(file.path) + '" data-testid="revert-revision">' + phIcon('undo') + '<span>撤销这份修订</span></button>' :
+      '<span class="chip">未改动</span>';
+    const segmented = wide ? '' :
+      '<div class="segmented editor-segmented" role="group" aria-label="查看方式">' +
+        ['original', 'mine', 'diff'].map(function (value) {
+          const label = value === 'mine' ? t('editor.mine', '你的版本') : value === 'original' ? t('editor.original', '原文') : t('editor.diff', '对比');
+          return '<button class="segmented-btn" type="button" aria-pressed="' + (mode === value) + '" data-action="editor-mode" data-mode="' + value + '">' + esc(label) + '</button>';
+        }).join('') +
+      '</div>';
+    const originalPane = '<section class="editor-pane"' + (wide || mode === 'original' ? '' : ' hidden') + '>' +
+        '<div class="pane-head"><span>' + esc(t('editor.original', '上游原文')) + '</span><span class="mono">' + esc(resource.source.pinned || resource.source.ref) + '</span></div>' +
+        '<div class="code" data-testid="editor-original">' + codeHTML(original) + '</div>' +
+      '</section>';
+    const minePane = '<section class="editor-pane editor-pane--edit"' + (wide || mode === 'mine' ? '' : ' hidden') + '>' +
+        '<div class="pane-head"><span>' + esc(t('editor.mine', '你的版本')) + '</span><span class="muted">' + esc(t('editor.saved', '自动保存到草稿')) + '</span></div>' +
+        '<div class="code-edit">' +
+          '<div class="gutter" id="mineGutter" aria-hidden="true">' + gutterHTML(mine) + '</div>' +
+          '<textarea class="code-input" id="editorMine" data-testid="editor-mine" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(file.path) + '" spellcheck="false" wrap="off" aria-label="' + esc(t('editor.mine', '你的版本')) + '">' + esc(mine) + '</textarea>' +
+        '</div>' +
+      '</section>';
+    const diffPane = '<section class="editor-pane editor-pane--diff"' + (!wide && mode === 'diff' ? '' : ' hidden') + '>' +
+        '<div class="pane-head"><span>' + esc(t('editor.diff', '对比')) + '</span><span class="muted">上游原文 ↔ 你的版本</span></div>' +
+        '<div class="code diff-code" data-testid="editor-diff">' + diffHTML(original, mine) + '</div>' +
+      '</section>';
+    return '<section class="editor" data-testid="editor">' +
+      '<header class="editor-head">' +
+        '<a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a>' +
+        '<div class="editor-title"><h1>' + esc(resource.name) + '</h1><p class="mono">' + esc(file.path) + '</p></div>' +
+        '<div class="head-actions"><span id="editorRevAction">' + revAction + '</span></div>' +
+      '</header>' +
+      '<div class="editor-body">' +
+        '<aside class="editor-files" aria-label="资源文件"><ul>' + fileButtons + '</ul></aside>' +
+        '<div class="editor-main">' + segmented + '<div class="editor-panes">' + originalPane + minePane + diffPane + '</div>' +
+          '<div class="editor-status" id="editorStatus">' + (revision ? '已修订 · 自动保存到草稿' : '未改动 · 自动保存到草稿') + '</div>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function codeHTML(text) {
+    const lines = String(text == null ? '' : text).split('\n');
+    return '<div class="code-lines">' + lines.map(function (line, index) {
+      return '<div class="ln"><span class="no">' + (index + 1) + '</span><span class="tx">' + (line ? esc(line) : '&nbsp;') + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function gutterHTML(text) {
+    const lines = String(text == null ? '' : text).split('\n');
+    return lines.map(function (_, index) { return '<span>' + (index + 1) + '</span>'; }).join('');
+  }
+
+  function diffHTML(before, after) {
+    const lines = diffLines(before, after);
+    if (!lines.some(function (line) { return line.type !== 'eq'; })) {
+      return '<p class="empty-inline">没有改动。</p>';
+    }
+    let oldNo = 0;
+    let newNo = 0;
+    return lines.map(function (line) {
+      if (line.type === 'eq') { oldNo += 1; newNo += 1; }
+      else if (line.type === 'del') oldNo += 1;
+      else newNo += 1;
+      const sign = line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' ';
+      const no = line.type === 'add' ? newNo : oldNo;
+      return '<div class="diff-line is-' + line.type + '"><span class="diff-no">' + no + '</span><span class="diff-sign">' + sign + '</span><span class="diff-text">' + (line.text ? esc(line.text) : '&nbsp;') + '</span></div>';
+    }).join('');
+  }
+
+  function onEditorInput(textarea) {
+    const pack = currentPack();
     if (!pack || pack.sample) return;
-    const body = '<form class="form" id="capForm" data-form="capabilities" novalidate data-res="' + esc(resource.instanceId) + '">' +
-      '<div class="field"><label class="field-label" for="capProvides">' + esc(t('inspector.provides', '它给 agent 的')) + '</label>' +
-        '<textarea class="textarea mono" id="capProvides" name="provides" rows="3" autofocus>' + esc((resource.provides || []).join('\n')) + '</textarea>' +
-        '<p class="field-hint">' + esc(t('cap.hintProvides', '一行一个令牌，例如 tool/lint@1。')) + '</p></div>' +
-      '<div class="field"><label class="field-label" for="capNeeds">' + esc(t('inspector.needs', '它需要的')) + '</label>' +
-        '<textarea class="textarea mono" id="capNeeds" name="needs" rows="3">' + esc((resource.needs || []).join('\n')) + '</textarea>' +
-        '<p class="field-hint">' + esc(t('cap.hintNeeds', '缺的提供者会变成还没接上；成环会被拦下。')) + '</p></div>' +
-    '</form>';
+    const resource = resourceById(pack, textarea.dataset.res);
+    if (!resource) return;
+    const path = textarea.dataset.path;
+    const before = originalContent(resource, path);
+    const value = textarea.value;
+    resource.revisions = resource.revisions || {};
+    if (value === before) delete resource.revisions[path];
+    else resource.revisions[path] = { before: before, after: value, at: nowIso() };
+    pack.updatedAt = nowIso();
+    save();
+    const gutter = document.getElementById('mineGutter');
+    if (gutter) gutter.innerHTML = gutterHTML(value);
+    const status = document.getElementById('editorStatus');
+    if (status) status.textContent = (value === before ? '未改动' : '已修订') + ' · 自动保存到草稿';
+    const action = document.getElementById('editorRevAction');
+    if (action) {
+      action.innerHTML = value === before ? '<span class="chip">未改动</span>' :
+        '<button class="btn btn--sm" type="button" data-action="revert-revision" data-res="' + esc(resource.instanceId) + '" data-path="' + esc(path) + '" data-testid="revert-revision">' + phIcon('undo') + '<span>撤销这份修订</span></button>';
+    }
+  }
+
+  /* ---------------------------------------------------------------- proof */
+
+  function renderProofView(pack, readonly) {
+    if (!pack) return '';
+    if (pack.sample || readonly) {
+      const host = Object.keys(pack.proofs || {})[0];
+      const proof = host ? pack.proofs[host] : null;
+      if (!proof) return '<section class="proof"><header class="proof-head"><a class="back-link" href="#/sample/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回示例</span></a><h1 class="proof-title">试装</h1></header><p class="empty-inline">这个示例还没有试装证据。</p></section>';
+      return '<section class="proof">' +
+        '<header class="proof-head"><a class="back-link" href="#/sample/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回示例</span></a><h1 class="proof-title">试装</h1></header>' +
+        proofResultHTML(pack, proof, true) +
+      '</section>';
+    }
+    if (S.verify && S.verify.packId === pack.id) return proofRunningHTML(pack);
+    if (S.proofResultHost && pack.proofs && pack.proofs[S.proofResultHost]) {
+      return '<section class="proof">' +
+        '<header class="proof-head"><a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a><h1 class="proof-title">试装</h1></header>' +
+        proofResultHTML(pack, pack.proofs[S.proofResultHost], false) +
+      '</section>';
+    }
+    return proofSetupHTML(pack);
+  }
+
+  function proofBlockerList(pack) {
+    const out = [];
+    if (!(pack.resources || []).length) out.push('这个包还没有资源。');
+    const model = capabilityModel(pack);
+    if (model.gaps.length) out.push('还有 ' + model.gaps.length + ' 处能力断点。');
+    if (!(pack.hosts || []).length) out.push('还没有目标宿主。');
+    return out;
+  }
+
+  function proofSetupHTML(pack) {
+    if (!S.proofHost || (pack.hosts || []).indexOf(S.proofHost) < 0) S.proofHost = (pack.hosts || [])[0] || 'dsh';
+    const host = S.proofHost;
+    const blockers = proofBlockerList(pack);
+    const last = pack.proofs && pack.proofs[host];
+    const fresh = last && last.ok && last.fingerprint === fingerprint(pack);
+    const hostChipsHTML = (pack.hosts || []).map(function (item) {
+      const proof = pack.proofs && pack.proofs[item];
+      const ok = proof && proof.ok && proof.fingerprint === fingerprint(pack);
+      return '<button class="chip' + (ok ? ' chip--ok' : '') + '" type="button" aria-pressed="' + (item === host) + '" data-action="proof-host" data-host="' + esc(item) + '">' +
+        (ok ? phIcon('check') : '') + esc(item) + '</button>';
+    }).join('');
+    const plan = ['解析清单', '取回资源', '按宿主落点写入', '注册工具服务', '运行检查'];
+    return '<section class="proof">' +
+      '<header class="proof-head">' +
+        '<a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a>' +
+        '<h1 class="proof-title">' + esc(t('proof.title', '试装')) + '</h1>' +
+        '<p class="lede">' + esc(t('proof.sub', '在干净目录里装一遍，再逐项检查。')) + '</p>' +
+      '</header>' +
+      '<div class="proof-body">' +
+        '<section class="proof-block"><h2 class="section-title">' + esc(t('proof.host', '目标宿主')) + '</h2><div class="host-row">' + hostChipsHTML + '</div></section>' +
+        (blockers.length ?
+          '<div class="callout callout--warn" data-testid="proof-blocked"><div class="callout-head">' + phIcon('alert') + '<strong>现在还不能试装</strong></div>' +
+            '<ul class="blocked-list">' + blockers.map(function (line) { return '<li>' + esc(line) + '</li>'; }).join('') + '</ul>' +
+            '<a class="btn btn--sm" href="#/pack/' + encodeURIComponent(pack.id) + '">回工作台</a></div>' :
+          '<section class="proof-block"><h2 class="section-title">会发生什么</h2><ol class="plan-list">' +
+            plan.map(function (line, index) { return '<li class="plan-row"><span class="step-num">' + (index + 1) + '</span><span>' + esc(line) + '</span></li>'; }).join('') +
+          '</ol><div class="task-actions"><button class="btn btn--primary" type="button" data-action="start-proof" data-testid="verify-start">' + phIcon('play') + '<span>' + esc(t('proof.start', '开始试装')) + '</span></button></div></section>') +
+        (last ? '<div class="callout ' + (fresh ? 'callout--ok' : 'callout--warn') + '">' +
+          '<div class="callout-head">' + phIcon(fresh ? 'check' : 'alert') + '<strong>' + (fresh ? '上次通过' : '上次结果已经不算数') + '</strong></div>' +
+          '<p>' + esc(last.ranAt ? fmtDate(last.ranAt) : '') + ' · ' + esc(host) + (fresh ? '' : ' · 内容改过，需要重新试装') + '</p></div>' : '') +
+        '<p class="demo-note">演示环境：这一遍按包的数据模拟，不会启动真实宿主。</p>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function proofRunningHTML(pack) {
+    const run = S.verify;
+    return '<section class="proof">' +
+      '<header class="proof-head"><a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a>' +
+        '<h1 class="proof-title">' + esc(t('proof.running', '正在试装')) + '</h1>' +
+        '<p class="lede">' + esc(run.host) + ' · ' + esc(t('proof.running', '正在试装')) + '</p></header>' +
+      '<div class="proof-body"><div id="proofRun" data-testid="verify-progress" role="status" aria-live="polite" aria-atomic="true">' + runStepsHTML(run) + '</div>' +
+        '<button class="btn btn--quiet" type="button" data-action="cancel-proof">' + esc(t('proof.cancel', '取消')) + '</button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function runStepsHTML(run) {
+    return '<ol class="run-steps">' + run.steps.map(function (step, index) {
+      const done = index < run.index;
+      const active = index === run.index;
+      return '<li class="run-step' + (done ? ' is-done' : '') + (active ? ' is-active' : '') + '">' +
+        '<span class="run-icon">' + (done ? phIcon('check') : active ? '<span class="spinner" aria-hidden="true"></span>' : String(index + 1)) + '</span>' +
+        '<span>' + esc(step) + '</span></li>';
+    }).join('') + '</ol>';
+  }
+
+  function updateProofRun(run) {
+    const target = document.getElementById('proofRun');
+    if (target) target.innerHTML = runStepsHTML(run);
+  }
+
+  function startProof() {
+    const pack = currentPack();
+    if (!pack || pack.sample) return;
+    const blockers = proofBlockerList(pack);
+    if (blockers.length) { toast(blockers[0], 'error'); return; }
+    const host = S.proofHost || (pack.hosts || [])[0];
+    const run = {
+      packId: pack.id,
+      host: host,
+      cancelled: false,
+      index: 0,
+      steps: ['解析清单', '取回资源', '按宿主落点写入', '注册工具服务', '运行检查']
+    };
+    S.proofResultHost = null;
+    S.verify = run;
+    render();
+    void executeProof(run, pack, host);
+  }
+
+  async function executeProof(run, pack, host) {
+    for (let index = 0; index < run.steps.length; index += 1) {
+      if (run.cancelled || S.verify !== run) return;
+      run.index = index;
+      updateProofRun(run);
+      await delay(460);
+      if (run.cancelled || S.verify !== run) return;
+    }
+    run.index = run.steps.length;
+    updateProofRun(run);
+    await delay(240);
+    if (run.cancelled || S.verify !== run) return;
+    const proof = makeProof(pack, host);
+    const target = findPack(pack.id);
+    if (!target) return;
+    target.proofs = target.proofs || {};
+    target.proofs[host] = proof;
+    target.updatedAt = nowIso();
+    saveNow();
+    S.verify = null;
+    S.proofResultHost = host;
+    render();
+    toast(proof.ok ? '试装通过' : '试装没通过', proof.ok ? undefined : 'error');
+  }
+
+  function cancelProof() {
+    if (!S.verify) return;
+    S.verify.cancelled = true;
+    S.verify = null;
+    render();
+    toast('已取消试装');
+  }
+
+  function makeProof(pack, host) {
+    const model = capabilityModel(pack);
+    const checks = [];
+    const fail = model.gaps.length > 0;
+    checks.push({ id: 'manifest', label: '清单结构', status: 'pass', detail: (pack.resources || []).length + ' 个资源 · ' + pack.slug });
+    checks.push({ id: 'capabilities', label: '能力接线', status: fail ? 'fail' : 'pass', detail: fail ? model.gaps.length + ' 处断点' : model.tokens.length + ' 个能力都有提供者' });
+    checks.push({ id: 'resolve', label: '取回资源', status: 'pass', detail: (pack.resources || []).length + ' 个资源已钉在具体版本' });
+    const fileCount = (pack.resources || []).reduce(function (total, resource) { return total + (resource.files || []).length; }, 0);
+    checks.push({ id: 'layout', label: '宿主落点', status: 'pass', detail: '按 ' + host + ' 写入 ' + fileCount + ' 个文件' });
+    const mcpCount = (pack.resources || []).filter(function (resource) { return resource.type === 'mcp'; }).length;
+    if (mcpCount) checks.push({ id: 'mcp', label: '工具服务', status: 'pass', detail: mcpCount + ' 个工具服务已注册' });
+    const revisionCount = (pack.resources || []).reduce(function (total, resource) { return total + revisionsOf(resource).length; }, 0);
+    if (revisionCount) checks.push({ id: 'revisions', label: '修订合并', status: 'pass', detail: revisionCount + ' 份修订已合入' });
+    checks.push({ id: 'integrity', label: '内容完整性', status: 'pass', detail: '知识文件与上游内容一致' });
+    const outcomes = (pack.resources || []).map(function (resource) {
+      return { resource: resource.name, detail: typeLabel(resource.type) + ' → ' + destinationFor(host, resource) };
+    });
+    return {
+      host: host,
+      ok: !fail,
+      ranAt: nowIso(),
+      fingerprint: fingerprint(pack),
+      planFingerprint: fnv(JSON.stringify({ host: host, resources: (pack.resources || []).map(function (resource) { return resource.instanceId; }), version: pack.version })),
+      checks: checks,
+      outcomes: outcomes
+    };
+  }
+
+  function destinationFor(host, resource) {
+    if (resource.type === 'mcp') {
+      if (host === 'dsh') return 'profiles/web/cordis.patch.yml';
+      if (host === 'claude-code') return '~/.claude.json';
+      if (host === 'codex') return 'config.toml';
+      if (host === 'opencode') return 'opencode.json';
+      return 'mcp.json';
+    }
+    if (resource.type === 'skill') return 'skills/' + resource.name;
+    if (resource.type === 'prompt') return 'prompts/' + ((resource.files || [])[0] ? resource.files[0].path : resource.name + '.md');
+    if (resource.type === 'tool2') return 'bin/' + resource.name;
+    return 'knowledge/' + ((resource.files || [])[0] ? resource.files[0].path : resource.name + '.md');
+  }
+
+  function proofResultHTML(pack, proof, readonly) {
+    const failed = (proof.checks || []).filter(function (check) { return check.status === 'fail'; });
+    const ready = verifiedHosts(pack).length === (pack.hosts || []).length;
+    const back = pack.sample ? '#/sample/' + encodeURIComponent(pack.id) : '#/pack/' + encodeURIComponent(pack.id);
+    return '<div class="proof-result' + (proof.ok ? ' is-ok' : ' is-bad') + '" data-testid="proof-result">' +
+      '<div class="result-head">' +
+        '<span class="result-icon">' + phIcon(proof.ok ? 'check' : 'alert') + '</span>' +
+        '<div><h2 class="result-title">' + (proof.ok ? esc(t('proof.pass', '通过')) : esc(t('proof.fail', '没通过'))) + '</h2>' +
+        '<p class="muted">' + (proof.ok ? '在 ' + esc(proof.host) + ' 上装好了。' : (failed[0] ? esc(failed[0].detail) : '有检查没过。')) + '</p></div>' +
+      '</div>' +
+      '<section class="proof-block"><h3>检查</h3><ul class="check-list">' +
+        (proof.checks || []).map(function (check) {
+          return '<li class="check-row ' + (check.status === 'pass' ? 'is-pass' : 'is-fail') + '">' +
+            '<span class="check-icon">' + phIcon(check.status === 'pass' ? 'check' : 'alert') + '</span>' +
+            '<span class="check-label">' + esc(check.label) + '</span>' +
+            '<span class="check-detail">' + esc(check.detail) + '</span></li>';
+        }).join('') +
+      '</ul></section>' +
+      '<section class="proof-block"><h3>装好之后</h3><ul class="outcome-list">' +
+        (proof.outcomes || []).map(function (outcome) {
+          return '<li><span class="outcome-name">' + esc(outcome.resource) + '</span><span class="mono">' + esc(outcome.detail) + '</span></li>';
+        }).join('') +
+      '</ul></section>' +
+      '<section class="proof-block"><h3>' + esc(t('proof.evidence', '证据')) + '</h3><dl class="evidence">' +
+        '<div class="evidence-row"><dt>' + esc(t('proof.fingerprint', '内容指纹')) + '</dt><dd><span class="mono">' + esc(proof.fingerprint || '') + '</span>' +
+          '<button class="link" type="button" data-action="copy-fingerprint" data-fp="' + esc(proof.fingerprint || '') + '">' + esc(t('proof.copy', '复制')) + '</button></dd></div>' +
+        '<div class="evidence-row"><dt>计划指纹</dt><dd class="mono">' + esc(proof.planFingerprint || '') + '</dd></div>' +
+        '<div class="evidence-row"><dt>宿主</dt><dd>' + esc(proof.host) + '</dd></div>' +
+        '<div class="evidence-row"><dt>时间</dt><dd>' + esc(proof.ranAt ? fmtDate(proof.ranAt) : '') + '</dd></div>' +
+      '</dl></section>' +
+      '<div class="receipt-actions">' +
+        '<a class="btn" href="' + back + '">' + esc(t('proof.back', '回到包')) + '</a>' +
+        (!readonly && ready ? '<a class="btn btn--primary" href="#/pack/' + encodeURIComponent(pack.id) + '/ship">' + phIcon('shield') + '<span>' + esc(t('proof.ship', '去发布')) + '</span></a>' : '') +
+        (!readonly ? '<button class="btn" type="button" data-action="proof-again">' + esc(t('proof.again', '再试一次')) + '</button>' : '') +
+        '<button class="btn btn--quiet" type="button" data-action="download-report" data-host="' + esc(proof.host) + '">' + esc(t('proof.downloadReport', '下载报告')) + '</button>' +
+      '</div>' +
+      (readonly ? '<p class="demo-note">示例证据 · 只读。复制成自己的包后可以重新试装。</p>' : '<p class="demo-note">演示环境：证据由本地数据生成；真实安装由 pal 执行。</p>') +
+    '</div>';
+  }
+
+  /* ---------------------------------------------------------------- ship */
+
+  function renderShipView(pack) {
+    if (!pack || pack.sample) return '';
+    const header = '<header class="proof-head"><a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a>' +
+      '<h1 class="proof-title">' + esc(t('ship.title', '出厂')) + '</h1><p class="lede">' + esc(t('ship.sub', '发布前，把证据、版本和变更说明放在一起。')) + '</p></header>';
+    if (pack.shipped && !isDirty(pack)) {
+      return '<section class="ship">' + header + shipReceiptHTML(pack) + '</section>';
+    }
+    const blockers = shipBlockerList(pack);
+    if (blockers.length) {
+      return '<section class="ship">' + header +
+        '<div class="ship-blocked" data-testid="ship-blocked"><div class="callout callout--warn"><div class="callout-head">' + phIcon('alert') + '<strong>还差一点</strong></div>' +
+          '<ul class="blocked-list">' + blockers.map(function (line) { return '<li>' + esc(line) + '</li>'; }).join('') + '</ul>' +
+          '<a class="btn btn--sm" href="#/pack/' + encodeURIComponent(pack.id) + '/proof">去试装</a></div></div></section>';
+    }
+    return '<section class="ship">' + header +
+      '<form class="ship-form" id="shipForm" data-form="ship" novalidate data-testid="ship-form">' +
+        '<div class="ship-summary"><div class="callout callout--ok"><div class="callout-head">' + phIcon('check') + '<strong>目标宿主都通过了</strong></div>' +
+          '<p>' + esc((pack.hosts || []).join('、')) + ' · 内容指纹 ' + esc(fingerprint(pack)) + '</p></div></div>' +
+        '<div class="field"><label class="field-label" for="shipVersion">' + esc(t('ship.version', '版本')) + '</label>' +
+          '<input class="input mono" id="shipVersion" name="version" value="' + esc(bumpPatch(pack.version)) + '"><p class="field-hint">语义化版本，例如 0.2.0。</p></div>' +
+        '<div class="field"><label class="field-label" for="shipSummary">' + esc(t('ship.summary', '变更说明')) + '</label>' +
+          '<textarea class="textarea" id="shipSummary" name="summary" rows="3" placeholder="' + esc(t('ship.summaryPlaceholder', '这次发布改了什么？')) + '"></textarea></div>' +
+        '<div class="field"><span class="field-label">' + esc(t('ship.license', '许可证')) + '</span>' +
+          '<p class="mono">' + esc(pack.license) + '</p>' +
+          '<p class="field-hint">在「编辑包信息」里改；改许可证要重新试装。</p></div>' +
+        '<div class="head-actions task-actions"><button class="btn btn--primary" type="submit" data-testid="ship-submit">' + phIcon('shield') + '<span>' + esc(t('ship.publish', '发布')) + '</span></button></div>' +
+        '<p class="demo-note">' + esc(t('ship.demoNote', '演示环境：包文件保存在本机；正式安装走 pal。')) + '</p>' +
+      '</form>' +
+    '</section>';
+  }
+
+  function shipBlockerList(pack) {
+    const out = [];
+    if (!(pack.resources || []).length) out.push('这个包还没有资源。');
+    const model = capabilityModel(pack);
+    if (model.gaps.length) out.push('还有 ' + model.gaps.length + ' 处能力断点。');
+    const fresh = verifiedHosts(pack);
+    const missing = (pack.hosts || []).filter(function (host) { return fresh.indexOf(host) < 0; });
+    if (missing.length) out.push('还没在 ' + missing.join('、') + ' 上试装通过。');
+    return out;
+  }
+
+  function shipReceiptHTML(pack) {
+    const shipped = pack.shipped;
+    const hosts = shipped.hosts && shipped.hosts.length ? shipped.hosts : verifiedHosts(pack);
+    return '<div class="receipt" data-testid="receipt">' +
+      '<div class="result-head"><span class="result-icon">' + phIcon('check') + '</span>' +
+        '<div><h2 class="receipt-title">' + esc(t('ship.published', '已发布')) + '</h2><p class="muted">' + esc(pack.title) + ' ' + esc(shipped.version) + '</p></div></div>' +
+      '<div class="ship-summary"><div class="callout callout--ok"><div class="callout-head">' + phIcon('shield') + '<strong>' + esc(hosts.join('、')) + '</strong></div>' +
+        '<p>' + esc(shipped.summary || '') + '</p></div></div>' +
+      '<dl class="evidence">' +
+        '<div class="evidence-row"><dt>内容指纹</dt><dd class="mono">' + esc(shipped.fingerprint) + '</dd></div>' +
+        '<div class="evidence-row"><dt>发布时间</dt><dd>' + esc(shipped.at ? fmtDate(shipped.at) : '') + '</dd></div>' +
+        '<div class="evidence-row"><dt>包文件</dt><dd class="mono">' + esc(shipped.fileName) + '</dd></div>' +
+      '</dl>' +
+      '<div class="receipt-actions">' +
+        '<button class="btn btn--primary" type="button" data-action="download-artifact" data-testid="download-artifact">' + phIcon('download') + '<span>' + esc(t('ship.download', '下载包文件')) + '</span></button>' +
+        '<a class="btn" href="#/pack/' + encodeURIComponent(pack.id) + '">' + esc(t('ship.back', '回到包')) + '</a>' +
+      '</div>' +
+      '<p class="demo-note">' + esc(t('ship.demoNote', '演示环境：包文件保存在本机；正式安装走 pal。')) + '</p>' +
+    '</div>';
+  }
+
+  function artifactName(pack, version) {
+    const slug = String(pack.slug || 'pack').replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '');
+    return slug + '-' + String(version || pack.version) + '.phub.json';
+  }
+
+  function artifactOf(pack) {
+    const revisions = {};
+    (pack.resources || []).forEach(function (resource) {
+      Object.keys(resource.revisions || {}).forEach(function (path) {
+        revisions[resource.id + '/' + path] = resource.revisions[path];
+      });
+    });
+    return {
+      apiVersion: 'packhub.dev/studio-preview/v0',
+      exportedAt: nowIso(),
+      manifest: {
+        name: pack.slug,
+        version: pack.version,
+        title: pack.title,
+        description: pack.promise,
+        license: pack.license,
+        hosts: pack.hosts
+      },
+      resources: (pack.resources || []).map(function (resource) {
+        return {
+          id: resource.id,
+          type: resource.type,
+          source: resource.source,
+          provides: resource.provides || [],
+          needs: resource.needs || [],
+          files: (resource.files || []).map(function (file) {
+            return { path: file.path, content: effectiveContent(resource, file.path) };
+          })
+        };
+      }),
+      revisions: revisions,
+      proof: pack.proofs ? (Object.values(pack.proofs)[0] || null) : null,
+      shipped: pack.shipped || null
+    };
+  }
+
+  /* ---------------------------------------------------------------- actions */
+
+  function go(hash) {
+    if (location.hash === hash) applyRoute();
+    else location.hash = hash;
+  }
+
+  function selectResource(id) {
+    const pack = currentPack();
+    if (!pack) return;
+    S.selected = id;
+    const aside = document.querySelector('.inspector');
+    if (aside) aside.innerHTML = inspector(pack, !!pack.sample);
+    $$('.resource-card').forEach(function (card) {
+      card.classList.toggle('is-selected', card.getAttribute('data-res') === S.selected);
+    });
+    if (!isWide()) {
+      const resource = resourceById(pack, id);
+      if (resource) openResourceDialog(pack, resource);
+    }
+  }
+
+  function openResourceDialog(pack, resource) {
+    const sample = !!pack.sample;
     openDialog({
-      title: t('cap.title', '编辑能力') + ' · ' + (resource.label || resource.name),
-      sub: t('cap.sub', '这是这个包怎么接线的唯一入口。'),
-      body: body,
-      foot: '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>' +
-        '<button class="btn btn--primary" type="submit" form="capForm">' + esc(t('common.save', '保存')) + '</button>'
+      title: resource.name,
+      sub: typeLabel(resource.type) + ' · ' + resource.source.label,
+      body: '<div class="inspector inspector--dialog">' + resourceInspector(pack, resource, sample, { hideHead: true }) + '</div>',
+      foot: '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.close', '关闭')) + '</button>'
     });
   }
 
-  function updateCapabilities(form, pack, resource) {
-    const provides = parseTokens(form.querySelector('#capProvides').value);
-    const needs = parseTokens(form.querySelector('#capNeeds').value);
+  function focusGaps() {
+    const target = document.querySelector('[data-testid="gap-callout"]');
+    if (!target) { toast('现在没有断点。'); return; }
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const button = target.querySelector('button');
+    if (button) button.focus();
+  }
+
+  function openEditor(resourceId, path, mode) {
+    const pack = currentPack();
+    if (!pack || pack.sample) return;
+    if (resourceId) S.selected = resourceId;
+    S.editorPath = path || null;
+    S.editorMode = mode || 'mine';
+    closeDialog();
+    go('#/pack/' + encodeURIComponent(pack.id) + '/content/' + encodeURIComponent(resourceId));
+    requestAnimationFrame(function () { const area = document.getElementById('editorMine'); if (area) area.focus(); });
+  }
+
+  function revertRevision(resourceId, path) {
+    const pack = currentPack();
+    if (!pack || pack.sample) return;
+    const resource = resourceById(pack, resourceId);
+    if (!resource || !resource.revisions) return;
+    delete resource.revisions[path];
+    pack.updatedAt = nowIso();
+    saveNow();
+    render();
+    toast('已撤销这份修订');
+  }
+
+  function duplicatePack(pack, stay) {
+    const copy = clone(pack);
+    copy.id = uid('pack');
+    copy.sample = false;
+    copy.title = pack.title + ' 副本';
+    copy.slug = uniqueSlug('you/' + (slugify(pack.title) || 'pack'));
+    copy.proofs = {};
+    copy.shipped = null;
+    copy.createdAt = nowIso();
+    copy.updatedAt = nowIso();
+    copy.resources = (copy.resources || []).map(function (resource) {
+      return Object.assign({}, resource, { instanceId: uid('r'), revisions: resource.revisions || {} });
+    });
+    S.packs.push(copy);
+    saveNow();
+    clearToasts();
+    if (stay) {
+      render();
+      toast('已复制一份');
+      return;
+    }
+    go('#/pack/' + encodeURIComponent(copy.id));
+    toast('已复制一份');
+  }
+
+  function deletePack(pack) {
+    confirmDialog({
+      title: '删除 ' + pack.title + '？',
+      body: '这个包和它的修订会从这台机器上删除。示例不受影响。',
+      confirmLabel: '删除',
+      danger: true,
+      onConfirm: function () {
+        S.packs = S.packs.filter(function (item) { return item.id !== pack.id; });
+        saveNow();
+        clearToasts();
+        if (S.route.id === pack.id) go('#/');
+        else render();
+        toast('已删除');
+      }
+    });
+  }
+
+  function exportDraft(pack) {
+    downloads(artifactName(pack, pack.version).replace(/\.phub\.json$/, '.draft.json'), JSON.stringify(artifactOf(pack), null, 2));
+    clearToasts();
+    toast('草稿已导出');
+  }
+
+  function copySample(sampleId) {
+    const sample = S.samples.find(function (item) { return item.id === sampleId; });
+    if (!sample) return;
+    const copy = clone(sample);
+    copy.id = uid('pack');
+    copy.sample = false;
+    copy.slug = uniqueSlug('you/' + (String(sample.slug || 'sample').split('/').pop() || 'sample'));
+    copy.proofs = {};
+    copy.shipped = null;
+    copy.createdAt = nowIso();
+    copy.updatedAt = nowIso();
+    copy.resources = (copy.resources || []).map(function (resource) {
+      return Object.assign({}, resource, { instanceId: uid('r'), revisions: resource.revisions || {} });
+    });
+    S.packs.push(copy);
+    saveNow();
+    go('#/pack/' + encodeURIComponent(copy.id));
+    toast('已复制，可以开始改');
+  }
+
+  function uniqueSlug(base) {
+    let slug = base;
+    let index = 2;
+    while (S.packs.some(function (pack) { return pack.slug === slug; })) {
+      slug = base + '-' + index;
+      index += 1;
+    }
+    return slug;
+  }
+
+  function resetDemo() {
+    try { localStorage.removeItem(STORE_KEY); } catch (error) { /* ignore */ }
+    S.packs = [];
+    hydrateSamples();
+    S.selected = null;
+    if (location.hash !== '#/') location.hash = '#/';
+    else render();
+    toast('演示数据已重置');
+  }
+
+  function resolveRef() {
+    const state = S.importState;
+    if (!state) return;
+    const input = document.getElementById('refInput');
+    const value = (input && input.value.trim()) || state.refValue || '';
+    state.refValue = value;
+    const item = resolveRefValue(value);
+    if (!item) {
+      state.refError = '演示环境只解析示例引用。';
+      renderImport(S.dialog);
+      return;
+    }
+    state.selected = clone(item);
+    state.editable = true;
+    state.step = 'detail';
+    state.refError = '';
+    renderImport(S.dialog);
+  }
+
+  /* ---------------------------------------------------------------- events */
+
+  function closeMenus() {
+    $$('details[data-menu][open]').forEach(function (details) { details.open = false; });
+  }
+
+  function onClick(event) {
+    const close = event.target.closest('[data-close]');
+    if (close) { event.preventDefault(); closeDialog(); return; }
+    const confirm = event.target.closest('[data-confirm]');
+    if (confirm) {
+      event.preventDefault();
+      const action = S.confirm;
+      closeDialog();
+      if (action) action();
+      return;
+    }
+    const element = event.target.closest('[data-action]');
+    if (!element) {
+      if (!event.target.closest('details[data-menu]')) closeMenus();
+      return;
+    }
+    const action = element.getAttribute('data-action');
+    if (action === 'scroll-examples') {
+      event.preventDefault();
+      const examples = document.getElementById('examples');
+      if (examples) examples.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    if (element.tagName === 'BUTTON' || element.tagName === 'SUMMARY') event.preventDefault();
+    const pack = currentPack();
+    const id = element.getAttribute('data-id');
+    const packId = element.getAttribute('data-pack-id');
+    const targetPack = packId ? findPack(packId) : pack;
+    const resourceId = element.getAttribute('data-res');
+    const path = element.getAttribute('data-path');
+    const host = element.getAttribute('data-host');
+    switch (action) {
+      case 'toggle-theme':
+        S.theme = S.theme === 'dark' ? 'light' : 'dark';
+        if (new URLSearchParams(location.search).has('theme')) {
+          const url = new URL(location.href);
+          url.searchParams.delete('theme');
+          history.replaceState(null, '', url.pathname + (url.search || '') + url.hash);
+        }
+        saveNow();
+        updateChrome();
+        break;
+      case 'new-pack':
+        newPackDialog();
+        break;
+      case 'reset-demo':
+        confirmDialog({ title: '重置演示数据？', body: '本机的包和修订会清空，示例会重新加载。', confirmLabel: '重置', danger: true, onConfirm: resetDemo });
+        break;
+      case 'select-resource':
+        if (id) selectResource(id);
+        break;
+      case 'open-editor':
+        openEditor(resourceId || (pack && S.selected), path, element.getAttribute('data-mode'));
+        break;
+      case 'import-open':
+        openImport({ source: element.getAttribute('data-source') || 'library', need: element.getAttribute('data-need') || null });
+        break;
+      case 'focus-gaps':
+        focusGaps();
+        break;
+      case 'home-view':
+        S.home.view = element.getAttribute('data-view') === 'grid' ? 'grid' : 'list';
+        save();
+        renderHomeList();
+        break;
+      case 'clear-home-filters':
+        clearHomeFilters();
+        break;
+      case 'edit-pack':
+        if (pack) editPackDialog(pack);
+        break;
+      case 'duplicate-pack':
+        if (targetPack) duplicatePack(targetPack, S.route.name === 'home');
+        break;
+      case 'delete-pack':
+        if (targetPack) deletePack(targetPack);
+        break;
+      case 'export-draft':
+        if (targetPack) exportDraft(targetPack);
+        break;
+      case 'copy-sample':
+        copySample(id || (pack && pack.id));
+        break;
+      case 'revert-revision':
+        if (resourceId && path) revertRevision(resourceId, path);
+        break;
+      case 'editor-file':
+        if (path) { S.editorPath = path; render(); focusEditor(); }
+        break;
+      case 'editor-mode':
+        S.editorMode = element.getAttribute('data-mode') || 'mine';
+        render();
+        requestAnimationFrame(function () {
+          const button = document.querySelector('.editor-segmented [data-mode="' + S.editorMode + '"]');
+          if (button) button.focus();
+          else focusEditor();
+        });
+        break;
+      case 'proof-host':
+        if (host) { S.proofHost = host; S.proofResultHost = null; render(); }
+        break;
+      case 'start-proof':
+      case 'proof-again':
+        startProof();
+        break;
+      case 'cancel-proof':
+        cancelProof();
+        break;
+      case 'download-report':
+        if (pack) {
+          const proof = host && pack.proofs ? pack.proofs[host] : (pack.proofs ? Object.values(pack.proofs)[0] : null);
+          if (proof) downloads(artifactName(pack, pack.version).replace(/\.phub\.json$/, '-' + (proof.host || 'proof') + '.json'), JSON.stringify(proof, null, 2));
+        }
+        break;
+      case 'copy-fingerprint':
+        copyText(element.getAttribute('data-fp') || '');
+        break;
+      case 'copy-ref':
+        copyText(element.getAttribute('data-ref') || '');
+        break;
+      case 'edit-capabilities':
+        if (pack && !pack.sample && resourceId) {
+          const resource = resourceById(pack, resourceId);
+          if (resource) editCapabilitiesDialog(pack, resource);
+        }
+        break;
+      case 'remove-resource':
+        if (pack && !pack.sample && resourceId) {
+          const resource = resourceById(pack, resourceId);
+          if (!resource) break;
+          const revisions = revisionsOf(resource).length;
+          confirmDialog({
+            title: '移除 ' + resource.name + '？',
+            body: revisions ? '这个资源上的 ' + revisions + ' 份修订会一起移除。' : '这个资源会从包里移除。',
+            confirmLabel: '移除',
+            danger: true,
+            onConfirm: function () {
+              pack.resources = (pack.resources || []).filter(function (item) { return item.instanceId !== resource.instanceId; });
+              pack.updatedAt = nowIso();
+              S.selected = null;
+              saveNow();
+              render();
+              toast('已移除 ' + resource.name);
+            }
+          });
+        }
+        break;
+      case 'download-artifact':
+        if (pack) {
+          const version = pack.shipped ? pack.shipped.version : pack.version;
+          downloads(artifactName(pack, version), JSON.stringify(artifactOf(pack), null, 2));
+          toast('包文件已生成');
+        }
+        break;
+      case 'import-source':
+        if (S.importState) {
+          S.importState.source = element.getAttribute('data-source') || 'library';
+          S.importState.step = 'list';
+          S.importState.selected = null;
+          renderImport(S.dialog);
+        }
+        break;
+      case 'import-item':
+        if (S.importState) {
+          const item = (D.catalog || []).find(function (entry) { return entry.id === element.getAttribute('data-id'); });
+          if (item) {
+            S.importState.selected = clone(item);
+            S.importState.editable = false;
+            S.importState.step = 'detail';
+            renderImport(S.dialog);
+          }
+        }
+        break;
+      case 'import-back':
+        if (S.importState) {
+          S.importState.step = 'list';
+          S.importState.selected = null;
+          renderImport(S.dialog);
+        }
+        break;
+      case 'import-add':
+        addImportedResource();
+        break;
+      case 'import-clear-need':
+        if (S.importState) { S.importState.need = null; renderImport(S.dialog); }
+        break;
+      case 'pick-folder':
+        { const input = document.getElementById('localFolder'); if (input) input.click(); }
+        break;
+      case 'pick-files':
+        { const input = document.getElementById('localFiles'); if (input) input.click(); }
+        break;
+      case 'resolve-ref':
+        resolveRef();
+        break;
+      case 'ref-example':
+        if (S.importState) {
+          S.importState.refValue = element.getAttribute('data-ref') || '';
+          const input = document.getElementById('refInput');
+          if (input) input.value = S.importState.refValue;
+          resolveRef();
+        }
+        break;
+      default:
+        break;
+    }
+    closeMenus();
+  }
+
+  function onSubmit(event) {
+    const form = event.target.closest('form[data-form]');
+    if (!form) return;
+    event.preventDefault();
+    const kind = form.getAttribute('data-form');
+    if (kind === 'new-pack') submitNewPack(form);
+    else if (kind === 'edit-pack') submitEditPack(form);
+    else if (kind === 'capabilities') submitCapabilities(form);
+    else if (kind === 'ship') submitShip(form);
+  }
+
+  function submitNewPack(form) {
+    clearFormError(form);
+    const data = new FormData(form);
+    const title = String(data.get('title') || '').trim();
+    const promise = String(data.get('promise') || '').trim();
+    const hosts = data.getAll('hosts');
+    if (!title) { setFormError(form, '给它一个名字。'); const input = form.querySelector('#npTitle'); if (input) input.focus(); return; }
+    if (!promise) { setFormError(form, '写一句它让 agent 多会做什么。'); const input = form.querySelector('#npPromise'); if (input) input.focus(); return; }
+    if (!hosts.length) { setFormError(form, '至少选一个宿主。'); return; }
+    const base = slugify(title) || 'pack-' + Math.random().toString(36).slice(2, 6);
+    const pack = {
+      id: uid('pack'),
+      sample: false,
+      title: title,
+      slug: uniqueSlug('you/' + base),
+      promise: promise,
+      version: '0.1.0',
+      license: 'MIT',
+      hosts: hosts,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+      resources: [],
+      proofs: {},
+      shipped: null
+    };
+    S.packs.push(pack);
+    saveNow();
+    closeDialog();
+    go('#/pack/' + encodeURIComponent(pack.id));
+    toast('包已创建');
+  }
+
+  function submitEditPack(form) {
+    const pack = currentPack();
+    if (!pack) return;
+    clearFormError(form);
+    const data = new FormData(form);
+    const title = String(data.get('title') || '').trim();
+    const promise = String(data.get('promise') || '').trim();
+    const slug = String(data.get('slug') || '').trim();
+    const hosts = data.getAll('hosts');
+    const license = String(data.get('license') || 'MIT');
+    if (!title) { setFormError(form, '标题不能空。'); return; }
+    if (!promise) { setFormError(form, '承诺不能空。'); return; }
+    if (!SLUG_RE.test(slug)) { setFormError(form, '标识要写成 owner/name，小写和连字符。'); return; }
+    if (S.packs.some(function (item) { return item.id !== pack.id && item.slug === slug; })) { setFormError(form, '这个标识已经被另一个包用了。'); return; }
+    if (!hosts.length) { setFormError(form, '至少选一个宿主。'); return; }
+    pack.title = title;
+    pack.promise = promise;
+    pack.slug = slug;
+    pack.hosts = hosts;
+    pack.license = license;
+    pack.updatedAt = nowIso();
+    saveNow();
+    closeDialog();
+    render();
+    toast('已保存');
+  }
+
+  function submitCapabilities(form) {
+    const pack = currentPack();
+    if (!pack || pack.sample) return;
+    const resource = resourceById(pack, form.getAttribute('data-res'));
+    if (!resource) return;
+    clearFormError(form);
+    const data = new FormData(form);
+    const provides = parseTokens(data.get('provides'));
+    const needs = parseTokens(data.get('needs'));
     const tokenError = validateTokens(provides) || validateTokens(needs);
     if (tokenError) { setFormError(form, tokenError); return; }
     if (wouldCycle(pack, resource.instanceId, provides, needs)) {
-      setFormError(form, t('cap.cycle', '这样接会成环。'));
+      setFormError(form, '这组接线会成环。先拆掉一条需要。');
       return;
     }
     resource.provides = provides;
@@ -2256,384 +2445,161 @@
     saveNow();
     closeDialog();
     render();
-    toast(t('cap.saved', '能力已保存。'));
+    const gaps = capabilityModel(pack).gaps.length;
+    toast(gaps ? '已保存 · 还有 ' + gaps + ' 处断点' : '已保存');
   }
 
-  /* ---------------------------------------------------------------- selection + actions */
-
-  function selectResource(id) {
+  function submitShip(form) {
     const pack = currentPack();
     if (!pack) return;
-    S.selected = id;
-    if (isWide()) {
-      const aside = document.querySelector('.inspector');
-      if (aside) aside.innerHTML = inspector(pack, !!pack.sample);
-      $$('.resource-card').forEach(function (card) {
-        card.classList.toggle('is-selected', card.getAttribute('data-res') === S.selected);
-      });
-    } else {
-      const resource = resourceById(pack, id);
-      if (resource) openResourceDialog(pack, resource);
-    }
-  }
-
-  function openResourceDialog(pack, resource) {
-    openDialog({
-      title: resource.label || resource.name,
-      sub: typeLabel(resource.type) + ' · ' + resource.source.label,
-      body: '<div class="inspector inspector--dialog">' + resourceInspector(pack, resource, !!pack.sample, { hideHead: true }) + '</div>',
-      foot: '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.close', '关闭')) + '</button>'
-    });
-  }
-
-  function copyText(text, message) {
-    const done = function () { toast(message || t('common.copied', '已复制')); };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(fallback);
-    } else {
-      fallback();
-    }
-    function fallback() {
-      try {
-        const area = document.createElement('textarea');
-        area.value = text;
-        area.setAttribute('readonly', 'readonly');
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand('copy');
-        area.remove();
-        done();
-      } catch (error) {
-        toast(t('common.copyFail', '复制失败'), 'error');
-      }
-    }
-  }
-
-  function copyRef(ref) { copyText(ref, t('common.copied', '已复制')); }
-
-  function duplicatePack(pack) {
-    if (!pack || pack.sample) return;
-    const copy = clone(pack);
-    copy.id = uid('pack');
-    copy.sample = false;
-    copy.title = pack.title + ' 副本';
-    copy.slug = uniqueSlugFrom(slugBase(pack.title, pack.slug), S.packs, copy.id);
-    copy.resources = (copy.resources || []).map(function (resource) {
-      return Object.assign({}, resource, { instanceId: uid('r'), revisions: clone(resource.revisions || {}) });
-    });
-    copy.rehearsals = {};
-    copy.submitted = null;
-    copy.createdAt = nowIso();
-    copy.updatedAt = nowIso();
-    S.packs.push(copy);
-    saveNow();
-    go('#/pack/' + encodeURIComponent(copy.id));
-    toast(t('toast.duplicated', '复制了一份。'));
-  }
-
-  function copySample(sampleId) {
-    const sample = S.samples.filter(function (item) { return item.id === sampleId; })[0] || (S.route.name === 'sample' ? findPack(sampleId) : null);
-    if (!sample) return;
-    const pack = clone(sample);
-    pack.id = uid('pack');
-    pack.sample = false;
-    pack.title = sample.title;
-    pack.slug = uniqueSlugFrom(slugBase(sample.title, sample.slug), S.packs, pack.id);
-    pack.resources = (pack.resources || []).map(function (resource) {
-      return Object.assign({}, resource, { instanceId: uid('r'), revisions: clone(resource.revisions || {}) });
-    });
-    pack.rehearsals = {};
-    pack.submitted = null;
-    pack.createdAt = nowIso();
-    pack.updatedAt = nowIso();
-    S.packs.push(pack);
-    saveNow();
-    go('#/pack/' + encodeURIComponent(pack.id));
-    toast(t('toast.copiedSample', '已复制，可以开始改。'));
-  }
-
-  function deletePack(pack) {
-    if (!pack || pack.sample) return;
+    clearFormError(form);
+    const data = new FormData(form);
+    const version = String(data.get('version') || '').trim();
+    const summary = String(data.get('summary') || '').trim();
+    const license = String(data.get('license') || pack.license);
+    if (!SEMVER_RE.test(version)) { setFormError(form, '版本要写成 0.2.0 这样。'); return; }
+    if (!summary) { setFormError(form, '写一句这次发布改了什么。'); return; }
+    const fresh = verifiedHosts(pack);
+    if (fresh.length !== (pack.hosts || []).length) { setFormError(form, '还有宿主没有通过试装。'); return; }
     confirmDialog({
-      title: t('workspace.delete', '删除'),
-      body: t('workspace.deleteConfirm', '删掉这个包、它的资源和改动、排练记录。不能撤销。'),
-      danger: true,
-      confirmLabel: t('common.delete', '删除'),
+      title: '发布 ' + pack.title + ' ' + version + '？',
+      body: '目标宿主：' + (pack.hosts || []).join('、') + '。\n版本：' + version + '。\n变更说明：' + summary,
+      confirmLabel: '发布',
       onConfirm: function () {
-        S.packs = S.packs.filter(function (item) { return item.id !== pack.id; });
-        saveNow();
-        go('#/');
-        toast(t('toast.deleted', '已删除。'));
-      }
-    });
-  }
-
-  function removeResource(pack, resource) {
-    if (!pack || pack.sample || !resource) return;
-    confirmDialog({
-      title: t('inspector.remove', '从包里移除'),
-      body: t('inspector.removeConfirm', '移除它，连同你在这个资源上的改动。'),
-      danger: true,
-      confirmLabel: t('common.remove', '移除'),
-      onConfirm: function () {
-        pack.resources = (pack.resources || []).filter(function (item) { return item.instanceId !== resource.instanceId; });
+        pack.version = version;
+        pack.license = license;
         pack.updatedAt = nowIso();
-        if (S.selected === resource.instanceId) S.selected = null;
+        pack.shipped = {
+          version: version,
+          summary: summary,
+          at: nowIso(),
+          fingerprint: fingerprint(pack),
+          stateFingerprint: stateFingerprint(pack),
+          hosts: fresh,
+          fileName: artifactName(pack, version)
+        };
         saveNow();
         render();
-        toast(t('toast.removed', '已移除。'));
+        toast('已发布 ' + version);
       }
     });
-  }
-
-  function resetDemo() {
-    confirmDialog({
-      title: t('home.reset', '重置演示数据'),
-      body: t('home.resetConfirm', '所有包、改动和排练记录都会清掉，回到初始状态。不能撤销。'),
-      danger: true,
-      confirmLabel: t('home.reset', '重置'),
-      onConfirm: function () {
-        try { localStorage.removeItem(STORE_KEY); } catch (error) { /* ignore */ }
-        S.packs = [];
-        hydrateSamples();
-        saveNow();
-        go('#/');
-        toast(t('toast.reset', '演示数据已重置。'));
-      }
-    });
-  }
-
-  function clearHomeFilters() {
-    S.home.query = '';
-    S.home.status = 'all';
-    save();
-    render();
-  }
-
-  function renderHomeList() {
-    const root = document.getElementById('packList');
-    if (!root) return;
-    root.innerHTML = packListHTML(visiblePacks());
-  }
-
-  function scrollExamples() {
-    const target = document.getElementById('examples');
-    if (!target) return;
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const first = target.querySelector('.sample-card');
-    if (first) first.focus({ preventScroll: true });
-  }
-
-  function toggleTheme() {
-    S.theme = S.theme === 'dark' ? 'light' : 'dark';
-    updateChrome();
-    saveNow();
-  }
-
-  /* ---------------------------------------------------------------- events */
-
-  function onClick(event) {
-    const closeButton = event.target.closest('[data-close]');
-    if (closeButton) { closeDialog(); return; }
-    const confirmButton = event.target.closest('[data-confirm]');
-    if (confirmButton) {
-      const run = S.confirm;
-      closeDialog();
-      if (run) run();
-      return;
-    }
-    const target = event.target.closest('[data-action]');
-    if (!target) return;
-    const action = target.getAttribute('data-action');
-    const pack = currentPack();
-
-    if (action === 'scroll-examples') {
-      event.preventDefault();
-      scrollExamples();
-      return;
-    }
-    if (action === 'toggle-theme') { toggleTheme(); return; }
-    if (action === 'new-pack') { newPackDialog(); return; }
-    if (action === 'reset-demo') { resetDemo(); return; }
-    if (action === 'clear-home-filters') { clearHomeFilters(); return; }
-    if (action === 'copy-value') { copyValue(target.getAttribute('data-value') || ''); return; }
-
-    if (!pack) return;
-
-    if (action === 'edit-pack') { editPackDialog(pack); return; }
-    if (action === 'duplicate-pack') { duplicatePack(pack); return; }
-    if (action === 'delete-pack') { deletePack(pack); return; }
-    if (action === 'copy-sample') { copySample(target.getAttribute('data-id') || pack.id); return; }
-    if (action === 'select-resource') { selectResource(target.getAttribute('data-id')); return; }
-    if (action === 'copy-ref') { copyRef(target.getAttribute('data-ref') || ''); return; }
-
-    if (action === 'open-editor') {
-      openEditor(target.getAttribute('data-res'), target.getAttribute('data-path'), target.getAttribute('data-mode'));
-      return;
-    }
-    if (action === 'editor-file') { S.editorPath = target.getAttribute('data-path'); render(); requestAnimationFrame(function () { const area = document.getElementById('editorMine'); if (area) area.focus(); }); return; }
-    if (action === 'editor-mode') {
-      S.editorMode = target.getAttribute('data-mode') || 'edit';
-      render();
-      requestAnimationFrame(function () { const area = document.getElementById('editorMine'); if (area && S.editorMode !== 'diff') area.focus(); });
-      return;
-    }
-    if (action === 'revert-revision') { revertRevision(target.getAttribute('data-res'), target.getAttribute('data-path')); return; }
-    if (action === 'edit-capabilities') {
-      const resource = resourceById(pack, target.getAttribute('data-res'));
-      if (resource) editCapabilitiesDialog(pack, resource);
-      return;
-    }
-    if (action === 'remove-resource') {
-      const resource = resourceById(pack, target.getAttribute('data-res'));
-      if (resource) removeResource(pack, resource);
-      return;
-    }
-
-    if (action === 'import-open') {
-      openImport({ source: target.getAttribute('data-source') || 'library', need: target.getAttribute('data-need') || null });
-      return;
-    }
-    if (action === 'import-source') {
-      S.importState.source = target.getAttribute('data-source');
-      S.importState.step = 'list';
-      S.importState.selected = null;
-      S.importState.editable = false;
-      S.importState.refError = '';
-      renderImport(S.dialog);
-      return;
-    }
-    if (action === 'import-item') {
-      const item = (D.catalog || []).filter(function (entry) { return entry.id === target.getAttribute('data-id'); })[0];
-      if (!item) return;
-      S.importState.selected = item;
-      S.importState.editable = false;
-      S.importState.step = 'detail';
-      renderImport(S.dialog);
-      return;
-    }
-    if (action === 'import-back') {
-      S.importState.step = 'list';
-      S.importState.selected = null;
-      S.importState.editable = false;
-      renderImport(S.dialog);
-      return;
-    }
-    if (action === 'import-add') { addImportedResource(); return; }
-    if (action === 'import-clear-need') { S.importState.need = null; renderImport(S.dialog); return; }
-    if (action === 'pick-folder') { const input = document.getElementById('localFolder'); if (input) input.click(); return; }
-    if (action === 'pick-files') { const input = document.getElementById('localFiles'); if (input) input.click(); return; }
-    if (action === 'resolve-ref') {
-      const input = document.getElementById('refInput');
-      const value = input ? input.value : S.importState.refValue;
-      const item = resolveRefValue(value);
-      if (!item) { S.importState.refError = t('import.resolveFail', '演示环境只解析示例引用。'); renderImport(S.dialog); return; }
-      S.importState.selected = item;
-      S.importState.editable = false;
-      S.importState.step = 'detail';
-      renderImport(S.dialog);
-      return;
-    }
-    if (action === 'ref-example') {
-      const ref = target.getAttribute('data-ref');
-      S.importState.refValue = ref;
-      const item = resolveRefValue(ref);
-      if (item) {
-        S.importState.selected = item;
-        S.importState.editable = false;
-        S.importState.step = 'detail';
-      }
-      renderImport(S.dialog);
-      return;
-    }
-
-    if (action === 'start-rehearsal') { startRehearsal(); return; }
-    if (action === 'cancel-rehearsal') { cancelRehearsal(); return; }
-    if (action === 'rehearsal-host') {
-      const host = target.getAttribute('data-host');
-      S.rehearsalHost = host;
-      S.rehearsalResultHost = rehearsalOf(pack, host) ? host : null;
-      render();
-      return;
-    }
-    if (action === 'download-artifact') { downloadArtifact(); return; }
-  }
-
-  function onSubmit(event) {
-    const form = event.target;
-    if (!form || !form.matches || !form.matches('form')) return;
-    if (form.id === 'newPackForm') { event.preventDefault(); createPack(form); return; }
-    if (form.id === 'editPackForm') {
-      event.preventDefault();
-      const pack = currentPack();
-      if (pack) updatePack(form, pack);
-      return;
-    }
-    if (form.id === 'handoffForm') { event.preventDefault(); submitHandoff(form); return; }
-    if (form.id === 'capForm') {
-      event.preventDefault();
-      const pack = currentPack();
-      const resource = pack ? resourceById(pack, form.getAttribute('data-res')) : null;
-      if (pack && resource) updateCapabilities(form, pack, resource);
-      return;
-    }
   }
 
   function onInput(event) {
     const target = event.target;
-    if (!target || !target.id) return;
-    if (target.id === 'editorMine') { onEditorInput(target); return; }
-    if (target.id === 'homeSearch') { S.home.query = target.value; renderHomeList(); return; }
-    if (target.id === 'importSearch') {
-      if (!S.importState) return;
+    if (target.id === 'homeSearch') {
+      S.home.query = target.value;
+      renderHomeList();
+    } else if (target.id === 'editorMine') onEditorInput(target);
+    else if (target.id === 'importSearch' && S.importState) {
       S.importState.query = target.value;
-      renderImport(S.dialog);
-      return;
-    }
-    if (target.id === 'refInput') { if (S.importState) S.importState.refValue = target.value; return; }
-    if (target.id === 'handoffVersion') {
-      const id = document.getElementById('handoffIdVersion');
-      if (id) id.textContent = target.value;
-      return;
+      const list = document.getElementById('importList');
+      if (list) list.innerHTML = importListHTML();
+    } else if (target.id === 'refInput' && S.importState) {
+      S.importState.refValue = target.value;
     }
   }
 
   function onChange(event) {
     const target = event.target;
-    if (!target || !target.id) return;
     if (target.id === 'homeStatus') {
       S.home.status = target.value;
       save();
-      S.focusNext = '#homeStatus';
-      render();
-      return;
-    }
-    if (target.id === 'importType') {
-      if (!S.importState) return;
+      renderHomeList();
+    } else if (target.id === 'homeHost') {
+      S.home.host = target.value;
+      save();
+      renderHomeList();
+    } else if (target.id === 'homeSort') {
+      S.home.sort = target.value;
+      save();
+      renderHomeList();
+    } else if (target.id === 'localFolder' || target.id === 'localFiles') {
+      void readLocalFiles(target.files);
+      target.value = '';
+    } else if (target.id === 'importType' && S.importState && document.getElementById('importList')) {
       S.importState.type = target.value;
-      renderImport(S.dialog);
-      return;
-    }
-    if (target.id === 'localFolder' || target.id === 'localFiles') {
-      readLocalFiles(target.files);
-      return;
+      const list = document.getElementById('importList');
+      if (list) list.innerHTML = importListHTML();
     }
   }
 
   function onKeydown(event) {
+    if (event.key === 'Tab' && S.dialog && S.dialog.open) {
+      const focusable = $$('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', S.dialog)
+        .filter(function (element) { return element.getClientRects().length > 0; });
+      if (focusable.length) {
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (!S.dialog.contains(active)) {
+          event.preventDefault();
+          first.focus();
+          return;
+        }
+        if (event.shiftKey && active === first) {
+          event.preventDefault();
+          last.focus();
+          return;
+        }
+        if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+          return;
+        }
+      }
+    }
+    if (event.key === 'Escape') { closeMenus(); return; }
+    const segmented = event.target.closest('.segmented');
+    if (!segmented) return;
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    const nav = event.target.closest ? event.target.closest('.modes') : null;
-    if (!nav) return;
-    const tabs = $$('.mode-tab', nav);
-    const current = tabs.filter(function (tab) { return tab.getAttribute('aria-current') === 'page'; })[0] || tabs[0];
-    const index = tabs.indexOf(current);
-    const next = event.key === 'ArrowLeft' ? index - 1 : index + 1;
-    if (next < 0 || next >= tabs.length) return;
+    const buttons = $$('button', segmented).filter(function (button) { return !button.disabled; });
+    const index = buttons.indexOf(event.target);
     event.preventDefault();
-    S.focusNext = '.mode-tab[data-mode="' + tabs[next].getAttribute('data-mode') + '"]';
-    go(tabs[next].getAttribute('href'));
+    const next = index < 0
+      ? buttons[0]
+      : buttons[(index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length];
+    if (next) { if (segmented.closest('.dialog')) S.focusSegmented = true; next.focus(); next.click(); }
+  }
+
+  function focusEditor() {
+    requestAnimationFrame(function () { const area = document.getElementById('editorMine'); if (area) area.focus(); });
+  }
+
+  /* ---------------------------------------------------------------- router + boot */
+
+  function parseRoute() {
+    const raw = (location.hash || '#/').replace(/^#\/?/, '');
+    const parts = raw.split('/').filter(Boolean).map(function (part) {
+      try { return decodeURIComponent(part); } catch (error) { return part; }
+    });
+    if (!parts.length) return { name: 'home', key: 'home' };
+    if (parts[0] === 'pack' && parts[1]) {
+      const id = parts[1];
+      if (parts[2] === 'content' && parts[3]) return { name: 'editor', id: id, rid: parts[3], key: 'editor:' + id + ':' + parts[3] };
+      if (parts[2] === 'proof') return { name: 'proof', id: id, key: 'proof:' + id };
+      if (parts[2] === 'ship') return { name: 'ship', id: id, key: 'ship:' + id };
+      return { name: 'workspace', id: id, key: 'pack:' + id };
+    }
+    if (parts[0] === 'sample' && parts[1]) {
+      const id = parts[1];
+      if (parts[2] === 'proof') return { name: 'sampleProof', id: id, key: 'sample-proof:' + id };
+      return { name: 'sample', id: id, key: 'sample:' + id };
+    }
+    return { name: 'home', key: 'home' };
+  }
+
+  function applyRoute() {
+    if (S.verify) { S.verify.cancelled = true; S.verify = null; }
+    closeDialog();
+    clearToasts();
+    saveNow();
+    S.route = parseRoute();
+    if (S.route.name !== 'editor') S.editorMode = 'mine';
+    S.selected = null;
+    S.proofHost = null;
+    S.proofResultHost = null;
+    render();
   }
 
   function resize() {
@@ -2646,15 +2612,7 @@
     }
   }
 
-  /* ---------------------------------------------------------------- boot */
-
   function boot() {
-    const main = document.getElementById('main');
-    if (!window.PH_LIB || typeof window.PH_LIB.contentHashOf !== 'function') {
-      console.error('Packhub Studio: lib.js 未加载');
-      if (main) main.innerHTML = '<section class="fatal"><h1>Studio 没起来</h1><p>lib.js 没有加载。检查 app/lib.js 是否存在。</p></section>';
-      return;
-    }
     loadState();
     const themeParam = new URLSearchParams(location.search).get('theme');
     if (themeParam === 'light' || themeParam === 'dark') S.theme = themeParam;
@@ -2679,11 +2637,7 @@
     document.addEventListener('visibilitychange', function () { if (document.hidden) saveNow(); });
     window.addEventListener('beforeunload', saveNow);
     window.addEventListener('hashchange', applyRoute);
-    let resizeTimer = 0;
-    window.addEventListener('resize', function () {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(resize, 140);
-    });
+    window.addEventListener('resize', function () { clearTimeout(S.resizeTimer); S.resizeTimer = setTimeout(resize, 140); });
     render();
   }
 
