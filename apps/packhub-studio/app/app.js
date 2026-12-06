@@ -3,7 +3,7 @@
   'use strict';
 
   const C = window.PH_COPY || {};
-  const D = window.PH_DATA || { catalog: [], samples: [] };
+  const D = window.PH_DATA || { catalog: [], samples: [], registry: [] };
   const phIcon = typeof window.phIcon === 'function' ? window.phIcon : function () { return ''; };
 
   const HOSTS = [
@@ -30,6 +30,7 @@
   const S = {
     packs: [],
     samples: [],
+    registry: [],
     theme: 'light',
     route: { name: 'home', key: 'home' },
     lastKey: '',
@@ -45,6 +46,7 @@
     toastSeq: 0,
     focusSegmented: false,
     proofResultHost: null,
+    registryQuery: '',
     home: { view: 'list', query: '', status: 'all', host: 'all', sort: 'updated' }
   };
 
@@ -156,6 +158,7 @@
       promise: pack.promise || '',
       version: pack.version || '',
       license: pack.license || '',
+      visibility: pack.visibility || '',
       content: fingerprint(pack)
     }));
   }
@@ -166,6 +169,10 @@
 
   function currentPack() {
     return S.route.id ? findPack(S.route.id) : null;
+  }
+
+  function findRegistryEntry(name) {
+    return S.registry.find(function (entry) { return entry.name === name; }) || null;
   }
 
   function isWide() { return window.matchMedia('(min-width: 1000px)').matches; }
@@ -283,6 +290,7 @@
     if (!(pack.resources || []).length) return { kind: 'add' };
     const model = capabilityModel(pack);
     if (model.gaps.length) return { kind: 'gaps', gaps: model.gaps };
+    if (pack.shipped && !isDirty(pack)) return { kind: 'published' };
     const fresh = verifiedHosts(pack);
     if (fresh.length < (pack.hosts || []).length) {
       return { kind: 'verify', missing: (pack.hosts || []).filter(function (h) { return fresh.indexOf(h) < 0; }) };
@@ -295,11 +303,11 @@
     const fresh = verifiedHosts(pack);
     if (pack.shipped) {
       if (!isDirty(pack)) return { key: 'published', label: '已发布', tone: 'published' };
-      if (!fresh.length) return { key: 'stale', label: '需重新试装', tone: 'warn' };
+      if (!fresh.length) return { key: 'stale', label: '需重新排练', tone: 'warn' };
       return { key: 'dirty', label: '有未发布改动', tone: 'warn' };
     }
     if (fresh.length) return { key: 'verified', label: '已验证', tone: 'ok' };
-    if (staleProofs(pack).length) return { key: 'stale', label: '需重新试装', tone: 'warn' };
+    if (staleProofs(pack).length) return { key: 'stale', label: '需重新排练', tone: 'warn' };
     return { key: 'draft', label: '草稿', tone: 'draft' };
   }
 
@@ -374,6 +382,7 @@
         version: 2,
         theme: S.theme,
         packs: S.packs,
+        registry: S.registry,
         home: { view: S.home.view, status: S.home.status, host: S.home.host, sort: S.home.sort }
       }));
     } catch (error) {
@@ -391,6 +400,7 @@
       promise: pack.promise || '',
       version: pack.version || '0.1.0',
       license: pack.license || 'MIT',
+      visibility: pack.visibility === 'public' ? 'public' : 'internal',
       hosts: Array.isArray(pack.hosts) && pack.hosts.length ? pack.hosts.filter(function (h) { return HOSTS.some(function (x) { return x.id === h; }); }) : ['dsh'],
       createdAt: pack.createdAt || nowIso(),
       updatedAt: pack.updatedAt || pack.createdAt || nowIso(),
@@ -417,6 +427,11 @@
     else S.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     if (stored && Array.isArray(stored.packs)) {
       S.packs = stored.packs.map(sanitizePack).filter(Boolean);
+    }
+    if (stored && Array.isArray(stored.registry)) {
+      S.registry = stored.registry;
+    } else {
+      S.registry = clone(Array.isArray(D.registry) ? D.registry : []);
     }
     if (stored && stored.home && typeof stored.home === 'object') {
       if (stored.home.view === 'list' || stored.home.view === 'grid') S.home.view = stored.home.view;
@@ -461,15 +476,23 @@
       themeButton.setAttribute('title', S.theme === 'dark' ? '浅色' : '深色');
     }
     document.documentElement.dataset.theme = S.theme;
+    const active = S.route.name === 'registry' || S.route.name === 'registryEntry' ? 'registry' : S.route.name === 'new' ? 'new' : 'library';
+    $$('[data-nav]').forEach(function (link) {
+      link.classList.toggle('is-active', link.getAttribute('data-nav') === active);
+    });
   }
 
   function setCrumb(pack, route) {
     const crumb = document.getElementById('crumb');
     if (!crumb) return;
-    if (!pack) { crumb.textContent = ''; return; }
+    if (!pack) {
+      if (route.name === 'registryEntry') crumb.textContent = route.id;
+      else crumb.textContent = '';
+      return;
+    }
     let suffix = '';
-    if (route.name === 'proof' || route.name === 'sampleProof') suffix = '试装';
-    if (route.name === 'ship') suffix = '出厂';
+    if (route.name === 'proof' || route.name === 'sampleProof') suffix = '排练';
+    if (route.name === 'ship') suffix = '发布';
     if (route.name === 'editor') {
       const resource = resourceById(pack, route.rid);
       suffix = resource ? resource.name : '内容';
@@ -481,12 +504,16 @@
     updateChrome();
     const route = S.route;
     const pack = route.id ? findPack(route.id) : null;
-    if (route.name !== 'home' && !pack) {
+    const packRoute = route.name === 'workspace' || route.name === 'sample' || route.name === 'editor' || route.name === 'proof' || route.name === 'sampleProof' || route.name === 'ship';
+    if (packRoute && !pack) {
       location.hash = '#/';
       return;
     }
     let html = '';
     if (route.name === 'home') html = renderHome();
+    else if (route.name === 'new') html = renderNewPack();
+    else if (route.name === 'registry') html = renderRegistry();
+    else if (route.name === 'registryEntry') html = renderRegistryEntry(route.id);
     else if (route.name === 'workspace' || route.name === 'sample') html = renderWorkspace(pack);
     else if (route.name === 'editor') html = renderEditorView(pack);
     else if (route.name === 'proof' || route.name === 'sampleProof') html = renderProofView(pack, route.name === 'sampleProof');
@@ -496,12 +523,12 @@
     const main = document.getElementById('main');
     main.innerHTML = html;
     setCrumb(pack, route);
-    document.title = pack ? pack.title + ' · Packhub Studio' : 'Packhub Studio';
+    document.title = pack ? pack.title + ' · Packhub Studio' : (route.name === 'registry' ? '仓库 · Packhub Studio' : route.name === 'new' ? '新建包 · Packhub Studio' : 'Packhub Studio');
     updateChrome();
     if (route.key !== S.lastKey) {
       S.lastKey = route.key;
       window.scrollTo(0, 0);
-      requestAnimationFrame(function () { main.focus({ preventScroll: true }); });
+      /* focus is intentionally deferred; main is a landmark, not a form control. */
     }
   }
 
@@ -513,21 +540,13 @@
     const visible = visiblePacks();
     return '<section class="home" data-testid="home">' +
       '<header class="hero">' +
-        '<p class="eyebrow">' + esc(t('home.eyebrow', '你的作品集')) + '</p>' +
-        '<h1 class="display">' + esc(t('home.title', '你的包')) + '</h1>' +
-        '<p class="lede">' + esc(t('home.lede', '把一套会用的工作方式，做成别人装得上、跑得通的东西。')) + '</p>' +
-        '<div class="hero-actions">' +
-          (hasPacks ? '<button class="btn btn--primary" type="button" data-action="new-pack" data-testid="new-pack">' +
-            phIcon('plus') + '<span>' + esc(t('home.newPack', '新建包')) + '</span>' +
-          '</button>' : '') +
-          '<a class="btn btn--quiet" href="#examples" data-action="scroll-examples">' +
-            esc(t('home.exampleLink', '先看一个例子')) +
-          '</a>' +
-        '</div>' +
+        '<p class="eyebrow">工作副本</p>' +
+        '<h1 class="display">库</h1>' +
+        '<p class="lede">你的草稿。可以反复改、反复排练；发布之后，版本才进入仓库。</p>' +
       '</header>' +
       '<section class="section" data-testid="pack-list" aria-labelledby="yourPacksTitle">' +
         '<div class="section-head portfolio-head">' +
-          '<h2 class="section-title" id="yourPacksTitle">' + esc(t('home.yourPacks', '你的包')) + '</h2>' +
+          '<h2 class="section-title" id="yourPacksTitle">你的工作副本</h2>' +
           (hasPacks ? '<span class="portfolio-count" data-testid="home-count">' + homeCountText(visible.length) + '</span>' : '') +
         '</div>' +
         (hasPacks ? portfolioBar() : '') +
@@ -553,7 +572,7 @@
     ['verified', '已验证'],
     ['published', '已发布'],
     ['dirty', '有改动'],
-    ['stale', '需重新试装']
+    ['stale', '需重新排练']
   ];
 
   function visiblePacks() {
@@ -658,8 +677,8 @@
         '<div class="pack-row-side">' +
           statusPill(pack) +
           '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
+          (pack.shipped ? '<span class="muted">仓库版本 ' + esc(pack.shipped.version) + '</span>' : '') +
           '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
-          (isDirty(pack) ? '<span class="pack-row-note">' + esc(t('ship.dirty', '有未发布改动')) + '</span>' : '') +
           '<span class="pack-row-open">' + phIcon('arrowRight') + '<span>打开</span></span>' +
         '</div>' +
       '</a>' +
@@ -677,6 +696,7 @@
         '<div class="pack-tile-foot">' +
           statusPill(pack) +
           '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
+          (pack.shipped ? '<span class="muted">仓库版本 ' + esc(pack.shipped.version) + '</span>' : '') +
           '<span class="muted">' + esc(fmtRelative(pack.updatedAt)) + '</span>' +
           '<span class="pack-row-open">' + phIcon('arrowRight') + '<span>打开</span></span>' +
         '</div>' +
@@ -694,7 +714,7 @@
       '<p class="pack-card-promise">' + esc(pack.promise) + '</p>' +
       '<div class="pack-card-foot">' +
         '<span class="host-row">' + hostChips(pack, verifiedHosts(pack)) + '</span>' +
-        '<span class="muted">' + ((pack.proofs && Object.keys(pack.proofs).length) ? '含试装证据' : '含一处断点') + '</span>' +
+        '<span class="muted">' + ((pack.proofs && Object.keys(pack.proofs).length) ? '含排练证据' : '含一处断点') + '</span>' +
       '</div>' +
     '</a>';
   }
@@ -731,15 +751,85 @@
   function emptyHome() {
     return '<div class="empty empty--home" data-testid="home-empty">' +
       '<span class="empty-icon">' + phIcon('mark') + '</span>' +
-      '<h3>' + esc(t('home.emptyTitle', '还没有包')) + '</h3>' +
-      '<p>' + esc(t('home.emptyBody', '从一个问题开始：它让 agent 多会做什么？')) + '</p>' +
-      '<button class="btn btn--primary" type="button" data-action="new-pack" data-testid="new-pack">' +
+      '<h3>库里还没有包</h3>' +
+      '<p>先把“它让 agent 多会做什么”写下来；资源、排练、发布都在后面。</p>' +
+      '<a class="btn btn--primary" href="#/new" data-testid="new-pack">' +
         phIcon('plus') + '<span>' + esc(t('home.emptyCta', '新建第一个包')) + '</span>' +
-      '</button>' +
+      '</a>' +
     '</div>';
   }
 
-  /* ---------------------------------------------------------------- workspace */
+  /* ---------------------------------------------------------------- registry */
+
+  function renderRegistry() {
+    const query = (S.registryQuery || '').trim().toLowerCase();
+    let entries = S.registry.slice();
+    if (query) {
+      entries = entries.filter(function (entry) {
+        return [entry.name, entry.title, entry.description, entry.install].join(' ').toLowerCase().indexOf(query) >= 0;
+      });
+    }
+    entries.sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+    return '<section class="home registry-page" data-testid="registry">' +
+      '<header class="hero registry-head">' +
+        '<p class="eyebrow">本机 registry</p>' +
+        '<h1 class="display">仓库</h1>' +
+        '<p class="lede">已发布、不可变的版本。别人从这里拿到 install 命令。</p>' +
+      '</header>' +
+      (S.registry.length ? '<div class="portfolio-bar">' +
+        '<div class="portfolio-search">' + phIcon('search') +
+          '<input class="input" id="registrySearch" type="search" aria-label="搜索仓库" placeholder="搜索包名、说明、install" value="' + esc(S.registryQuery || '') + '">' +
+        '</div>' +
+        '<span class="portfolio-count">' + (entries.length === S.registry.length ? S.registry.length : entries.length + ' / ' + S.registry.length) + '</span>' +
+      '</div>' : '') +
+      (entries.length ? '<div class="registry-list">' + entries.map(registryRow).join('') + '</div>' :
+        (S.registry.length ? '<div class="empty"><h2>没有匹配的条目</h2><p>换一个搜索词。</p></div>' :
+          '<div class="empty empty--home"><span class="empty-icon">' + phIcon('box') + '</span><h3>仓库里还没有包</h3><p>工作副本排练通过、发布之后，版本会出现在这里。</p><a class="btn" href="#/">回库</a></div>')) +
+    '</section>';
+  }
+
+  function registryRow(entry) {
+    const latest = (entry.versions || []).find(function (item) { return item.version === entry.latest; }) || (entry.versions || [])[0] || {};
+    return '<a class="registry-row" href="#/registry/' + encodeURIComponent(entry.name) + '" data-testid="registry-row">' +
+      '<div class="registry-main"><div class="registry-name mono">' + esc(entry.name) + '</div>' +
+        '<div class="registry-title">' + esc(entry.title) + '</div>' +
+        '<div class="registry-desc">' + esc(entry.description) + '</div></div>' +
+      '<div class="registry-cell"><strong>' + esc(entry.latest) + '</strong><span>' + (entry.versions || []).length + ' 个版本</span></div>' +
+      '<div class="registry-cell"><strong>' + (entry.trust === 'verified' ? '已验证' : '社区') + '</strong><span>' + (latest.checks != null ? latest.checks + ' 项检查' : '') + '</span></div>' +
+      '<div class="install mono">' + esc(entry.install) + '</div>' +
+      phIcon('chevronRight') +
+    '</a>';
+  }
+
+  function renderRegistryEntry(name) {
+    const entry = findRegistryEntry(name);
+    if (!entry) return '<section class="home"><div class="empty"><h3>仓库里没有这个包</h3><a class="btn" href="#/registry">回仓库</a></div></section>';
+    const draft = S.packs.find(function (pack) { return pack.slug === entry.name; });
+    return '<section class="home registry-entry" data-testid="registry-entry">' +
+      '<a class="back-link" href="#/registry">' + phIcon('chevronLeft') + '<span>仓库</span></a>' +
+      '<header class="registry-entry-head">' +
+        '<div><div class="registry-name mono">' + esc(entry.name) + '</div>' +
+        '<h1 class="display">' + esc(entry.title) + '</h1>' +
+        '<p class="lede">' + esc(entry.description) + '</p>' +
+        '<div class="pack-sub"><span class="status-pill status-pill--' + (entry.trust === 'verified' ? 'ok' : 'draft') + '">' + (entry.trust === 'verified' ? '已验证' : '社区') + '</span>' +
+          '<span class="pill">' + esc(entry.visibility) + '</span><span class="pill">' + esc(entry.license) + '</span></div></div>' +
+        (draft ? '<a class="btn" href="#/pack/' + encodeURIComponent(draft.id) + '">打开工作副本</a>' : '') +
+      '</header>' +
+      '<section class="section"><div class="section-head"><h2 class="section-title">安装</h2><span class="section-note">别人只需要这一条</span></div>' +
+        '<div class="install-box"><code>' + esc(entry.install) + '</code><button class="btn btn--sm" type="button" data-action="copy-install" data-copy="' + esc(entry.install) + '">复制</button></div>' +
+        '<p class="section-note" style="margin-top:8px">install 命令由索引生成；Studio 不负责安装与运行。</p></section>' +
+      '<section class="section"><div class="section-head"><h2 class="section-title">版本</h2><span class="section-note">' + (entry.versions || []).length + ' 个</span></div>' +
+        '<div class="version-list">' + (entry.versions || []).slice().reverse().map(function (version) {
+          return '<div class="version-row"><span class="version-tag mono">' + esc(version.version) + '</span>' +
+            '<span class="section-note">' + esc(fmtDate(version.at)) + '</span>' +
+            '<span class="version-facts">' + (version.checks != null ? esc(version.checks) + ' 项检查 · ' + esc(version.outcomes) + ' 个动作' : '') + '</span></div>';
+        }).join('') + '</div></section>' +
+      '<section class="section"><div class="section-head"><h2 class="section-title">这份证据证明什么</h2></div>' +
+        '<div class="callout"><p>trust 是索引判决：每个版本都有 verify.json、ok: true、contentHash 对得上。它证明发布门禁在平铺目录里装得成；不证明某个宿主上的安装结果，也不证明是谁发的。</p></div></section>' +
+    '</section>';
+  }
+
+
 
   function renderWorkspace(pack) {
     const sample = !!pack.sample;
@@ -752,7 +842,7 @@
     return '<section class="workspace" data-testid="workspace">' +
       '<header class="pack-head">' +
         '<div class="pack-head-top">' +
-          '<a class="back-link" href="#/">' + phIcon('chevronLeft') + '<span>' + esc(t('workspace.back', '作品集')) + '</span></a>' +
+          '<a class="back-link" href="#/">' + phIcon('chevronLeft') + '<span>' + esc(t('workspace.back', '库')) + '</span></a>' +
           (!sample ? moreMenu() : '') +
         '</div>' +
         '<div class="pack-title-row">' +
@@ -765,10 +855,12 @@
         '<p class="promise" data-testid="promise">' + esc(pack.promise || t('workspace.promiseFallback', '还没有写这句承诺。')) + '</p>' +
         '<div class="pack-sub">' +
           '<span class="host-row">' + hostChips(pack, fresh) + '</span>' +
+          '<span class="pill">' + esc(pack.visibility === 'public' ? '公开' : '内部') + '</span>' +
           (pack.shipped
-            ? '<span class="muted">已发布 ' + esc(pack.shipped.version) + (isDirty(pack) ? ' · 有未发布改动' : '') + '</span>'
+            ? '<span class="muted">已发布 ' + esc(pack.shipped.version) + (isDirty(pack) ? ' · 有未发布改动' : '') + '</span>' +
+              (findRegistryEntry(pack.slug) ? '<a class="link-btn" href="#/registry/' + encodeURIComponent(pack.slug) + '">在仓库里查看</a>' : '')
             : '<span class="muted mono">v' + esc(pack.version) + '</span>') +
-          (stale.length ? '<span class="stale-note">' + phIcon('alert') + '上次试装后内容改过</span>' : '') +
+          (stale.length && !(pack.shipped && !isDirty(pack)) ? '<span class="stale-note">' + phIcon('alert') + '上次排练后内容改过</span>' : '') +
         '</div>' +
         (sample ? sampleBanner(pack) : '') +
       '</header>' +
@@ -803,7 +895,7 @@
     }
     if (step.kind === 'verify') {
       return '<a class="btn btn--primary" href="#/pack/' + id + '/proof">' +
-        phIcon('play') + '<span>' + esc(t('workspace.verify', '去试装')) + '</span></a>';
+        phIcon('play') + '<span>' + esc(t('workspace.verify', '去排练')) + '</span></a>';
     }
     if (step.kind === 'ship') {
       return '<a class="btn btn--primary" href="#/pack/' + id + '/ship">' +
@@ -836,7 +928,7 @@
     const items = [
       { done: (pack.resources || []).length > 0, label: '添加资源', action: 'import-open' },
       { done: model.gaps.length === 0 && (pack.resources || []).length > 0, label: '补全能力', action: 'focus-gaps' },
-      { done: fresh.length === (pack.hosts || []).length && fresh.length > 0, label: '在目标宿主上试装', href: '#/pack/' + encodeURIComponent(pack.id) + '/proof' },
+      { done: fresh.length === (pack.hosts || []).length && fresh.length > 0, label: '在干净目录里排练', href: '#/pack/' + encodeURIComponent(pack.id) + '/proof' },
       { done: !!pack.shipped && !isDirty(pack), label: '发布', href: '#/pack/' + encodeURIComponent(pack.id) + '/ship' }
     ];
     return '<section class="next-steps" data-testid="next-steps" aria-labelledby="nextTitle">' +
@@ -948,15 +1040,17 @@
 
   function packInspector(pack, sample) {
     const empty = !(pack.resources || []).length;
+    const entry = findRegistryEntry(pack.slug);
     const help = sample
-      ? '这是示例。复制成自己的包后，就可以改内容、补能力、试装。'
+      ? '这是示例。复制成自己的包后，就可以改内容、补能力、排练。'
       : empty
         ? '先加一个资源。加入后，下一步会出现在这里。'
-        : '先加资源，再补能力，最后试装。屏幕中间会一直告诉你下一步。';
+        : '先加资源，再补能力，最后排练。屏幕中间会一直告诉你下一步。';
     return '<div class="inspector-section">' +
       '<h2 class="section-title">这个包</h2>' +
       '<dl class="facts">' +
         '<div class="fact"><dt>标识</dt><dd class="mono">' + esc(pack.slug) + '</dd></div>' +
+        '<div class="fact"><dt>可见性</dt><dd>' + esc(pack.visibility === 'public' ? '公开' : '内部') + '</dd></div>' +
         '<div class="fact"><dt>版本</dt><dd class="mono">' + esc(pack.version) + '</dd></div>' +
         '<div class="fact"><dt>目标宿主</dt><dd><span class="host-row">' + hostChips(pack, verifiedHosts(pack)) + '</span></dd></div>' +
         '<div class="fact"><dt>许可证</dt><dd>' + esc(pack.license) + '</dd></div>' +
@@ -964,6 +1058,13 @@
       '</dl>' +
       (!sample ? '<button class="btn btn--sm" type="button" data-action="edit-pack">' + phIcon('edit') + '<span>编辑包信息</span></button>' : '') +
     '</div>' +
+    (!sample ? '<div class="inspector-section" data-testid="published-versions">' +
+      '<h3>已发布版本</h3>' +
+      (entry ? '<ul class="published-list">' + (entry.versions || []).slice().reverse().map(function (version) {
+        return '<li><span class="mono">' + esc(version.version) + '</span><span class="muted">' + esc(fmtDate(version.at)) + '</span></li>';
+      }).join('') + '</ul><a class="link" href="#/registry/' + encodeURIComponent(entry.name) + '">打开仓库条目</a>' :
+        '<p class="muted">还没有发布。发布后，版本会出现在仓库里。</p>') +
+    '</div>' : '') +
     '<div class="inspector-section">' +
       '<h3>' + (sample ? '只读' : '怎么开始') + '</h3>' +
       '<p class="muted">' + esc(help) + '</p>' +
@@ -1120,24 +1221,35 @@
     if (element) element.textContent = '';
   }
 
-  function newPackDialog() {
+  function renderNewPack() {
     const hosts = HOSTS.map(function (host) {
       return '<label class="check"><input type="checkbox" name="hosts" value="' + esc(host.id) + '"' + (host.id === 'dsh' ? ' checked' : '') + '><span>' + esc(host.name) + '</span></label>';
     }).join('');
-    const body = '<form class="form" id="newPackForm" data-form="new-pack" novalidate>' +
-      '<div class="field"><label class="field-label" for="npTitle">' + esc(t('newPack.name', '它叫什么')) + '</label>' +
-        '<input class="input" id="npTitle" name="title" autocomplete="off" autofocus placeholder="文档验收"><p class="field-hint">' + esc(t('newPack.nameHint', '作者看到的名字；可以随时改。')) + '</p></div>' +
-      '<div class="field"><label class="field-label" for="npPromise">' + esc(t('newPack.promise', '一句话承诺')) + '</label>' +
-        '<input class="input" id="npPromise" name="promise" autocomplete="off" placeholder="让 agent 在交付前自己跑一遍检查，再做一次冷读。"><p class="field-hint">' + esc(t('newPack.promiseHint', '说清它让 agent 多会做什么，不写机制。')) + '</p></div>' +
-      '<div class="field"><span class="field-label">' + esc(t('newPack.hosts', '给谁用')) + '</span><div class="check-row">' + hosts + '</div><p class="field-hint">' + esc(t('newPack.hostsHint', '先选最主要的；以后可以改。')) + '</p></div>' +
-    '</form>';
-    openDialog({
-      title: t('newPack.title', '新建一个包'),
-      sub: t('newPack.sub', '先把「它为什么存在」写下来。内容可以之后再加。'),
-      body: body,
-      foot: '<span class="grow"></span><button class="btn btn--quiet" type="button" data-close>' + esc(t('common.cancel', '取消')) + '</button>' +
-        '<button class="btn btn--primary" type="submit" form="newPackForm" data-testid="new-pack-submit">' + esc(t('newPack.submit', '创建')) + '</button>'
-    });
+    return '<section class="page--reading" data-testid="new-pack-page">' +
+      '<a class="back-link" href="#/">' + phIcon('chevronLeft') + '<span>库</span></a>' +
+      '<header class="page-head"><p class="eyebrow">创建</p><h1 class="display">新建包</h1>' +
+        '<p class="lede">先把身份和承诺说清楚。资源、排练、发布都在工作副本里继续。</p></header>' +
+      '<form class="form" id="newPackForm" data-form="new-pack" novalidate>' +
+        '<div class="field"><span class="field-label">归属</span>' +
+          '<div class="identity">' +
+            '<input class="input mono" id="npOwner" name="owner" value="you" aria-label="owner" autocomplete="off">' +
+            '<span class="identity-slash">/</span>' +
+            '<input class="input mono" id="npName" name="name" placeholder="writing-workflow" aria-label="name" autocomplete="off" autofocus>' +
+          '</div>' +
+          '<p class="field-hint">owner 是你的个人或团队命名空间；它决定 registry 里的目录。name 用小写和连字符。</p></div>' +
+        '<div class="field"><label class="field-label" for="npTitle">标题</label>' +
+          '<input class="input" id="npTitle" name="title" autocomplete="off" placeholder="写作工作流"><p class="field-hint">作者看到的名字。</p></div>' +
+        '<div class="field"><label class="field-label" for="npPromise">一句话承诺</label>' +
+          '<input class="input" id="npPromise" name="promise" autocomplete="off" placeholder="把团队的写作规矩交给 agent，让它按同一套标准改稿。"><p class="field-hint">它让 agent 多会做什么。</p></div>' +
+        '<div class="field"><label class="field-label" for="npVisibility">可见性</label>' +
+          '<select class="select" id="npVisibility" name="visibility"><option value="internal">内部</option><option value="public">公开</option></select>' +
+          '<p class="field-hint">公开才会进公共索引；内部只给团队。发布时还会再确认一次。</p></div>' +
+        '<div class="field"><span class="field-label">目标宿主</span><div class="check-row">' + hosts + '</div>' +
+          '<p class="field-hint">宿主是安装参数；同一个包可以装到多个宿主。</p></div>' +
+      '</form>' +
+      '<div class="form-actions"><button class="btn btn--primary" type="submit" form="newPackForm" data-testid="new-pack-submit">创建</button>' +
+        '<a class="btn btn--quiet" href="#/">取消</a></div>' +
+    '</section>';
   }
 
   function editPackDialog(pack) {
@@ -1149,6 +1261,11 @@
       '<div class="field"><label class="field-label" for="epPromise">一句话承诺</label><input class="input" id="epPromise" name="promise" value="' + esc(pack.promise) + '"></div>' +
       '<div class="field"><label class="field-label" for="epSlug">标识</label><input class="input mono" id="epSlug" name="slug" value="' + esc(pack.slug) + '"><p class="field-hint">owner/name，小写、连字符。</p></div>' +
       '<div class="field"><span class="field-label">目标宿主</span><div class="check-row">' + hosts + '</div></div>' +
+      '<div class="field"><label class="field-label" for="epVisibility">可见性</label>' +
+        '<select class="select" id="epVisibility" name="visibility">' +
+          '<option value="internal"' + (pack.visibility !== 'public' ? ' selected' : '') + '>内部</option>' +
+          '<option value="public"' + (pack.visibility === 'public' ? ' selected' : '') + '>公开</option>' +
+        '</select><p class="field-hint">公开才会进公共索引。</p></div>' +
       '<div class="field"><label class="field-label" for="epLicense">许可证</label><select class="select" id="epLicense" name="license">' +
         ['MIT', 'Apache-2.0', 'UNLICENSED'].map(function (value) { return '<option value="' + value + '"' + (pack.license === value ? ' selected' : '') + '>' + value + '</option>'; }).join('') +
       '</select></div>' +
@@ -1568,7 +1685,7 @@
       '</section>';
     return '<section class="editor" data-testid="editor">' +
       '<header class="editor-head">' +
-        '<a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a>' +
+        '<a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回工作副本</span></a>' +
         '<div class="editor-title"><h1>' + esc(resource.name) + '</h1><p class="mono">' + esc(file.path) + '</p></div>' +
         '<div class="head-actions"><span id="editorRevAction">' + revAction + '</span></div>' +
       '</header>' +
@@ -1641,16 +1758,16 @@
     if (pack.sample || readonly) {
       const host = Object.keys(pack.proofs || {})[0];
       const proof = host ? pack.proofs[host] : null;
-      if (!proof) return '<section class="proof"><header class="proof-head"><a class="back-link" href="#/sample/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回示例</span></a><h1 class="proof-title">试装</h1></header><p class="empty-inline">这个示例还没有试装证据。</p></section>';
+      if (!proof) return '<section class="proof"><header class="proof-head"><a class="back-link" href="#/sample/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回示例</span></a><h1 class="proof-title">排练</h1></header><p class="empty-inline">这个示例还没有排练证据。</p></section>';
       return '<section class="proof">' +
-        '<header class="proof-head"><a class="back-link" href="#/sample/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回示例</span></a><h1 class="proof-title">试装</h1></header>' +
+        '<header class="proof-head"><a class="back-link" href="#/sample/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回示例</span></a><h1 class="proof-title">排练</h1></header>' +
         proofResultHTML(pack, proof, true) +
       '</section>';
     }
     if (S.verify && S.verify.packId === pack.id) return proofRunningHTML(pack);
     if (S.proofResultHost && pack.proofs && pack.proofs[S.proofResultHost]) {
       return '<section class="proof">' +
-        '<header class="proof-head"><a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a><h1 class="proof-title">试装</h1></header>' +
+        '<header class="proof-head"><a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回工作副本</span></a><h1 class="proof-title">排练</h1></header>' +
         proofResultHTML(pack, pack.proofs[S.proofResultHost], false) +
       '</section>';
     }
@@ -1660,8 +1777,6 @@
   function proofBlockerList(pack) {
     const out = [];
     if (!(pack.resources || []).length) out.push('这个包还没有资源。');
-    const model = capabilityModel(pack);
-    if (model.gaps.length) out.push('还有 ' + model.gaps.length + ' 处能力断点。');
     if (!(pack.hosts || []).length) out.push('还没有目标宿主。');
     return out;
   }
@@ -1681,22 +1796,22 @@
     const plan = ['解析清单', '取回资源', '按宿主落点写入', '注册工具服务', '运行检查'];
     return '<section class="proof">' +
       '<header class="proof-head">' +
-        '<a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a>' +
-        '<h1 class="proof-title">' + esc(t('proof.title', '试装')) + '</h1>' +
+        '<a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回工作副本</span></a>' +
+        '<h1 class="proof-title">' + esc(t('proof.title', '排练')) + '</h1>' +
         '<p class="lede">' + esc(t('proof.sub', '在干净目录里装一遍，再逐项检查。')) + '</p>' +
       '</header>' +
       '<div class="proof-body">' +
         '<section class="proof-block"><h2 class="section-title">' + esc(t('proof.host', '目标宿主')) + '</h2><div class="host-row">' + hostChipsHTML + '</div></section>' +
         (blockers.length ?
-          '<div class="callout callout--warn" data-testid="proof-blocked"><div class="callout-head">' + phIcon('alert') + '<strong>现在还不能试装</strong></div>' +
+          '<div class="callout callout--warn" data-testid="proof-blocked"><div class="callout-head">' + phIcon('alert') + '<strong>现在还不能排练</strong></div>' +
             '<ul class="blocked-list">' + blockers.map(function (line) { return '<li>' + esc(line) + '</li>'; }).join('') + '</ul>' +
             '<a class="btn btn--sm" href="#/pack/' + encodeURIComponent(pack.id) + '">回工作台</a></div>' :
           '<section class="proof-block"><h2 class="section-title">会发生什么</h2><ol class="plan-list">' +
             plan.map(function (line, index) { return '<li class="plan-row"><span class="step-num">' + (index + 1) + '</span><span>' + esc(line) + '</span></li>'; }).join('') +
-          '</ol><div class="task-actions"><button class="btn btn--primary" type="button" data-action="start-proof" data-testid="verify-start">' + phIcon('play') + '<span>' + esc(t('proof.start', '开始试装')) + '</span></button></div></section>') +
+          '</ol><div class="task-actions"><button class="btn btn--primary" type="button" data-action="start-proof" data-testid="verify-start">' + phIcon('play') + '<span>' + esc(t('proof.start', '开始排练')) + '</span></button></div></section>') +
         (last ? '<div class="callout ' + (fresh ? 'callout--ok' : 'callout--warn') + '">' +
           '<div class="callout-head">' + phIcon(fresh ? 'check' : 'alert') + '<strong>' + (fresh ? '上次通过' : '上次结果已经不算数') + '</strong></div>' +
-          '<p>' + esc(last.ranAt ? fmtDate(last.ranAt) : '') + ' · ' + esc(host) + (fresh ? '' : ' · 内容改过，需要重新试装') + '</p></div>' : '') +
+          '<p>' + esc(last.ranAt ? fmtDate(last.ranAt) : '') + ' · ' + esc(host) + (fresh ? '' : ' · 内容改过，需要重新排练') + '</p></div>' : '') +
         '<p class="demo-note">演示环境：这一遍按包的数据模拟，不会启动真实宿主。</p>' +
       '</div>' +
     '</section>';
@@ -1705,9 +1820,9 @@
   function proofRunningHTML(pack) {
     const run = S.verify;
     return '<section class="proof">' +
-      '<header class="proof-head"><a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a>' +
-        '<h1 class="proof-title">' + esc(t('proof.running', '正在试装')) + '</h1>' +
-        '<p class="lede">' + esc(run.host) + ' · ' + esc(t('proof.running', '正在试装')) + '</p></header>' +
+      '<header class="proof-head"><a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回工作副本</span></a>' +
+        '<h1 class="proof-title">' + esc(t('proof.running', '正在排练')) + '</h1>' +
+        '<p class="lede">' + esc(run.host) + ' · ' + esc(t('proof.running', '正在排练')) + '</p></header>' +
       '<div class="proof-body"><div id="proofRun" data-testid="verify-progress" role="status" aria-live="polite" aria-atomic="true">' + runStepsHTML(run) + '</div>' +
         '<button class="btn btn--quiet" type="button" data-action="cancel-proof">' + esc(t('proof.cancel', '取消')) + '</button>' +
       '</div>' +
@@ -1770,7 +1885,7 @@
     S.verify = null;
     S.proofResultHost = host;
     render();
-    toast(proof.ok ? '试装通过' : '试装没通过', proof.ok ? undefined : 'error');
+    toast(proof.ok ? '排练通过' : '排练没通过', proof.ok ? undefined : 'error');
   }
 
   function cancelProof() {
@@ -1778,7 +1893,7 @@
     S.verify.cancelled = true;
     S.verify = null;
     render();
-    toast('已取消试装');
+    toast('已取消排练');
   }
 
   function makeProof(pack, host) {
@@ -1859,7 +1974,7 @@
         (!readonly ? '<button class="btn" type="button" data-action="proof-again">' + esc(t('proof.again', '再试一次')) + '</button>' : '') +
         '<button class="btn btn--quiet" type="button" data-action="download-report" data-host="' + esc(proof.host) + '">' + esc(t('proof.downloadReport', '下载报告')) + '</button>' +
       '</div>' +
-      (readonly ? '<p class="demo-note">示例证据 · 只读。复制成自己的包后可以重新试装。</p>' : '<p class="demo-note">演示环境：证据由本地数据生成；真实安装由 pal 执行。</p>') +
+      (readonly ? '<p class="demo-note">示例证据 · 只读。复制成自己的包后可以重新排练。</p>' : '<p class="demo-note">演示环境：证据由本地数据生成；真实安装由 pal 执行。</p>') +
     '</div>';
   }
 
@@ -1867,8 +1982,8 @@
 
   function renderShipView(pack) {
     if (!pack || pack.sample) return '';
-    const header = '<header class="proof-head"><a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回包</span></a>' +
-      '<h1 class="proof-title">' + esc(t('ship.title', '出厂')) + '</h1><p class="lede">' + esc(t('ship.sub', '发布前，把证据、版本和变更说明放在一起。')) + '</p></header>';
+    const header = '<header class="proof-head"><a class="back-link" href="#/pack/' + encodeURIComponent(pack.id) + '">' + phIcon('chevronLeft') + '<span>返回工作副本</span></a>' +
+      '<h1 class="proof-title">' + esc(t('ship.title', '发布')) + '</h1><p class="lede">' + esc(t('ship.sub', '把工作副本快照成仓库里的一个不可变版本。')) + '</p></header>';
     if (pack.shipped && !isDirty(pack)) {
       return '<section class="ship">' + header + shipReceiptHTML(pack) + '</section>';
     }
@@ -1877,21 +1992,27 @@
       return '<section class="ship">' + header +
         '<div class="ship-blocked" data-testid="ship-blocked"><div class="callout callout--warn"><div class="callout-head">' + phIcon('alert') + '<strong>还差一点</strong></div>' +
           '<ul class="blocked-list">' + blockers.map(function (line) { return '<li>' + esc(line) + '</li>'; }).join('') + '</ul>' +
-          '<a class="btn btn--sm" href="#/pack/' + encodeURIComponent(pack.id) + '/proof">去试装</a></div></div></section>';
+          '<a class="btn btn--sm" href="#/pack/' + encodeURIComponent(pack.id) + '/proof">去排练</a></div></div></section>';
     }
     return '<section class="ship">' + header +
       '<form class="ship-form" id="shipForm" data-form="ship" novalidate data-testid="ship-form">' +
-        '<div class="ship-summary"><div class="callout callout--ok"><div class="callout-head">' + phIcon('check') + '<strong>目标宿主都通过了</strong></div>' +
+        '<div class="ship-summary"><div class="callout callout--ok"><div class="callout-head">' + phIcon('check') + '<strong>干净目录排练通过</strong></div>' +
           '<p>' + esc((pack.hosts || []).join('、')) + ' · 内容指纹 ' + esc(fingerprint(pack)) + '</p></div></div>' +
         '<div class="field"><label class="field-label" for="shipVersion">' + esc(t('ship.version', '版本')) + '</label>' +
-          '<input class="input mono" id="shipVersion" name="version" value="' + esc(bumpPatch(pack.version)) + '"><p class="field-hint">语义化版本，例如 0.2.0。</p></div>' +
+          '<input class="input mono" id="shipVersion" name="version" value="' + esc(bumpPatch(pack.version)) + '"><p class="field-hint">语义化版本，例如 0.2.0；已存在的版本不能覆盖。</p></div>' +
+        '<div class="field"><label class="field-label" for="shipVisibility">可见性</label>' +
+          '<select class="select" id="shipVisibility" name="visibility">' +
+            '<option value="internal"' + (pack.visibility !== 'public' ? ' selected' : '') + '>内部</option>' +
+            '<option value="public"' + (pack.visibility === 'public' ? ' selected' : '') + '>公开</option>' +
+          '</select><p class="field-hint">公开才会进公共索引。</p></div>' +
         '<div class="field"><label class="field-label" for="shipSummary">' + esc(t('ship.summary', '变更说明')) + '</label>' +
           '<textarea class="textarea" id="shipSummary" name="summary" rows="3" placeholder="' + esc(t('ship.summaryPlaceholder', '这次发布改了什么？')) + '"></textarea></div>' +
         '<div class="field"><span class="field-label">' + esc(t('ship.license', '许可证')) + '</span>' +
           '<p class="mono">' + esc(pack.license) + '</p>' +
-          '<p class="field-hint">在「编辑包信息」里改；改许可证要重新试装。</p></div>' +
+          '<p class="field-hint">在「编辑包信息」里改；改许可证要重新排练。</p></div>' +
+        '<div class="ship-target"><span>发布到</span><strong>本机仓库 · registry/</strong></div>' +
         '<div class="head-actions task-actions"><button class="btn btn--primary" type="submit" data-testid="ship-submit">' + phIcon('shield') + '<span>' + esc(t('ship.publish', '发布')) + '</span></button></div>' +
-        '<p class="demo-note">' + esc(t('ship.demoNote', '演示环境：包文件保存在本机；正式安装走 pal。')) + '</p>' +
+        '<p class="demo-note">' + esc(t('ship.demoNote', '演示环境：版本写入本机 registry；正式安装走 pal。')) + '</p>' +
       '</form>' +
     '</section>';
   }
@@ -1903,28 +2024,34 @@
     if (model.gaps.length) out.push('还有 ' + model.gaps.length + ' 处能力断点。');
     const fresh = verifiedHosts(pack);
     const missing = (pack.hosts || []).filter(function (host) { return fresh.indexOf(host) < 0; });
-    if (missing.length) out.push('还没在 ' + missing.join('、') + ' 上试装通过。');
+    if (missing.length) out.push('还没在 ' + missing.join('、') + ' 上排练通过。');
     return out;
   }
 
   function shipReceiptHTML(pack) {
     const shipped = pack.shipped;
     const hosts = shipped.hosts && shipped.hosts.length ? shipped.hosts : verifiedHosts(pack);
+    const entry = findRegistryEntry(pack.slug);
+    const install = entry ? entry.install : 'pal install ' + pack.slug;
     return '<div class="receipt" data-testid="receipt">' +
       '<div class="result-head"><span class="result-icon">' + phIcon('check') + '</span>' +
-        '<div><h2 class="receipt-title">' + esc(t('ship.published', '已发布')) + '</h2><p class="muted">' + esc(pack.title) + ' ' + esc(shipped.version) + '</p></div></div>' +
+        '<div><h2 class="receipt-title">' + esc(t('ship.published', '已发布')) + '</h2><p class="muted">' + esc(pack.slug) + ' ' + esc(shipped.version) + ' · 本机仓库</p></div></div>' +
+      '<div class="install-box"><code>' + esc(install) + '</code><button class="btn btn--sm" type="button" data-action="copy-install" data-copy="' + esc(install) + '">复制</button></div>' +
       '<div class="ship-summary"><div class="callout callout--ok"><div class="callout-head">' + phIcon('shield') + '<strong>' + esc(hosts.join('、')) + '</strong></div>' +
         '<p>' + esc(shipped.summary || '') + '</p></div></div>' +
       '<dl class="evidence">' +
+        '<div class="evidence-row"><dt>版本目录</dt><dd class="mono">packs/' + esc(pack.slug) + '/' + esc(shipped.version) + '/</dd></div>' +
+        '<div class="evidence-row"><dt>归档</dt><dd class="mono">packs/' + esc(pack.slug) + '/' + esc(shipped.version) + '.phub</dd></div>' +
+        '<div class="evidence-row"><dt>索引</dt><dd>index.json 已更新，trust = verified</dd></div>' +
         '<div class="evidence-row"><dt>内容指纹</dt><dd class="mono">' + esc(shipped.fingerprint) + '</dd></div>' +
         '<div class="evidence-row"><dt>发布时间</dt><dd>' + esc(shipped.at ? fmtDate(shipped.at) : '') + '</dd></div>' +
-        '<div class="evidence-row"><dt>包文件</dt><dd class="mono">' + esc(shipped.fileName) + '</dd></div>' +
       '</dl>' +
       '<div class="receipt-actions">' +
-        '<button class="btn btn--primary" type="button" data-action="download-artifact" data-testid="download-artifact">' + phIcon('download') + '<span>' + esc(t('ship.download', '下载包文件')) + '</span></button>' +
-        '<a class="btn" href="#/pack/' + encodeURIComponent(pack.id) + '">' + esc(t('ship.back', '回到包')) + '</a>' +
+        (entry ? '<a class="btn btn--primary" href="#/registry/' + encodeURIComponent(pack.slug) + '" data-testid="view-in-registry">在仓库里查看</a>' : '') +
+        '<a class="btn" href="#/pack/' + encodeURIComponent(pack.id) + '">' + esc(t('ship.back', '回工作副本')) + '</a>' +
+        '<button class="btn btn--quiet" type="button" data-action="download-artifact" data-testid="download-artifact">' + phIcon('download') + '<span>' + esc(t('ship.download', '下载包文件')) + '</span></button>' +
       '</div>' +
-      '<p class="demo-note">' + esc(t('ship.demoNote', '演示环境：包文件保存在本机；正式安装走 pal。')) + '</p>' +
+      '<p class="demo-note">' + esc(t('ship.demoNote', '演示环境：版本写入本机 registry；正式安装走 pal。')) + '</p>' +
     '</div>';
   }
 
@@ -2113,6 +2240,7 @@
   function resetDemo() {
     try { localStorage.removeItem(STORE_KEY); } catch (error) { /* ignore */ }
     S.packs = [];
+    S.registry = clone(Array.isArray(D.registry) ? D.registry : []);
     hydrateSamples();
     S.selected = null;
     if (location.hash !== '#/') location.hash = '#/';
@@ -2188,7 +2316,7 @@
         updateChrome();
         break;
       case 'new-pack':
-        newPackDialog();
+        go('#/new');
         break;
       case 'reset-demo':
         confirmDialog({ title: '重置演示数据？', body: '本机的包和修订会清空，示例会重新加载。', confirmLabel: '重置', danger: true, onConfirm: resetDemo });
@@ -2261,6 +2389,9 @@
         break;
       case 'copy-fingerprint':
         copyText(element.getAttribute('data-fp') || '');
+        break;
+      case 'copy-install':
+        copyText(element.getAttribute('data-copy') || '');
         break;
       case 'copy-ref':
         copyText(element.getAttribute('data-ref') || '');
@@ -2368,21 +2499,28 @@
   function submitNewPack(form) {
     clearFormError(form);
     const data = new FormData(form);
+    const owner = String(data.get('owner') || '').trim().toLowerCase();
+    const name = String(data.get('name') || '').trim().toLowerCase();
     const title = String(data.get('title') || '').trim();
     const promise = String(data.get('promise') || '').trim();
+    const visibility = String(data.get('visibility') || 'internal');
     const hosts = data.getAll('hosts');
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(owner)) { setFormError(form, 'owner 只能用小写字母、数字和连字符。'); const input = form.querySelector('#npOwner'); if (input) input.focus(); return; }
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) { setFormError(form, 'name 只能用小写字母、数字和连字符。'); const input = form.querySelector('#npName'); if (input) input.focus(); return; }
     if (!title) { setFormError(form, '给它一个名字。'); const input = form.querySelector('#npTitle'); if (input) input.focus(); return; }
     if (!promise) { setFormError(form, '写一句它让 agent 多会做什么。'); const input = form.querySelector('#npPromise'); if (input) input.focus(); return; }
     if (!hosts.length) { setFormError(form, '至少选一个宿主。'); return; }
-    const base = slugify(title) || 'pack-' + Math.random().toString(36).slice(2, 6);
+    const slug = owner + '/' + name;
+    if (S.packs.some(function (item) { return item.slug === slug; })) { setFormError(form, '这个标识已经在库里了。'); return; }
     const pack = {
       id: uid('pack'),
       sample: false,
       title: title,
-      slug: uniqueSlug('you/' + base),
+      slug: slug,
       promise: promise,
       version: '0.1.0',
       license: 'MIT',
+      visibility: visibility,
       hosts: hosts,
       createdAt: nowIso(),
       updatedAt: nowIso(),
@@ -2407,6 +2545,7 @@
     const slug = String(data.get('slug') || '').trim();
     const hosts = data.getAll('hosts');
     const license = String(data.get('license') || 'MIT');
+    const visibility = String(data.get('visibility') || 'internal');
     if (!title) { setFormError(form, '标题不能空。'); return; }
     if (!promise) { setFormError(form, '承诺不能空。'); return; }
     if (!SLUG_RE.test(slug)) { setFormError(form, '标识要写成 owner/name，小写和连字符。'); return; }
@@ -2417,6 +2556,7 @@
     pack.slug = slug;
     pack.hosts = hosts;
     pack.license = license;
+    pack.visibility = visibility;
     pack.updatedAt = nowIso();
     saveNow();
     closeDialog();
@@ -2457,10 +2597,16 @@
     const version = String(data.get('version') || '').trim();
     const summary = String(data.get('summary') || '').trim();
     const license = String(data.get('license') || pack.license);
+    const visibility = String(data.get('visibility') || pack.visibility || 'internal');
     if (!SEMVER_RE.test(version)) { setFormError(form, '版本要写成 0.2.0 这样。'); return; }
     if (!summary) { setFormError(form, '写一句这次发布改了什么。'); return; }
+    const existing = findRegistryEntry(pack.slug);
+    if (existing && (existing.versions || []).some(function (item) { return item.version === version; })) {
+      setFormError(form, '这个版本已经在仓库里；已发布版本不可覆盖。');
+      return;
+    }
     const fresh = verifiedHosts(pack);
-    if (fresh.length !== (pack.hosts || []).length) { setFormError(form, '还有宿主没有通过试装。'); return; }
+    if (fresh.length !== (pack.hosts || []).length) { setFormError(form, '还有宿主没有排练通过。'); return; }
     confirmDialog({
       title: '发布 ' + pack.title + ' ' + version + '？',
       body: '目标宿主：' + (pack.hosts || []).join('、') + '。\n版本：' + version + '。\n变更说明：' + summary,
@@ -2468,6 +2614,7 @@
       onConfirm: function () {
         pack.version = version;
         pack.license = license;
+        pack.visibility = visibility;
         pack.updatedAt = nowIso();
         pack.shipped = {
           version: version,
@@ -2476,8 +2623,10 @@
           fingerprint: fingerprint(pack),
           stateFingerprint: stateFingerprint(pack),
           hosts: fresh,
-          fileName: artifactName(pack, version)
+          fileName: artifactName(pack, version),
+          install: 'pal install ' + pack.slug
         };
+        addRegistryVersion(pack, version);
         saveNow();
         render();
         toast('已发布 ' + version);
@@ -2485,11 +2634,50 @@
     });
   }
 
+  function addRegistryVersion(pack, version) {
+    let entry = findRegistryEntry(pack.slug);
+    const proof = (pack.proofs && Object.values(pack.proofs).find(function (item) { return item && item.ok; })) || null;
+    const checks = proof && proof.checks ? proof.checks.length : 0;
+    const outcomes = proof && proof.outcomes ? proof.outcomes.length : 0;
+    if (!entry) {
+      entry = {
+        name: pack.slug,
+        title: pack.title,
+        description: pack.promise,
+        latest: version,
+        versions: [],
+        trust: 'verified',
+        visibility: pack.visibility,
+        resourceCount: (pack.resources || []).length,
+        install: 'pal install ' + pack.slug,
+        license: pack.license
+      };
+      S.registry.push(entry);
+    }
+    entry.title = pack.title;
+    entry.description = pack.promise;
+    entry.latest = version;
+    entry.visibility = pack.visibility;
+    entry.resourceCount = (pack.resources || []).length;
+    entry.install = 'pal install ' + pack.slug;
+    entry.license = pack.license;
+    entry.trust = 'verified';
+    entry.versions = (entry.versions || []).filter(function (item) { return item.version !== version; });
+    entry.versions.push({ version: version, at: nowIso(), checks: checks, outcomes: outcomes, trust: 'verified' });
+  }
+
   function onInput(event) {
     const target = event.target;
     if (target.id === 'homeSearch') {
       S.home.query = target.value;
       renderHomeList();
+    } else if (target.id === 'registrySearch') {
+      S.registryQuery = target.value;
+      const scroll = window.scrollY;
+      render();
+      window.scrollTo(0, scroll);
+      const input = document.getElementById('registrySearch');
+      if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
     } else if (target.id === 'editorMine') onEditorInput(target);
     else if (target.id === 'importSearch' && S.importState) {
       S.importState.query = target.value;
@@ -2574,6 +2762,9 @@
       try { return decodeURIComponent(part); } catch (error) { return part; }
     });
     if (!parts.length) return { name: 'home', key: 'home' };
+    if (parts[0] === 'new') return { name: 'new', key: 'new' };
+    if (parts[0] === 'registry' && parts.length > 1) return { name: 'registryEntry', id: parts.slice(1).join('/'), key: 'registry:' + parts.slice(1).join('/') };
+    if (parts[0] === 'registry') return { name: 'registry', key: 'registry' };
     if (parts[0] === 'pack' && parts[1]) {
       const id = parts[1];
       if (parts[2] === 'content' && parts[3]) return { name: 'editor', id: id, rid: parts[3], key: 'editor:' + id + ':' + parts[3] };

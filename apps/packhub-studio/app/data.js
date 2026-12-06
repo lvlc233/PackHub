@@ -614,5 +614,44 @@ kind: prompt
     }
   ];
 
-  window.PH_DATA = { catalog, samples };
+  const registry = [
+    {
+      name: 'lvlc233/doc-review',
+      title: '文档验收',
+      description: '文档写完后先跑结构、链接和 Markdown 格式检查，再让独立读者按“目的内是否答得出、路径是否走得通”做一次冷读，最后只修阻断项。',
+      latest: '0.1.0',
+      versions: [{ version: '0.1.0', at: '2026-11-22T20:09:14.984Z', checks: 2, outcomes: 4, trust: 'verified' }],
+      trust: 'verified',
+      visibility: 'public',
+      resourceCount: 4,
+      install: 'pal install lvlc233/doc-review',
+      license: 'MIT'
+    },
+    {
+      name: 'lvlc233/remote-demo',
+      title: '远程资源示例',
+      description: '一个只用远程资源的整合包：GitHub tarball 里的文档 + 固定 commit 上的一份 README。用来验证「别人能装」这条链路。',
+      latest: '0.0.1',
+      versions: [{ version: '0.0.1', at: '2026-11-22T18:51:03.760Z', checks: 2, outcomes: 2, trust: 'verified' }],
+      trust: 'verified',
+      visibility: 'public',
+      resourceCount: 2,
+      install: 'pal install lvlc233/remote-demo',
+      license: 'MIT'
+    },
+    {
+      name: 'lvlc233/team-conventions',
+      title: '团队约定包',
+      description: '一份团队代码规范、一套提交信息约定、一个 EditorConfig 片段。装完即可被 Agent 引用。',
+      latest: '0.0.2',
+      versions: [{ version: '0.0.2', at: '2026-11-22T18:51:03.793Z', checks: 0, outcomes: 3, trust: 'verified' }],
+      trust: 'verified',
+      visibility: 'public',
+      resourceCount: 3,
+      install: 'pal install lvlc233/team-conventions',
+      license: 'CC-BY-4.0'
+    }
+  ];
+
+  window.PH_DATA = { catalog, samples, registry };
 })();

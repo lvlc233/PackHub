@@ -6,17 +6,17 @@ window.PH_COPY = {
   'app.name': 'Packhub Studio',
   'app.tagline': '把一套工作方式，交付成一个包。',
 
-  /* 作品集 */
-  'home.eyebrow': '你的作品集',
-  'home.title': '你的包',
-  'home.lede': '一个包就是一次交付：它让 agent 多会做什么、装到哪、验过没有。',
+  /* 库 */
+  'home.eyebrow': '工作副本',
+  'home.title': '库',
+  'home.lede': '你的草稿。可以反复改、反复排练；发布之后，版本才进入仓库。',
   'home.newPack': '新建包',
   'home.exampleLink': '先看一个例子',
-  'home.yourPacks': '你的包',
+  'home.yourPacks': '你的工作副本',
   'home.examplesTitle': '示例',
   'home.examplesLede': '只读。打开看结构，复制一份就能改。',
-  'home.emptyTitle': '还没有包',
-  'home.emptyBody': '先说出它让 agent 多会做什么，资源之后再添。',
+  'home.emptyTitle': '库里还没有包',
+  'home.emptyBody': '先把“它让 agent 多会做什么”写下来；资源、排练、发布都在后面。',
   'home.emptyCta': '新建第一个包',
   'home.footer': '演示数据只保存在这台机器。',
   'home.reset': '重置演示数据',
@@ -34,7 +34,7 @@ window.PH_COPY = {
   'newPack.submit': '创建',
 
   /* 工作台 */
-  'workspace.back': '返回',
+  'workspace.back': '库',
   'workspace.promiseFallback': '还没写承诺。',
   'workspace.compose': '它由什么组成',
   'workspace.capabilities': '能力',
@@ -47,9 +47,9 @@ window.PH_COPY = {
   'workspace.next': '下一步',
   'workspace.nextAdd': '添加资源',
   'workspace.nextGaps': '补全能力',
-  'workspace.nextProof': '去试装',
+  'workspace.nextProof': '去排练',
   'workspace.nextDone': '去发布',
-  'workspace.verify': '去试装',
+  'workspace.verify': '去排练',
   'workspace.ship': '去发布',
   'workspace.more': '更多',
   'workspace.settings': '编辑包信息',
@@ -60,7 +60,7 @@ window.PH_COPY = {
   'workspace.copySample': '复制成我的包',
   'workspace.readOnly': '只读',
   'workspace.selectResource': '选一个资源，看它从哪来、你改过什么。',
-  'workspace.stale': '上次试装后内容改过，需要重新试装。',
+  'workspace.stale': '上次排练后内容改过，需要重新排练。',
 
   /* 添加资源 */
   'import.title': '添加资源',
@@ -104,7 +104,7 @@ window.PH_COPY = {
   'inspector.satisfied': '已满足',
 
   /* 内容编辑器 */
-  'editor.back': '返回包',
+  'editor.back': '返回工作副本',
   'editor.original': '原文',
   'editor.mine': '你的版本',
   'editor.diff': '对比',
@@ -115,16 +115,16 @@ window.PH_COPY = {
   'editor.yours': '你的版本',
   'editor.saved': '自动保存到草稿。',
 
-  /* 试装 */
-  'proof.title': '试装',
+  /* 排练 */
+  'proof.title': '排练',
   'proof.sub': '在干净目录里装一遍，再逐项检查。',
   'proof.host': '宿主',
-  'proof.start': '开始试装',
-  'proof.running': '正在试装',
+  'proof.start': '开始排练',
+  'proof.running': '正在排练',
   'proof.cancel': '取消',
   'proof.pass': '通过',
   'proof.fail': '没通过',
-  'proof.blocked': '现在还不能试装',
+  'proof.blocked': '现在还不能排练',
   'proof.gaps': '先补上缺的能力。',
   'proof.noResources': '先添加资源。',
   'proof.checks': '检查项',
@@ -133,14 +133,14 @@ window.PH_COPY = {
   'proof.fingerprint': '内容指纹',
   'proof.copy': '复制',
   'proof.copied': '已复制',
-  'proof.again': '再试一次',
-  'proof.back': '回到包',
+  'proof.again': '再排练一次',
+  'proof.back': '回工作副本',
   'proof.ship': '去发布',
-  'proof.cancelled': '这次试装作废，什么都没写进去。',
+  'proof.cancelled': '这次排练作废，什么都没写进去。',
 
-  /* 出厂 */
-  'ship.title': '出厂',
-  'ship.sub': '每个目标宿主都有通过证据，才能发布。',
+  /* 发布 */
+  'ship.title': '发布',
+  'ship.sub': '把工作副本快照成仓库里的一个不可变版本。',
   'ship.blocked': '还差什么',
   'ship.version': '版本',
   'ship.summary': '变更说明',
@@ -148,15 +148,15 @@ window.PH_COPY = {
   'ship.license': '许可证',
   'ship.publish': '发布',
   'ship.confirmTitle': '发布这个版本？',
-  'ship.confirmBody': '确认版本、宿主和变更说明。发布后生成一份包文件。',
+  'ship.confirmBody': '确认版本、可见性和变更说明。发布后写入本机 registry。',
   'ship.published': '已发布',
   'ship.publishedSub': '装它的人拿到的就是这份证据。',
   'ship.download': '下载包文件',
-  'ship.back': '回到包',
+  'ship.back': '回工作副本',
   'ship.dirty': '有未发布改动',
   'ship.newVersion': '发布新版本',
   'ship.evidence': '证据摘要',
-  'ship.demoNote': '演示环境：文件保存在本机；正式安装走 pal。',
+  'ship.demoNote': '演示环境：版本写入本机 registry；正式安装走 pal。',
 
   /* 通用 */
   'common.cancel': '取消',
