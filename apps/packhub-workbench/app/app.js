@@ -141,32 +141,130 @@ function plainFiles() {
   return S.nodes.filter((n) => n.type === 'file' && !n.partId && n.path !== 'pack.yaml' && n.installs === false);
 }
 
+function langOf(path) {
+  const ext = (path.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+  if (ext === '.md') return 'Markdown';
+  if (ext === '.json') return 'JSON';
+  if (ext === '.yaml' || ext === '.yml') return 'YAML';
+  if (['.mjs', '.cjs', '.js'].includes(ext)) return 'JavaScript';
+  if (ext === '.py') return 'Python';
+  if (ext === '.sh') return 'Shell';
+  return '文本';
+}
+
+function mdRender(text) {
+  const inline = (s) => s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" rel="noreferrer">$1</a>');
+  const blocks = String(text).split(/\n{2,}/);
+  return blocks.map((block) => {
+    const lines = block.split('\n');
+    if (/^```/.test(lines[0])) {
+      const body = lines.slice(1, -1).join('\n');
+      return `<pre><code>${esc(body)}</code></pre>`;
+    }
+    if (/^#{1,6}\s/.test(lines[0])) {
+      const level = lines[0].match(/^#+/)[0].length;
+      return `<h${level}>${inline(esc(lines[0].replace(/^#+\s*/, '')))}</h${level}>`;
+    }
+    if (/^>\s?/.test(lines[0])) {
+      return `<blockquote>${inline(esc(lines.map((l) => l.replace(/^>\s?/, '')).join('\n')))}</blockquote>`;
+    }
+    if (lines.every((l) => /^\s*[-*]\s/.test(l))) {
+      return `<ul>${lines.map((l) => `<li>${inline(esc(l.replace(/^\s*[-*]\s/, '')))}</li>`).join('')}</ul>`;
+    }
+    if (lines.every((l) => /^\s*\d+\.\s/.test(l))) {
+      return `<ol>${lines.map((l) => `<li>${inline(esc(l.replace(/^\s*\d+\.\s/, '')))}</li>`).join('')}</ol>`;
+    }
+    return `<p>${inline(esc(block))}</p>`;
+  }).join('');
+}
+
+function editorShell(opts) {
+  const { label, path, draft, attrs, overlay, hint, original } = opts;
+  const lines = draft.split('\n').length;
+  const lang = langOf(path);
+  const diff = S.tab === 'diff' && typeof original === 'string'
+    ? `<div class="diff">${diffLines(original, draft).map(([s, t]) => `<div class="${s === '+' ? 'add' : s === '-' ? 'del' : ''}">${s} ${esc(t)}</div>`).join('')}</div>`
+    : null;
+  return `<div class="inline" data-inline>
+    <div class="edit-head">
+      <span class="label">${esc(label)}</span>
+      <span class="lang">${lang}</span>
+      <span class="saved" data-saved>已保存</span>
+    </div>
+    ${attrs && attrs.length ? `<div class="attrs">${attrs.map(([k, v]) => `<span class="attr"><b>${esc(k)}</b> ${esc(v)}</span>`).join('')}</div>` : ''}
+    ${diff || `<div class="edit-split ${lang === 'Markdown' ? '' : 'single'}">
+      <div class="source">
+        <div class="gutter" data-gutter aria-hidden="true">${Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</div>
+        <textarea class="code" data-draft spellcheck="false" aria-label="文件内容">${esc(draft)}</textarea>
+      </div>
+      ${lang === 'Markdown' ? `<div class="preview" data-preview aria-label="预览">${mdRender(draft)}</div>` : ''}
+    </div>`}
+    <div class="inline-foot">
+      <button class="btn btn-primary btn-small" type="button" data-save>${overlay ? '保存叠加修改' : '保存文件'}</button>
+      <div class="seg" style="margin-left:auto"><button type="button" data-tab="edit" class="${S.tab === 'edit' ? 'on' : ''}">编辑</button><button type="button" data-tab="diff" class="${S.tab === 'diff' ? 'on' : ''}">对比</button></div>
+      <span class="pos" data-pos>行 1 · 列 1</span>
+      <button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>
+      <span class="hint">${hint}</span>
+    </div>
+  </div>`;
+}
+
 function inlineEditor(part) {
   const file = part.files && part.files.length ? part.files[0] : null;
   const raw = S.open && S.open.type === 'part' ? S.text : (file ? file.text : '');
   const parsed = frontmatter(raw);
   const draft = S.draft === null ? parsed.body : S.draft;
-  const isOverlay = part.mode === 'overlay';
-  return `<div class="inline" data-inline>
-    ${parsed.attrs.length ? `<div class="attrs"><span class="label">属性</span>${parsed.attrs.map(([k, v]) => `<span class="attr"><b>${esc(k)}</b> ${esc(v)}</span>`).join('')}</div>` : ''}
-    ${S.tab === 'diff' ? `<div class="diff">${diffLines(parsed.body, draft).map(([s, t]) => `<div class="${s === '+' ? 'add' : s === '-' ? 'del' : ''}">${s} ${esc(t)}</div>`).join('')}</div>` : `<div class="prose" contenteditable="true" data-draft spellcheck="false">${esc(draft)}</div>`}
-    <div class="inline-foot">
-      <button class="btn btn-primary btn-small" type="button" data-save>${isOverlay ? '保存叠加修改' : '保存文件'}</button>
-      <div class="seg" style="margin-left:auto"><button type="button" data-tab="edit" class="${S.tab === 'edit' ? 'on' : ''}">编辑</button><button type="button" data-tab="diff" class="${S.tab === 'diff' ? 'on' : ''}">对比</button></div>
-      <button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>
-      <span class="hint">${isOverlay ? '原件不动，构建时叠加' : '直接写这个文件'}</span>
-    </div>
-  </div>`;
+  return editorShell({
+    label: file ? file.path : part.id,
+    path: file ? file.path : part.id,
+    draft,
+    original: parsed.body,
+    attrs: parsed.attrs,
+    overlay: part.mode === 'overlay',
+    hint: part.mode === 'overlay' ? '原件不动，构建时叠加' : '直接写这个文件',
+  });
 }
 
 function plainEditor() {
   if (!S.open || S.open.type !== 'plain') return '';
   const draft = S.draft === null ? S.text : S.draft;
-  return `<div class="inline" data-inline>
-    <div class="attrs"><span class="label">${esc(S.open.path)}</span><span class="attr">不会随包安装</span></div>
-    <div class="prose" contenteditable="true" data-draft spellcheck="false">${esc(draft)}</div>
-    <div class="inline-foot"><button class="btn btn-primary btn-small" type="button" data-save>保存文件</button><span class="hint">这个文件不会被装进包</span></div>
-  </div>`;
+  return editorShell({ label: S.open.path, path: S.open.path, draft, original: S.text, attrs: [], overlay: false, hint: '这个文件不会被装进包' });
+}
+
+/* 编辑面同步：行号、预览、光标位置 */
+function syncEditor() {
+  const area = document.querySelector('[data-draft]');
+  if (!area) return;
+  const gutter = document.querySelector('[data-gutter]');
+  const preview = document.querySelector('[data-preview]');
+  const pos = document.querySelector('[data-pos]');
+  const paint = () => {
+    const text = area.value;
+    if (gutter) gutter.textContent = Array.from({ length: text.split('\n').length }, (_, i) => i + 1).join('\n');
+    if (preview) preview.innerHTML = mdRender(text);
+    if (pos) {
+      const before = text.slice(0, area.selectionStart).split('\n');
+      pos.textContent = `行 ${before.length} · 列 ${before[before.length - 1].length + 1}`;
+    }
+    const saved = document.querySelector('[data-saved]');
+    if (saved) saved.textContent = S.draft === null ? '已保存' : '未保存';
+  };
+  area.addEventListener('input', paint);
+  area.addEventListener('keyup', paint);
+  area.addEventListener('click', paint);
+  area.addEventListener('scroll', () => { if (gutter) gutter.scrollTop = area.scrollTop; });
+  area.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return;
+    event.preventDefault();
+    const start = area.selectionStart;
+    area.setRangeText('  ', start, area.selectionEnd, 'end');
+    paint();
+  });
+  paint();
 }
 
 function productPage() {
@@ -241,6 +339,7 @@ function render() {
   renderCanvas();
   renderRelation();
   renderStatus();
+  syncEditor();
 }
 
 /* ---------- 数据 ---------- */
