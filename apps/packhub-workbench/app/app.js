@@ -8,7 +8,7 @@ const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,          // {type:'part'|'plain', id?, path?}
-  text: '', draft: null, tab: 'edit',
+  text: '', draft: null, tab: 'edit', previewOn: false,
   dirty: false,
   expanded: new Set(),
   filter: '',
@@ -128,12 +128,11 @@ function readiness() {
 
 function resourceRows() {
   return S.parts.map((part) => {
-    const open = S.open && S.open.type === 'part' && S.open.id === part.id;
-    return `<div class="row ${open ? 'open' : ''}" data-part="${esc(part.id)}" tabindex="0" role="button" aria-expanded="${open}">
+    return `<div class="row" data-part="${esc(part.id)}" tabindex="0" role="button">
       <span class="caret">›</span><span class="name">${esc(part.id)}</span><span class="kind">${ROLE[part.kind] || part.kind}</span>
       ${edited(part.id) ? '<span class="edited" title="有叠加修改"></span>' : ''}
       <span class="tokens">${(part.provides || []).slice(0, 2).map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</span>
-    </div>${open ? inlineEditor(part) : ''}`;
+    </div>`;
   }).join('');
 }
 
@@ -277,25 +276,55 @@ function productPage() {
 }
 
 function renderCanvas() {
-  const open = !!S.open;
-  $('#canvas-body').innerHTML = `<div class="page ${open ? 'working' : ''}">
+  if (S.open) { $('#canvas-body').innerHTML = focusView(); return; }
+  $('#canvas-body').innerHTML = `<div class="page">
     <div class="hero">
       <h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
       <p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
       <div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">v${esc(S.pack.version)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span></div>
     </div>
-    ${open ? '' : `<section class="section">
+    <section class="section">
       <div class="section-head"><h2>发布前检查</h2><span class="section-note">不启动宿主，只看能不能发</span></div>
       ${readiness()}
-    </section>`}
+    </section>
     <section class="section">
-      <div class="section-head"><h2>资源</h2><span class="section-note">点一行就地展开</span></div>
+      <div class="section-head"><h2>资源</h2><span class="section-note">点一行开始编辑</span></div>
       <div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。左边新建一个技能，或导入一个资源。</div>'}</div>
     </section>
     ${plainFiles().length ? `<section class="section">
       <div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
-      <div class="resources">${plainFiles().map((n) => `<div class="row ${S.open && S.open.path === n.path ? 'open' : ''}" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>${S.open && S.open.path === n.path ? plainEditor() : ''}`).join('')}</div>
+      <div class="resources">${plainFiles().map((n) => `<div class="row" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>`).join('')}</div>
     </section>` : ''}
+  </div>`;
+}
+
+/* ---------- 聚焦编辑 ---------- */
+function focusView() {
+  const isPlain = S.open.type === 'plain';
+  const part = isPlain ? null : partOf(S.open.id);
+  const path = isPlain ? S.open.path : (part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2));
+  const raw = isPlain ? S.text : (part.files && part.files[0] ? part.files[0].text : '');
+  const parsed = isPlain ? { attrs: [], body: S.text } : frontmatter(raw);
+  const draft = S.draft === null ? parsed.body : S.draft;
+  const lang = langOf(path);
+  const overlay = part ? part.mode === 'overlay' : false;
+  const canPreview = lang === 'Markdown';
+  return `<div class="focus">
+    <div class="focus-bar">
+      <button class="back" type="button" data-back>← 包</button>
+      <span class="fpath">${esc(path)}</span>
+      <span class="flang">${lang}</span>
+      <span class="fsaved" data-saved>已保存</span>
+      <div class="fright">
+        ${canPreview ? `<button class="btn btn-ghost btn-small" type="button" data-preview-toggle>${S.previewOn ? '只看源码' : '预览'}</button>` : ''}
+        ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>' : ''}
+      </div>
+    </div>
+    <div class="focus-body ${S.previewOn && canPreview ? 'split' : ''}">
+      <div class="source"><div class="gutter" data-gutter aria-hidden="true"></div><textarea class="code" data-draft spellcheck="false" aria-label="文件内容">${esc(draft)}</textarea></div>
+      ${S.previewOn && canPreview ? '<div class="preview" data-preview aria-label="预览"></div>' : ''}
+    </div>
+    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? '叠加修改 · 原件不动' : '直接改文件'} · 自动保存 · Esc 返回</span></div>
   </div>`;
 }
 
@@ -334,6 +363,7 @@ function renderStatus() {
 
 function render() {
   if (!S.pack) return;
+  document.body.classList.toggle('focus-mode', !!S.open);
   renderTree();
   renderRemotes();
   renderCanvas();
@@ -370,7 +400,7 @@ async function openPart(id) {
   const file = part.files && part.files[0];
   S.text = file ? file.text : '';
   render();
-  requestAnimationFrame(() => document.querySelector('[data-inline]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+  requestAnimationFrame(() => document.querySelector('[data-draft]')?.focus());
 }
 async function openPlain(path) {
   const { status, data } = await api(`/api/file?path=${encodeURIComponent(path)}`);
@@ -380,6 +410,7 @@ async function openPlain(path) {
   S.draft = null;
   S.relation = false;
   render();
+  requestAnimationFrame(() => document.querySelector('[data-draft]')?.focus());
 }
 
 function diffLines(before, after) {
@@ -402,10 +433,10 @@ function diffLines(before, after) {
 }
 
 /* ---------- 保存 ---------- */
-async function saveOpen() {
+async function saveOpen(silent) {
   if (!S.open) return;
   const part = S.open.type === 'part' ? partOf(S.open.id) : null;
-  const parsed = frontmatter(S.text);
+  const parsed = S.open.type === 'part' ? frontmatter(S.text) : { prefix: '', body: S.text };
   const body = S.draft === null ? parsed.body : S.draft;
   const full = parsed.prefix + body;
   let result;
@@ -417,9 +448,19 @@ async function saveOpen() {
     result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: full }) });
   }
   if (!(result.status === 200 && result.data.ok)) { toast(result.data.issues?.[0]?.message || '保存失败', true); return; }
+  S.text = full;
   S.draft = null;
   S.dirty = true;
+  const saved = document.querySelector('[data-saved]');
+  if (saved) saved.textContent = '已保存';
+  if (silent) return;
   await refresh('已保存');
+}
+
+let saveTimer = null;
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => saveOpen(true), 700);
 }
 
 /* ---------- 浮层 ---------- */
@@ -529,6 +570,8 @@ document.addEventListener('click', async (event) => {
     if (kind === 'parts') { newFilePopover('file', fix); return; }
     if (kind === 'build') { shipPopover(fix); return; }
   }
+  if (event.target.closest('[data-back]')) { closePopover(); S.open = null; S.draft = null; S.relation = false; await refresh(); render(); return; }
+  if (event.target.closest('[data-preview-toggle]')) { S.previewOn = !S.previewOn; render(); syncEditor(); return; }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
     const registry = ($('#ship-registry').value || '').trim();
@@ -566,7 +609,12 @@ document.addEventListener('click', async (event) => {
 });
 
 document.addEventListener('input', (event) => {
-  if (event.target.matches('[data-draft]')) S.draft = event.target.innerText ?? event.target.value;
+  if (event.target.matches('[data-draft]')) {
+    S.draft = event.target.value;
+    const saved = document.querySelector('[data-saved]');
+    if (saved) saved.textContent = '未保存';
+    scheduleSave();
+  }
   if (event.target.id === 'tree-filter') { S.filter = event.target.value; renderTree(); }
 });
 
@@ -579,8 +627,17 @@ document.addEventListener('change', async (event) => {
   await refresh(data.ok ? '已连接' : '连接失败');
 });
 
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') { closePopover(); if (S.relation) { S.relation = false; render(); } return; }
+document.addEventListener('keydown', async (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault();
+    await saveOpen(true);
+    return;
+  }
+  if (event.key === 'Escape') {
+    closePopover();
+    if (S.relation) { S.relation = false; render(); return; }
+    if (S.open) { S.open = null; S.draft = null; await refresh(); render(); return; }
+  }
   if (event.key === 'Enter' && event.target.matches('[data-part],[data-plain],[data-pack-root]')) event.target.click();
 });
 

@@ -302,3 +302,24 @@ body.relation-open .canvas-body { padding-right: calc(320px + var(--s7)); }
 .preview ul, .preview ol { padding-left: 1.4em; margin: .5em 0; }
 .preview a { text-decoration: underline; text-underline-offset: 2px; }
 .pos { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+/* 聚焦编辑：只有文件 */
+body.focus-mode .app { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); grid-template-areas: "canvas"; }
+body.focus-mode .topbar, body.focus-mode .sidebar { display: none; }
+body.focus-mode .canvas-body { padding: 0; }
+.focus { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.focus-bar { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s4); height: 46px; border-bottom: 1px solid var(--hairline); background: var(--chrome); flex: none; }
+.focus-bar .back { border: 0; background: transparent; color: var(--ink-2); font-size: 13px; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.focus-bar .back:hover { background: var(--chrome-2); color: var(--ink); }
+.focus-bar .fpath { font-family: var(--mono); font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus-bar .flang { font-size: 11px; color: var(--ink-3); }
+.focus-bar .fsaved { font-size: 11px; color: var(--ink-3); }
+.focus-bar .fright { margin-left: auto; display: flex; gap: var(--s2); }
+.focus-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; }
+.focus-body.split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.focus-body .source { display: flex; min-height: 0; min-width: 0; background: var(--canvas); }
+.focus-body .code { flex: 1; min-width: 0; min-height: 0; border: 0; resize: none; padding: var(--s5) var(--s4); font-family: var(--mono); font-size: 13px; line-height: 1.75; background: transparent; color: var(--ink); white-space: pre; overflow: auto; }
+.focus-body .code:focus { outline: none; }
+.focus-body .gutter { padding: var(--s5) var(--s2) var(--s5) var(--s4); text-align: right; font-family: var(--mono); font-size: 12px; line-height: 1.75; color: var(--ink-4); user-select: none; overflow: hidden; white-space: pre; min-width: 44px; }
+.focus-body .preview { border-left: 1px solid var(--hairline); background: var(--raised); overflow: auto; padding: var(--s5) var(--s6); max-height: none; }
+.focus-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 0 var(--s4); height: 34px; border-top: 1px solid var(--hairline); font-size: 12px; color: var(--ink-3); background: var(--chrome); }
