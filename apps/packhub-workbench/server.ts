@@ -529,6 +529,12 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (url.pathname.startsWith('/api/')) { fail(res, 404, 'not-found', `没有这个接口：${url.pathname}`); return; }
+    if (url.pathname === '/vendor/editor.js') {
+      const editor = join(ROOT, 'dist', 'workbench', 'editor.js');
+      if (!existsSync(editor)) { text(res, 404, 'editor bundle missing（先 pnpm workbench 构建）'); return; }
+      text(res, 200, readFileSync(editor, 'utf8'), 'text/javascript; charset=utf-8');
+      return;
+    }
     const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
     const file = resolve(APP_DIR, rel);
     if (!file.startsWith(APP_DIR) || !existsSync(file) || !statSync(file).isFile()) { text(res, 404, 'not found'); return; }

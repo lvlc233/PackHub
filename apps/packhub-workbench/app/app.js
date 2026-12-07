@@ -238,36 +238,36 @@ function plainEditor() {
   return editorShell({ label: S.open.path, path: S.open.path, draft, original: S.text, attrs: [], overlay: false, hint: '这个文件不会被装进包' });
 }
 
-/* 编辑面同步：行号、预览、光标位置 */
-function syncEditor() {
-  const area = document.querySelector('[data-draft]');
-  if (!area) return;
-  const gutter = document.querySelector('[data-gutter]');
-  const preview = document.querySelector('[data-preview]');
-  const pos = document.querySelector('[data-pos]');
-  const paint = () => {
-    const text = area.value;
-    if (gutter) gutter.textContent = Array.from({ length: text.split('\n').length }, (_, i) => i + 1).join('\n');
-    if (preview) preview.innerHTML = mdRender(text);
-    if (pos) {
-      const before = text.slice(0, area.selectionStart).split('\n');
-      pos.textContent = `行 ${before.length} · 列 ${before[before.length - 1].length + 1}`;
-    }
-    const saved = document.querySelector('[data-saved]');
-    if (saved) saved.textContent = S.draft === null ? '已保存' : '未保存';
-  };
-  area.addEventListener('input', paint);
-  area.addEventListener('keyup', paint);
-  area.addEventListener('click', paint);
-  area.addEventListener('scroll', () => { if (gutter) gutter.scrollTop = area.scrollTop; });
-  area.addEventListener('keydown', (event) => {
-    if (event.key !== 'Tab') return;
-    event.preventDefault();
-    const start = area.selectionStart;
-    area.setRangeText('  ', start, area.selectionEnd, 'end');
-    paint();
+/* 编辑面：CodeMirror 6（开源），挂载与销毁 */
+let cm = null;
+function mountEditor() {
+  const host = document.querySelector('[data-editor]');
+  if (!host || !window.PackHubEditor || !S.open) return;
+  if (cm) { cm.destroy(); cm = null; }
+  const isPlain = S.open.type === 'plain';
+  const part = isPlain ? null : partOf(S.open.id);
+  const path = isPlain ? S.open.path : (part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2));
+  const raw = isPlain ? S.text : (part.files && part.files[0] ? part.files[0].text : '');
+  const parsed = isPlain ? { body: S.text } : frontmatter(raw);
+  const doc = S.draft === null ? parsed.body : S.draft;
+  const posEl = document.querySelector('[data-pos]');
+  const previewEl = document.querySelector('[data-preview]');
+  if (previewEl) previewEl.innerHTML = mdRender(doc);
+  cm = window.PackHubEditor.mount(host, {
+    doc,
+    language: langOf(path),
+    onChange(value) {
+      S.draft = value;
+      const saved = document.querySelector('[data-saved]');
+      if (saved) saved.textContent = '未保存';
+      const preview = document.querySelector('[data-preview]');
+      if (preview) preview.innerHTML = mdRender(value);
+      scheduleSave();
+    },
+    onCursor(line, column) {
+      if (posEl) posEl.textContent = `行 ${line} · 列 ${column}`;
+    },
   });
-  paint();
 }
 
 function productPage() {
@@ -325,7 +325,7 @@ function focusView() {
       </div>
     </div>
     <div class="focus-body ${S.previewOn && canPreview ? 'split' : ''}">
-      <div class="source"><div class="gutter" data-gutter aria-hidden="true"></div><textarea class="code" data-draft spellcheck="false" aria-label="文件内容">${esc(draft)}</textarea></div>
+      <div class="source"><div class="cm-host" data-editor></div></div>
       ${S.previewOn && canPreview ? '<div class="preview" data-preview aria-label="预览"></div>' : ''}
     </div>
     <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? '叠加修改 · 原件不动' : '直接改文件'} · 自动保存 · Esc 返回</span></div>
@@ -373,7 +373,7 @@ function render() {
   renderCanvas();
   renderRelation();
   renderStatus();
-  syncEditor();
+  mountEditor();
 }
 
 /* ---------- 数据 ---------- */
@@ -404,7 +404,7 @@ async function openPart(id) {
   const file = part.files && part.files[0];
   S.text = file ? file.text : '';
   render();
-  requestAnimationFrame(() => document.querySelector('[data-draft]')?.focus());
+  requestAnimationFrame(() => cm?.focus());
 }
 async function openPlain(path) {
   const { status, data } = await api(`/api/file?path=${encodeURIComponent(path)}`);
@@ -414,7 +414,7 @@ async function openPlain(path) {
   S.draft = null;
   S.relation = false;
   render();
-  requestAnimationFrame(() => document.querySelector('[data-draft]')?.focus());
+  requestAnimationFrame(() => cm?.focus());
 }
 
 async function leaveEditor() {
@@ -595,7 +595,7 @@ document.addEventListener('click', async (event) => {
     if (kind === 'build') { shipPopover(fix); return; }
   }
   if (event.target.closest('[data-back]')) { await leaveEditor(); return; }
-  if (event.target.closest('[data-preview-toggle]')) { S.previewOn = !S.previewOn; render(); syncEditor(); return; }
+  if (event.target.closest('[data-preview-toggle]')) { S.previewOn = !S.previewOn; render(); return; }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
     const registry = ($('#ship-registry').value || '').trim();
@@ -633,12 +633,6 @@ document.addEventListener('click', async (event) => {
 });
 
 document.addEventListener('input', (event) => {
-  if (event.target.matches('[data-draft]')) {
-    S.draft = event.target.value;
-    const saved = document.querySelector('[data-saved]');
-    if (saved) saved.textContent = '未保存';
-    scheduleSave();
-  }
   if (event.target.id === 'tree-filter') { S.filter = event.target.value; renderTree(); }
 });
 
