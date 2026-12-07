@@ -1,44 +1,29 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Packhub Studio</title>
-<meta name="description" content="把一套会用的工作方式，做成别人装得上、跑得通的东西。">
+<title>PackHub Studio</title>
+<meta name="description" content="一个包，一条线：写完、检查、发布。">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<a class="skip-link" href="#main">跳到主要内容</a>
-
-<header class="titlebar topbar">
-  <div class="titlebar-inner">
-    <a class="brand" href="#/" aria-label="Packhub Studio">
-      <span class="brand-mark" id="brandMark" aria-hidden="true"></span>
-      <span class="brand-name">Packhub <span class="brand-studio">Studio</span></span>
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="#/" aria-label="PackHub Studio 首页">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+      <span>PackHub</span><b>Studio</b>
     </a>
     <nav class="nav" aria-label="主导航">
-      <a href="#/" data-nav="library">库</a>
-      <a href="#/registry" data-nav="registry">仓库</a>
+      <a href="#/" data-nav="packs">包</a>
     </nav>
-    <span class="crumb" id="crumb"></span>
-    <span class="titlebar-grow"></span>
-    <a class="new-btn" href="#/new" data-nav="new"><span aria-hidden="true">+</span><span class="new-label">新建包</span></a>
-    <button class="icon-btn btn-icon" id="themeToggle" type="button" data-action="toggle-theme" data-testid="theme-toggle" aria-label="切换到深色模式">
-      <span id="themeIcon" aria-hidden="true"></span>
-    </button>
-  </div>
-</header>
-
-<main id="main" class="app screen" tabindex="-1"></main>
-
-<div id="dialogRoot"></div>
-<div id="toastRoot" class="toast-stack toast-root" role="status" aria-live="polite" aria-atomic="false"></div>
-
-<noscript><p class="noscript">这个界面需要 JavaScript。直接打开 <code>index.html</code> 即可，不用装东西。</p></noscript>
-
-<script src="icons.js" defer></script>
-<script src="copy.js" defer></script>
-<script src="data.js" defer></script>
-<script src="app.js" defer></script>
+    <div class="topbar-right">
+      <a class="btn btn--primary" href="#/new">新建包</a>
+    </div>
+  </header>
+  <main id="main" class="page" tabindex="-1"></main>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
 </body>
 </html>
