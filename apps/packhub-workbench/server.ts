@@ -336,7 +336,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/fs/write' && req.method === 'POST') {
       const input = await body(req);
       const rel = String(input.path ?? '');
-      if (rel === 'pack.yaml' || rel.startsWith('pack.yaml')) return fail(res, 400, 'fs-protected', 'pack.yaml 只能走 /api/intent/write');
+      if (rel.replace(/^\.\//, '') === 'pack.yaml' || rel.replace(/^\.\//, '').startsWith('pack.yaml')) return fail(res, 400, 'fs-protected', 'pack.yaml 只能走 /api/intent/write');
       const abs = safeRel(rel);
       if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
       const existed = existsSync(abs);
@@ -357,7 +357,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/fs/mkdir' && req.method === 'POST') {
       const input = await body(req);
       const rel = String(input.path ?? '');
-      if (rel === 'pack.yaml' || rel.startsWith('pack.yaml')) return fail(res, 400, 'fs-protected', '不能建这个路径');
+      if (rel.replace(/^\.\//, '') === 'pack.yaml' || rel.replace(/^\.\//, '').startsWith('pack.yaml')) return fail(res, 400, 'fs-protected', '不能建这个路径');
       const abs = safeRel(rel);
       if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
       if (existsSync(abs) && !statSync(abs).isDirectory()) return fail(res, 409, 'fs-exists', `已有同名文件：${rel}`);

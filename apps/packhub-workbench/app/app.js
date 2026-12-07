@@ -160,7 +160,7 @@ function mdRender(text) {
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" rel="noreferrer">$1</a>');
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (match, label, href) => /^(https?:|mailto:|#|\/|\.\/)/.test(href) ? `<a href="${href}" rel="noreferrer">${label}</a>` : label);
   const blocks = String(text).split(/\n{2,}/);
   return blocks.map((block) => {
     const lines = block.split('\n');
@@ -240,19 +240,31 @@ function plainEditor() {
 
 /* 编辑面：CodeMirror 6（开源），挂载与销毁 */
 let cm = null;
+function editorKey() {
+  if (!S.open) return '';
+  const id = S.open.type === 'part' ? S.open.id : S.open.path;
+  return `${S.open.type}:${id}:${S.previewOn ? 1 : 0}`;
+}
+function docFromState() {
+  const isPlain = S.open.type === 'plain';
+  const raw = S.text;
+  if (isPlain) return raw;
+  return frontmatter(raw).body;
+}
 function mountEditor() {
   const host = document.querySelector('[data-editor]');
   if (!host || !window.PackHubEditor || !S.open) return;
+  const key = editorKey();
+  if (cm && key === S.editorKey) return; // 同一文件同一视图，不重建，保住撤销历史
   if (cm) { cm.destroy(); cm = null; }
   const isPlain = S.open.type === 'plain';
   const part = isPlain ? null : partOf(S.open.id);
   const path = isPlain ? S.open.path : (part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2));
-  const raw = isPlain ? S.text : (part.files && part.files[0] ? part.files[0].text : '');
-  const parsed = isPlain ? { body: S.text } : frontmatter(raw);
-  const doc = S.draft === null ? parsed.body : S.draft;
+  const doc = S.draft === null ? docFromState() : S.draft;
   const posEl = document.querySelector('[data-pos]');
   const previewEl = document.querySelector('[data-preview]');
   if (previewEl) previewEl.innerHTML = mdRender(doc);
+  S.editorKey = key;
   cm = window.PackHubEditor.mount(host, {
     doc,
     language: langOf(path),
@@ -268,6 +280,10 @@ function mountEditor() {
       if (posEl) posEl.textContent = `行 ${line} · 列 ${column}`;
     },
   });
+}
+function destroyEditor() {
+  if (cm) { cm.destroy(); cm = null; }
+  S.editorKey = '';
 }
 
 function productPage() {
@@ -397,6 +413,8 @@ async function refresh(notice) {
 async function openPart(id) {
   const part = partOf(id);
   if (!part) return;
+  if (S.open && S.draft !== null) { clearTimeout(saveTimer); await saveOpen(true); }
+  destroyEditor();
   S.open = { type: 'part', id };
   S.draft = null;
   S.tab = 'edit';
@@ -409,6 +427,8 @@ async function openPart(id) {
 async function openPlain(path) {
   const { status, data } = await api(`/api/file?path=${encodeURIComponent(path)}`);
   if (status !== 200 || !data.ok) { toast(data.issues?.[0]?.message || '打不开文件', true); return; }
+  if (S.open && S.draft !== null) { clearTimeout(saveTimer); await saveOpen(true); }
+  destroyEditor();
   S.open = { type: 'plain', path };
   S.text = data.text;
   S.draft = null;
@@ -420,6 +440,9 @@ async function openPlain(path) {
 async function leaveEditor() {
   const last = S.open && S.open.type === 'part' ? S.open.id : '';
   closePopover();
+  clearTimeout(saveTimer);
+  if (S.draft !== null) await saveOpen(true); // 离开前把草稿落盘，不静默丢
+  destroyEditor();
   S.open = null;
   S.draft = null;
   S.relation = false;
@@ -456,8 +479,11 @@ function diffLines(before, after) {
 }
 
 /* ---------- 保存 ---------- */
+let saveSeq = 0;
 async function saveOpen(silent) {
   if (!S.open) return;
+  const target = S.open.type === 'part' ? `part:${S.open.id}` : `plain:${S.open.path}`;
+  const seq = ++saveSeq;
   const part = S.open.type === 'part' ? partOf(S.open.id) : null;
   const parsed = S.open.type === 'part' ? frontmatter(S.text) : { prefix: '', body: S.text };
   const body = S.draft === null ? parsed.body : S.draft;
@@ -470,13 +496,16 @@ async function saveOpen(silent) {
     const path = part ? (part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2)) : S.open.path;
     result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: full }) });
   }
+  if (seq !== saveSeq) return; // 迟到的响应不覆盖更新的内容
   if (!(result.status === 200 && result.data.ok)) { toast(result.data.issues?.[0]?.message || '保存失败', true); return; }
+  const current = S.open ? (S.open.type === 'part' ? `part:${S.open.id}` : `plain:${S.open.path}`) : '';
+  if (current !== target) return; // 已经切到别的文件，不把旧内容写进新状态
   S.text = full;
-  S.draft = null;
+  if (S.draft === body) S.draft = null;
   S.dirty = true;
-  if (S.open && S.open.type === 'part') { S.lastEdited = S.open.id; S.lastEditedAt = Date.now(); }
+  if (S.open.type === 'part') { S.lastEdited = S.open.id; S.lastEditedAt = Date.now(); }
   const saved = document.querySelector('[data-saved]');
-  if (saved) saved.textContent = '已保存';
+  if (saved) saved.textContent = S.draft === null ? '已保存' : '未保存';
   if (silent) return;
   await refresh('已保存');
 }
@@ -652,6 +681,7 @@ document.addEventListener('keydown', async (event) => {
     return;
   }
   if (event.key === 'Escape') {
+    if (document.querySelector('.cm-search')) return; // 让编辑器自己关搜索面板
     closePopover();
     if (S.relation) { S.relation = false; render(); return; }
     if (S.open) { await leaveEditor(); return; }

@@ -1,7 +1,7 @@
 // 工作台编辑器入口：CodeMirror 6（开源成熟编辑器），只做主题与集成。
 import { EditorView, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, keymap } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
-import { history, defaultKeymap, historyKeymap } from '@codemirror/commands';
+import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { searchKeymap } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
 import { json } from '@codemirror/lang-json';
@@ -34,7 +34,7 @@ export function mount(parent: HTMLElement, options: MountOptions) {
         highlightActiveLineGutter(),
         drawSelection(),
         history(),
-        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
         EditorView.lineWrapping,
         language(options.language),
         EditorView.updateListener.of((update) => {
