@@ -59,6 +59,14 @@ const visible = (node) => !S.filter
   || node.path.toLowerCase().includes(S.filter.toLowerCase())
   || node.children.some(visible);
 
+function openPath() {
+  if (!S.open) return '';
+  if (S.open.type === 'plain') return S.open.path;
+  const part = partOf(S.open.id);
+  if (!part) return '';
+  return part.files && part.files.length ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2);
+}
+
 function renderTree() {
   const roots = treeModel();
   const lines = [];
@@ -68,8 +76,8 @@ function renderTree() {
       const dir = node.type === 'dir';
       const open = S.expanded.has(node.path);
       const part = node.partId ? partOf(node.partId) : null;
-      const selected = S.open && (S.open.type === 'part' ? S.open.id === node.partId : S.open.path === node.path);
-      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}">
+      const selected = openPath() === node.path;
+      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 16}px">
         <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
         <span class="label">${esc(node.path.split('/').pop())}</span>
         ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
@@ -104,13 +112,17 @@ function frontmatter(text) {
 
 function readiness() {
   const ready = [
-    { ok: !!S.pack.about, what: '一句话说明', val: S.pack.about ? '已写' : '还没有' },
-    { ok: S.parts.length > 0, what: '资源', val: `${S.parts.length} 个` },
-    { ok: !!S.built && !S.dirty, what: '构建', val: S.built ? (S.dirty ? '有改动未构建' : `v${S.built.version}`) : '未构建' },
+    { ok: !!S.pack.about, what: '一句话说明', val: S.pack.about ? '已写' : '还没有', fix: 'about', cta: '去写一句' },
+    { ok: S.parts.length > 0, what: '资源', val: `${S.parts.length} 个`, fix: 'parts', cta: '去建一个' },
+    { ok: !!S.built && !S.dirty, what: '构建', val: S.built ? (S.dirty ? '有改动未构建' : `v${S.built.version}`) : '未构建', fix: 'build', cta: '构建并发布' },
   ];
+  const missing = ready.filter((r) => !r.ok);
+  const action = missing.length
+    ? `<button class="btn btn-primary btn-small" type="button" data-fix="${missing[0].fix}">${missing[0].cta}</button>`
+    : '<button class="btn btn-primary btn-small" type="button" data-ship>发布</button>';
   return `<div class="readiness">
-    ${ready.map((r) => `<div class="ready-row"><span class="dot ${r.ok ? 'ok' : 'warn'}"></span><span class="what">${esc(r.what)}</span><span class="val">${esc(r.val)}</span></div>`).join('')}
-    <div class="ready-row action"><span class="what">${ready.every((r) => r.ok) ? '可以发布了' : `还差：${ready.filter((r) => !r.ok).map((r) => r.what).join('、')}`}</span></div>
+    ${ready.map((r) => `<div class="ready-row ${r.ok ? '' : 'missing'}"><span class="dot ${r.ok ? 'ok' : 'warn'}"></span><span class="what">${esc(r.what)}</span><span class="val">${esc(r.val)}</span></div>`).join('')}
+    <div class="ready-row action"><span class="what">${missing.length ? `还差：${missing.map((r) => r.what).join('、')}` : '可以发布了'}</span>${action}</div>
   </div>`;
 }
 
@@ -135,9 +147,9 @@ function inlineEditor(part) {
   const parsed = frontmatter(raw);
   const draft = S.draft === null ? parsed.body : S.draft;
   const isOverlay = part.mode === 'overlay';
-  return `<div class="inline">
+  return `<div class="inline" data-inline>
     ${parsed.attrs.length ? `<div class="attrs"><span class="label">属性</span>${parsed.attrs.map(([k, v]) => `<span class="attr"><b>${esc(k)}</b> ${esc(v)}</span>`).join('')}</div>` : ''}
-    ${S.tab === 'diff' ? `<div class="diff">${diffLines(parsed.body, draft).map(([s, t]) => `<div class="${s === '+' ? 'add' : s === '-' ? 'del' : ''}">${s} ${esc(t)}</div>`).join('')}</div>` : `<textarea class="editor" data-draft spellcheck="false">${esc(draft)}</textarea>`}
+    ${S.tab === 'diff' ? `<div class="diff">${diffLines(parsed.body, draft).map(([s, t]) => `<div class="${s === '+' ? 'add' : s === '-' ? 'del' : ''}">${s} ${esc(t)}</div>`).join('')}</div>` : `<div class="prose" contenteditable="true" data-draft spellcheck="false">${esc(draft)}</div>`}
     <div class="inline-foot">
       <button class="btn btn-primary btn-small" type="button" data-save>${isOverlay ? '保存叠加修改' : '保存文件'}</button>
       <div class="seg" style="margin-left:auto"><button type="button" data-tab="edit" class="${S.tab === 'edit' ? 'on' : ''}">编辑</button><button type="button" data-tab="diff" class="${S.tab === 'diff' ? 'on' : ''}">对比</button></div>
@@ -150,9 +162,9 @@ function inlineEditor(part) {
 function plainEditor() {
   if (!S.open || S.open.type !== 'plain') return '';
   const draft = S.draft === null ? S.text : S.draft;
-  return `<div class="inline">
+  return `<div class="inline" data-inline>
     <div class="attrs"><span class="label">${esc(S.open.path)}</span><span class="attr">不会随包安装</span></div>
-    <textarea class="editor" data-draft spellcheck="false">${esc(draft)}</textarea>
+    <div class="prose" contenteditable="true" data-draft spellcheck="false">${esc(draft)}</div>
     <div class="inline-foot"><button class="btn btn-primary btn-small" type="button" data-save>保存文件</button><span class="hint">这个文件不会被装进包</span></div>
   </div>`;
 }
@@ -167,18 +179,17 @@ function productPage() {
 }
 
 function renderCanvas() {
-  const plain = S.open && S.open.type === 'plain' ? plainEditor() : '';
-  $('#canvas-body').innerHTML = `<div class="page">
+  const open = !!S.open;
+  $('#canvas-body').innerHTML = `<div class="page ${open ? 'working' : ''}">
     <div class="hero">
-      <span class="kicker">整合包</span>
       <h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
       <p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
-      <div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">v${esc(S.pack.version)}</span><span class="chip">${S.parts.length} 个资源</span></div>
+      <div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">v${esc(S.pack.version)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span></div>
     </div>
-    <section class="section">
+    ${open ? '' : `<section class="section">
       <div class="section-head"><h2>发布前检查</h2><span class="section-note">不启动宿主，只看能不能发</span></div>
       ${readiness()}
-    </section>
+    </section>`}
     <section class="section">
       <div class="section-head"><h2>资源</h2><span class="section-note">点一行就地展开</span></div>
       <div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。左边新建一个技能，或导入一个资源。</div>'}</div>
@@ -187,10 +198,6 @@ function renderCanvas() {
       <div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
       <div class="resources">${plainFiles().map((n) => `<div class="row ${S.open && S.open.path === n.path ? 'open' : ''}" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>${S.open && S.open.path === n.path ? plainEditor() : ''}`).join('')}</div>
     </section>` : ''}
-    <section class="section">
-      <div class="section-head"><h2>装好之后</h2></div>
-      ${productPage()}
-    </section>
   </div>`;
 }
 
@@ -203,35 +210,26 @@ function renderRelation() {
   document.body.classList.add('relation-open');
   const others = S.parts.filter((p) => p.id !== part.id);
   const needs = part.needs || [];
+  const broken = needs.filter((id) => !partOf(id));
   $('#relation-body').innerHTML = `
-    <div class="rel-part">
-      <h4>当前</h4>
-      <div class="rel-line"><span class="node self">${esc(part.id)}</span><span class="link"></span><span class="rel-empty">${ROLE[part.kind] || part.kind}</span></div>
-    </div>
-    <div class="rel-part">
-      <h4>提供</h4>
-      ${(part.provides || []).length ? (part.provides || []).map((t) => `<div class="rel-line"><span class="node">${esc(t)}</span></div>`).join('') : '<div class="rel-empty">这个资源不对外提供能力</div>'}
-    </div>
-    <div class="rel-part">
-      <h4>需要</h4>
-      ${needs.length ? needs.map((id) => `<div class="rel-line"><span class="link"></span><span class="node">${esc(id)}</span></div>`).join('') : '<div class="rel-empty">还没有接线</div>'}
-      <div class="needs-add">
-        <select id="need-pick"><option value="">加一个…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)}（${ROLE[p.kind] || p.kind}）</option>`).join('')}</select>
-        <button class="btn btn-ghost btn-small" type="button" data-add-need>连接</button>
+    <div class="rel-cols">
+      <div class="rel-col">
+        <h4>它给出</h4>
+        ${(part.provides || []).length ? (part.provides || []).map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
+      </div>
+      <div class="rel-col">
+        <h4>它索取</h4>
+        ${needs.length ? needs.map((id) => `<div class="rel-item need ${partOf(id) ? '' : 'broken'}">${esc(id)}<button class="icon-btn" type="button" data-remove-need="${esc(id)}" aria-label="断开">×</button></div>`).join('') : '<div class="rel-empty">还没有接线</div>'}
       </div>
     </div>
-    <div class="rel-part">
-      <h4>修改方式</h4>
-      <div class="switch-row"><span>${part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</span><button class="switch ${part.mode === 'overlay' ? 'on' : ''}" type="button" data-toggle-mode aria-pressed="${part.mode === 'overlay'}"></button></div>
-      <div class="rel-empty">${part.mode === 'overlay' ? '原件不动，构建时叠加' : '保存会直接覆盖这个文件'}</div>
+    ${broken.length ? `<div class="rel-broken">接不上：${broken.map(esc).join('、')}（这个包里没有它）</div>` : ''}
+    <div class="rel-add">
+      <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
     </div>`;
 }
 
 /* ---------- 状态 ---------- */
 function renderStatus() {
-  const pill = $('#build-state');
-  pill.textContent = S.dirty ? '有未构建改动' : S.built ? `已构建 v${S.built.version}` : '未构建';
-  pill.className = `state ${S.built && !S.dirty ? 'ok' : ''}`;
   $('#pack-title').textContent = S.pack.title || S.pack.name;
   $('#pack-meta').textContent = `${S.pack.name} · ${S.pack.visibility}`;
 }
@@ -269,10 +267,11 @@ async function openPart(id) {
   S.open = { type: 'part', id };
   S.draft = null;
   S.tab = 'edit';
-  S.relation = true;
+  S.relation = false;
   const file = part.files && part.files[0];
   S.text = file ? file.text : '';
   render();
+  requestAnimationFrame(() => document.querySelector('[data-inline]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
 }
 async function openPlain(path) {
   const { status, data } = await api(`/api/file?path=${encodeURIComponent(path)}`);
@@ -333,7 +332,7 @@ function placePopover(anchor) {
   const rect = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { right: window.innerWidth - 24, top: 64 };
   const width = 300;
   let left = Math.min(rect.right - width, window.innerWidth - width - 16);
-  left = Math.max(16, left);
+  left = Math.max(264, left);
   let top = rect.bottom + 8;
   if (top + 220 > window.innerHeight) top = Math.max(64, rect.top - 220);
   el.style.left = `${left}px`;
@@ -397,6 +396,14 @@ document.addEventListener('click', async (event) => {
     await refresh(next === 'overlay' ? '改为叠加修改' : '改为直接修改');
     return;
   }
+  const removeNeed = event.target.closest('[data-remove-need]');
+  if (removeNeed) {
+    const part = partOf(S.open.id);
+    const needs = (part.needs || []).filter((id) => id !== removeNeed.dataset.removeNeed);
+    const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: part.id, needs }) });
+    await refresh(data.ok ? '已断开' : '断开失败');
+    return;
+  }
   if (event.target.closest('[data-add-need]')) {
     const pick = $('#need-pick');
     if (!pick || !pick.value) return;
@@ -415,6 +422,13 @@ document.addEventListener('click', async (event) => {
     const { data } = await api('/api/meta', { method: 'POST', body: JSON.stringify(kind === 'title' ? { title: value } : { about: value }) });
     await refresh(data.ok ? '已保存' : (data.issues?.[0]?.message || '保存失败'));
     return;
+  }
+  const fix = event.target.closest('[data-fix]');
+  if (fix) {
+    const kind = fix.dataset.fix;
+    if (kind === 'about') { metaPopover('about', fix); return; }
+    if (kind === 'parts') { newFilePopover('file', fix); return; }
+    if (kind === 'build') { shipPopover(fix); return; }
   }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
@@ -453,8 +467,17 @@ document.addEventListener('click', async (event) => {
 });
 
 document.addEventListener('input', (event) => {
-  if (event.target.matches('[data-draft]')) S.draft = event.target.value;
+  if (event.target.matches('[data-draft]')) S.draft = event.target.innerText ?? event.target.value;
   if (event.target.id === 'tree-filter') { S.filter = event.target.value; renderTree(); }
+});
+
+document.addEventListener('change', async (event) => {
+  const target = event.target;
+  if (target.id !== 'need-pick' || !target.value) return;
+  const part = partOf(S.open.id);
+  const needs = [...(part.needs || []), target.value];
+  const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: part.id, needs }) });
+  await refresh(data.ok ? '已连接' : '连接失败');
 });
 
 document.addEventListener('keydown', (event) => {
