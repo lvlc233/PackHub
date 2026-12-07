@@ -13,6 +13,8 @@ const S = {
   expanded: new Set(),
   filter: '',
   relation: false,
+  lastEdited: '',
+  lastEditedAt: 0,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -128,8 +130,10 @@ function readiness() {
 
 function resourceRows() {
   return S.parts.map((part) => {
-    return `<div class="row" data-part="${esc(part.id)}" tabindex="0" role="button">
+    const updated = S.lastEdited === part.id && Date.now() - S.lastEditedAt < 4000;
+    return `<div class="row ${updated ? 'updated' : ''}" data-part="${esc(part.id)}" tabindex="0" role="button">
       <span class="caret">›</span><span class="name">${esc(part.id)}</span><span class="kind">${ROLE[part.kind] || part.kind}</span>
+      ${updated ? '<span class="updated-tag">已更新</span>' : ''}
       ${edited(part.id) ? '<span class="edited" title="有叠加修改"></span>' : ''}
       <span class="tokens">${(part.provides || []).slice(0, 2).map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</span>
     </div>`;
@@ -363,7 +367,7 @@ function renderStatus() {
 
 function render() {
   if (!S.pack) return;
-  document.body.classList.toggle('focus-mode', !!S.open);
+  document.body.classList.toggle('editing-mode', !!S.open);
   renderTree();
   renderRemotes();
   renderCanvas();
@@ -413,6 +417,25 @@ async function openPlain(path) {
   requestAnimationFrame(() => document.querySelector('[data-draft]')?.focus());
 }
 
+async function leaveEditor() {
+  const last = S.open && S.open.type === 'part' ? S.open.id : '';
+  closePopover();
+  S.open = null;
+  S.draft = null;
+  S.relation = false;
+  S.previewOn = false;
+  await refresh();
+  if (!last) return;
+  S.lastEdited = last;
+  S.lastEditedAt = Date.now();
+  render();
+  requestAnimationFrame(() => {
+    const row = [...document.querySelectorAll('[data-part]')].find((el) => el.dataset.part === last);
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+  setTimeout(() => { S.lastEdited = ''; render(); }, 4200);
+}
+
 function diffLines(before, after) {
   const a = String(before).replace(/\r\n/g, '\n').split('\n');
   const b = String(after).replace(/\r\n/g, '\n').split('\n');
@@ -451,6 +474,7 @@ async function saveOpen(silent) {
   S.text = full;
   S.draft = null;
   S.dirty = true;
+  if (S.open && S.open.type === 'part') { S.lastEdited = S.open.id; S.lastEditedAt = Date.now(); }
   const saved = document.querySelector('[data-saved]');
   if (saved) saved.textContent = '已保存';
   if (silent) return;
@@ -570,7 +594,7 @@ document.addEventListener('click', async (event) => {
     if (kind === 'parts') { newFilePopover('file', fix); return; }
     if (kind === 'build') { shipPopover(fix); return; }
   }
-  if (event.target.closest('[data-back]')) { closePopover(); S.open = null; S.draft = null; S.relation = false; await refresh(); render(); return; }
+  if (event.target.closest('[data-back]')) { await leaveEditor(); return; }
   if (event.target.closest('[data-preview-toggle]')) { S.previewOn = !S.previewOn; render(); syncEditor(); return; }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
@@ -636,7 +660,7 @@ document.addEventListener('keydown', async (event) => {
   if (event.key === 'Escape') {
     closePopover();
     if (S.relation) { S.relation = false; render(); return; }
-    if (S.open) { S.open = null; S.draft = null; await refresh(); render(); return; }
+    if (S.open) { await leaveEditor(); return; }
   }
   if (event.key === 'Enter' && event.target.matches('[data-part],[data-plain],[data-pack-root]')) event.target.click();
 });
