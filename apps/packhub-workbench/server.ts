@@ -1,10 +1,12 @@
-// PackHub Workbench · 本机服务（从零新写）
-// 浏览器只做展示与编辑；导入 / 预览 / 检查 / 构建都调 @packhub/authoring 的真实实现。
-// 运行：pnpm workbench <pack-dir>（先 esbuild 打包到 dist/workbench/server.mjs）
+// PackHub Workbench · 本机服务（G2 v1：文件夹工作台）
+// 浏览器只 fetch + 渲染；树、写盘、导入、预览、构建、发版都走服务端与 @packhub/authoring。
+// 运行：pnpm workbench <pack-dir>
 
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { extname, join, resolve, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import {
   addPart,
   build,
@@ -16,9 +18,10 @@ import {
   planIntent,
   removeEdit,
   shipPack,
+  updateIntent,
   wirePart,
   type AuthorIssue,
-} from '../../packages/authoring/src/index.ts';
+} from '@packhub/authoring';
 
 const ROOT = process.cwd();
 const APP_DIR = join(ROOT, 'apps', 'packhub-workbench', 'app');
@@ -29,234 +32,478 @@ const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
 };
 
-function sendJson(res: import('node:http').ServerResponse, status: number, value: unknown): void {
-  const body = JSON.stringify(value);
+function json(res: import('node:http').ServerResponse, status: number, value: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(body);
+  res.end(JSON.stringify(value));
 }
-function sendText(res: import('node:http').ServerResponse, status: number, text: string, type = 'text/plain; charset=utf-8'): void {
+function text(res: import('node:http').ServerResponse, status: number, value: string, type = 'text/plain; charset=utf-8'): void {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
-  res.end(text);
+  res.end(value);
 }
-function readBody(req: import('node:http').IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolveBody, reject) => {
+function body(req: import('node:http').IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((done, fail) => {
     let raw = '';
-    req.on('data', (chunk) => { raw += chunk; if (raw.length > 2_000_000) reject(new Error('请求太大')); });
-    req.on('end', () => {
-      try { resolveBody(raw ? JSON.parse(raw) as Record<string, unknown> : {}); }
-      catch (err) { reject(new Error(`请求不是 JSON：${(err as Error).message}`)); }
-    });
-    req.on('error', reject);
+    req.on('data', (chunk) => { raw += chunk; if (raw.length > 4_000_000) fail(new Error('请求太大')); });
+    req.on('end', () => { try { done(raw ? JSON.parse(raw) as Record<string, unknown> : {}); } catch (err) { fail(new Error(`请求不是 JSON：${(err as Error).message}`)); } });
+    req.on('error', fail);
   });
 }
+function fail(res: import('node:http').ServerResponse, status: number, code: string, message: string): void {
+  json(res, status, { ok: false, issues: [{ code, message, severity: 'error' }] });
+}
+function remoteId(from: string): string {
+  let value = from.replace(/^(npm:|github:|https?:\/\/)/, '');
+  value = value.replace(/@[^/]*$/, '');
+  value = value.split(/[/#?]/).filter(Boolean).pop() ?? '';
+  value = value.replace(/\.git$/, '');
+  return slug(value) || 'remote';
+}
+function slug(value: string): string {
+  return String(value).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'part';
+}
 
+const SKIP = new Set(['node_modules', '.git', 'build', '.packhub', '.workbench']);
 const TEXT_EXT = new Set(['.md', '.txt', '.json', '.yaml', '.yml', '.mjs', '.cjs', '.js', '.py', '.sh', '.ps1', '.toml', '.cfg', '.ini']);
-const SKIP_DIRS = new Set(['node_modules', '.git', 'build', '.packhub']);
+const ROOT_PLAIN = new Set(['readme.md', 'license', 'license.md', 'changelog.md', 'contributing.md', 'security.md']);
+const ENTRY_FILES = ['index.mjs', 'index.js', 'index.cjs', 'main.py', 'run.sh', 'run.ps1'];
 
-function walkFiles(dir: string, base = dir, depth = 0): { path: string; text: string }[] {
-  if (depth > 6 || !existsSync(dir)) return [];
-  const out: { path: string; text: string }[] = [];
-  for (const entry of readdirSync(dir).sort()) {
-    if (entry.startsWith('.') || SKIP_DIRS.has(entry)) continue;
-    const abs = join(dir, entry);
-    const stat = statSync(abs);
-    if (stat.isDirectory()) { out.push(...walkFiles(abs, base, depth + 1)); continue; }
-    if (!TEXT_EXT.has(extname(entry).toLowerCase()) || stat.size > 256 * 1024) continue;
-    out.push({ path: abs.slice(base.length + 1).split(sep).join('/'), text: readFileSync(abs, 'utf8') });
+function safeRel(rel: string): string | null {
+  if (!rel || isAbsolute(rel)) return null;
+  const abs = resolve(packDir, rel);
+  return abs === packDir || abs.startsWith(packDir + sep) ? abs : null;
+}
+function toRel(abs: string): string {
+  return abs.slice(packDir.length + 1).split(sep).join('/');
+}
+
+// ---------- 目录树与推导 ----------
+interface Node {
+  path: string; type: 'file' | 'dir' | 'part'; role: string;
+  partId?: string; virtual?: boolean; editable: boolean; installs: boolean; size?: number;
+}
+interface Derived { id: string; kind: string; from: string; commands?: { name: string; run: string; usage: string }[] }
+
+function readText(abs: string): string {
+  return readFileSync(abs, 'utf8');
+}
+function hasSkillDir(abs: string): boolean {
+  return existsSync(join(abs, 'SKILL.md'));
+}
+function commandOf(abs: string): Derived | null {
+  const pkgFile = join(abs, 'package.json');
+  if (existsSync(pkgFile)) {
+    try {
+      const pkg = JSON.parse(readText(pkgFile)) as { bin?: Record<string, string> };
+      const bin = pkg.bin && typeof pkg.bin === 'object' ? Object.entries(pkg.bin).filter(([, run]) => typeof run === 'string') : [];
+      if (bin.length) {
+        return {
+          id: slug(abs.split(sep).pop() ?? 'cmd'),
+          kind: 'command',
+          from: `./${toRel(abs)}`,
+          commands: bin.map(([name, run]) => ({ name, run, usage: name })),
+        };
+      }
+    } catch { /* 无效 package.json 当普通目录 */ }
   }
+  const entry = ENTRY_FILES.find((name) => existsSync(join(abs, name)));
+  if (entry) {
+    const id = slug(abs.split(sep).pop() ?? 'cmd');
+    return { id, kind: 'command', from: `./${toRel(abs)}`, commands: [{ name: id, run: entry, usage: id }] };
+  }
+  return null;
+}
+
+function walk(abs: string, rel: string, parentPart: string | undefined, nodes: Node[], parts: Derived[]): void {
+  if (!existsSync(abs)) return;
+  for (const entry of readdirSync(abs).sort()) {
+    if (entry.startsWith('.') || SKIP.has(entry)) continue;
+    const childAbs = join(abs, entry);
+    const childRel = rel ? `${rel}/${entry}` : entry;
+    let stat;
+    try { stat = statSync(childAbs); } catch { continue; }
+    if (stat.isDirectory()) {
+      const dirRel = childRel;
+      if (!parentPart) {
+        const skill = hasSkillDir(childAbs);
+        const command = skill ? null : commandOf(childAbs);
+        if (skill) {
+          const id = slug(entry);
+          parts.push({ id, kind: 'skill', from: `./${dirRel}` });
+          nodes.push({ path: dirRel, type: 'dir', role: 'skill', partId: id, editable: false, installs: true });
+          walk(childAbs, dirRel, id, nodes, parts);
+          continue;
+        }
+        if (command) {
+          parts.push(command);
+          nodes.push({ path: dirRel, type: 'dir', role: 'command', partId: command.id, editable: false, installs: true });
+          walk(childAbs, dirRel, command.id, nodes, parts);
+          continue;
+        }
+      }
+      nodes.push({ path: dirRel, type: 'dir', role: 'dir', editable: false, installs: !!parentPart });
+      walk(childAbs, dirRel, parentPart, nodes, parts);
+      continue;
+    }
+    if (entry === 'pack.yaml') {
+      nodes.push({ path: 'pack.yaml', type: 'file', role: 'intent', editable: true, installs: true, size: stat.size });
+      continue;
+    }
+    if (entry === 'package.json') {
+      nodes.push({ path: childRel, type: 'file', role: 'plain', editable: true, installs: !!parentPart, size: stat.size });
+      continue;
+    }
+    const ext = extname(entry).toLowerCase();
+    const editable = TEXT_EXT.has(ext) && stat.size <= 256 * 1024;
+    if (parentPart) {
+      nodes.push({ path: childRel, type: 'file', role: 'plain', partId: parentPart, editable, installs: true, size: stat.size });
+      continue;
+    }
+    const rootPlain = !rel && ROOT_PLAIN.has(entry.toLowerCase());
+    if (rootPlain) {
+      nodes.push({ path: childRel, type: 'file', role: 'plain', editable, installs: false, size: stat.size });
+      continue;
+    }
+    if (ext === '.md') {
+      const id = slug(entry.replace(/\.md$/i, ''));
+      parts.push({ id, kind: 'doc', from: `./${childRel}` });
+      nodes.push({ path: childRel, type: 'file', role: 'doc', partId: id, editable, installs: true, size: stat.size });
+      continue;
+    }
+    if (ext === '.json' || ext === '.yaml' || ext === '.yml') {
+      const id = slug(entry.replace(/\.[^.]+$/, ''));
+      parts.push({ id, kind: 'config', from: `./${childRel}` });
+      nodes.push({ path: childRel, type: 'file', role: 'config', partId: id, editable, installs: true, size: stat.size });
+      continue;
+    }
+    nodes.push({ path: childRel, type: 'file', role: 'plain', editable, installs: false, size: stat.size });
+  }
+}
+
+function scanTree(): { nodes: Node[]; parts: Derived[] } {
+  const nodes: Node[] = [];
+  const parts: Derived[] = [];
+  walk(packDir, '', undefined, nodes, parts);
+  return { nodes, parts };
+}
+
+// ---------- 本地 provenance（包外） ----------
+interface Provenance { created: string[]; imported: string[]; mode: Record<string, 'direct' | 'overlay'> }
+function provFile(): string {
+  const hash = createHash('sha1').update(packDir).digest('hex').slice(0, 12);
+  return join(tmpdir(), 'packhub-workbench', `${hash}.json`);
+}
+function readProv(): Provenance {
+  try { return JSON.parse(readFileSync(provFile(), 'utf8')) as Provenance; }
+  catch { return { created: [], imported: [], mode: {} }; }
+}
+function saveProv(prov: Provenance): void {
+  mkdirSync(dirname(provFile()), { recursive: true });
+  writeFileSync(provFile(), JSON.stringify(prov, null, 2), 'utf8');
+}
+function modeOf(partId: string | undefined, rel: string): 'direct' | 'overlay' {
+  const prov = readProv();
+  if (partId && prov.mode[partId]) return prov.mode[partId];
+  if (rel && (prov.created.includes(rel) || prov.created.some((p) => p.startsWith(rel + '/')))) return 'direct';
+  if (rel && (prov.imported.includes(rel) || prov.imported.some((p) => p.startsWith(rel + '/')))) return 'overlay';
+  return partId ? 'overlay' : 'direct';
+}
+
+// ---------- 推导 parts 同步 ----------
+function syncDerived(derived: Derived[]): { ok: true; added: string[] } | { ok: false; code: 'conflict'; message: string } | { ok: false; code: 'invalid'; issues: AuthorIssue[] } {
+  if (!derived.length) return { ok: true, added: [] };
+  const added: string[] = [];
+  let conflict: string | undefined;
+  let invalid: AuthorIssue[] | undefined;
+  const result = updateIntent(packDir, (intent) => {
+    for (const item of derived) {
+      const exists = (intent.parts ?? []).find((p) => p.from === item.from);
+      if (exists) continue;
+      if ((intent.parts ?? []).some((p) => p.id === item.id)) { conflict = item.id; return; }
+      intent.parts = intent.parts ?? [];
+      intent.parts.push({
+        id: item.id, kind: item.kind as never, from: item.from, needs: [],
+        ...(item.commands ? { commands: item.commands } : {}),
+      });
+      added.push(item.id);
+    }
+  });
+  if (conflict) return { ok: false, code: 'conflict', message: `部件 id 已存在：${conflict}` };
+  if (!result.ok) { invalid = result.issues; return { ok: false, code: 'invalid', issues: invalid }; }
+  return { ok: true, added };
+}
+
+// ---------- 状态 / 预览 ----------
+function filesFor(from: string): { path: string; text: string }[] {
+  if (!from.startsWith('./')) return [];
+  const abs = resolve(packDir, from);
+  if (!existsSync(abs)) return [];
+  const stat = statSync(abs);
+  if (!stat.isDirectory()) {
+    if (!TEXT_EXT.has(extname(abs).toLowerCase()) || stat.size > 256 * 1024) return [];
+    return [{ path: abs.split(/[\\/]/).pop() ?? 'file', text: readFileSync(abs, 'utf8') }];
+  }
+  const out: { path: string; text: string }[] = [];
+  const collect = (dir: string, base: string, depth = 0): void => {
+    if (depth > 6) return;
+    for (const entry of readdirSync(dir).sort()) {
+      if (entry.startsWith('.') || SKIP.has(entry)) continue;
+      const child = join(dir, entry);
+      const st = statSync(child);
+      if (st.isDirectory()) { collect(child, base, depth + 1); continue; }
+      if (!TEXT_EXT.has(extname(entry).toLowerCase()) || st.size > 256 * 1024) continue;
+      out.push({ path: child.slice(base.length + 1).split(sep).join('/'), text: readFileSync(child, 'utf8') });
+    }
+  };
+  collect(abs, abs);
   return out;
 }
 
-function filesFor(part: { from: string }): { path: string; text: string }[] {
-  if (!part.from.startsWith('./')) return [];
-  const abs = resolve(packDir, part.from);
-  if (!existsSync(abs)) return [];
-  const stat = statSync(abs);
-  if (stat.isDirectory()) return walkFiles(abs);
-  if (!TEXT_EXT.has(extname(abs).toLowerCase()) || stat.size > 256 * 1024) return [];
-  return [{ path: abs.split(/[\\/]/).pop() ?? 'file', text: readFileSync(abs, 'utf8') }];
-}
-
-interface PartView {
-  id: string;
-  kind: string;
-  from: string;
-  needs: string[];
-  provides: string[];
-  files: { path: string; text: string }[];
-  commands?: unknown;
-}
-interface StateView {
-  pack: { name: string; title: string; about: string; visibility: string; version: string };
-  parts: PartView[];
-  edits: unknown[];
-  built: { version: string; at: string } | null;
-  issues: AuthorIssue[];
-}
-
-function readState(): StateView {
-  const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
-  const intent = loaded.intent;
-  const compiled = compileIntent(intent, { dir: packDir, mode: 'check', line: loaded.line });
-  const providesOf = new Map((compiled.parts ?? []).map((p) => [p.id, p.tokens]));
-  const parts: PartView[] = (intent.parts ?? []).map((part) => ({
-    id: part.id ?? '',
-    kind: part.kind,
-    from: part.from,
-    needs: part.needs ?? [],
-    provides: providesOf.get(part.id ?? '') ?? [],
-    files: filesFor(part as { from: string }),
-    ...(part.commands ? { commands: part.commands } : {}),
-  }));
-  let built: { version: string; at: string } | null = null;
-  const stampFile = join(packDir, 'build', 'stamp.json');
-  if (existsSync(stampFile)) {
-    try {
-      const stamp = JSON.parse(readFileSync(stampFile, 'utf8')) as { version?: string; at?: string; manifestHash?: string };
-      built = { version: String(stamp.version ?? ''), at: String(stamp.at ?? '') };
-    } catch { built = null; }
-  }
-  return {
-    pack: {
-      name: `${intent.pack.name}`,
-      title: intent.pack.title ?? intent.pack.name,
-      about: intent.about ?? '',
-      visibility: intent.pack.visibility ?? 'private',
-      version: intent.pack.version,
-    },
-    parts,
-    edits: intent.edits ?? [],
-    built,
-    issues: loaded.issues.errors,
-  };
-}
-
-function preview(): { content: string; files: { path: string; text: string }[]; issues: AuthorIssue[]; planHash?: string } {
+interface Preview { content: string; files: { path: string; text: string }[]; planHash?: string; issues: AuthorIssue[] }
+function preview(): Preview {
   const result = planIntent({ dir: packDir, harness: 'dsh' as never });
   if (!result.plan) return { content: '', files: [], issues: result.issues };
   const instruction = result.plan.actions.find((a) => a.op === 'instruction');
   const content = instruction && 'content' in instruction ? String(instruction.content ?? '') : '';
-  const files = result.plan.actions.flatMap((action) => {
-    if (action.op !== 'write' || !('content' in action)) return [];
+  const files: { path: string; text: string }[] = [];
+  for (const action of result.plan.actions) {
+    if (action.op !== 'write' || !('content' in action)) continue;
     const write = action as { to?: string; content?: string };
-    return write.to && typeof write.content === 'string' ? [{ path: write.to, text: write.content }] : [];
-  });
+    if (write.to && typeof write.content === 'string') files.push({ path: write.to, text: write.content });
+  }
   return { content, files, issues: result.issues, planHash: result.plan.planHash };
 }
 
+function state() {
+  const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+  const intent = loaded.intent;
+  const compiled = compileIntent(intent, { dir: packDir, mode: 'check', line: loaded.line });
+  const provides = new Map((compiled.parts ?? []).map((p) => [p.id, p.tokens]));
+  const parts = (intent.parts ?? []).map((part) => ({
+    id: part.id ?? '', kind: part.kind, from: part.from, needs: part.needs ?? [],
+    provides: provides.get(part.id ?? '') ?? [], files: filesFor(part.from),
+    mode: part.from.startsWith('./') ? modeOf(part.id, part.from.slice(2)) : 'overlay',
+    ...(part.commands ? { commands: part.commands } : {}),
+  }));
+  let built: { version: string; at: string } | null = null;
+  const stamp = join(packDir, 'build', 'stamp.json');
+  if (existsSync(stamp)) {
+    try {
+      const value = JSON.parse(readFileSync(stamp, 'utf8')) as { version?: string; at?: string };
+      built = { version: String(value.version ?? ''), at: String(value.at ?? '') };
+    } catch { built = null; }
+  }
+  const { nodes } = scanTree();
+  return {
+    ok: true,
+    pack: {
+      name: intent.pack.name, title: intent.pack.title ?? intent.pack.name,
+      about: intent.about ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
+    },
+    parts, edits: intent.edits ?? [], built, preview: preview(), nodes,
+    remotes: (intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
+    issues: loaded.issues.errors,
+  };
+}
+
+// ---------- 服务 ----------
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   try {
-    if (url.pathname === '/api/state' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, ...readState(), preview: preview() });
+    if (url.pathname === '/api/state' && req.method === 'GET') { json(res, 200, state()); return; }
+    if (url.pathname === '/api/preview' && req.method === 'GET') {
+      json(res, 200, { ok: true, ...preview() });
       return;
     }
-    if (url.pathname === '/api/preview' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, ...preview() });
+    if (url.pathname === '/api/tree' && req.method === 'GET') {
+      const { nodes, parts } = scanTree();
+      const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+      const remotes = (loaded.intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from }));
+      json(res, 200, { ok: true, nodes, derived: parts.length, remotes });
+      return;
+    }
+    if (url.pathname === '/api/file' && req.method === 'GET') {
+      const rel = url.searchParams.get('path') ?? '';
+      if (rel === 'pack.yaml') { json(res, 200, { ok: true, path: rel, text: readFileSync(join(packDir, 'pack.yaml'), 'utf8') }); return; }
+      const abs = safeRel(rel);
+      if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
+      if (!existsSync(abs) || !statSync(abs).isFile()) return fail(res, 404, 'fs-missing', `没有这个文件：${rel}`);
+      if (!TEXT_EXT.has(extname(abs).toLowerCase())) return fail(res, 400, 'fs-binary', `不是文本文件：${rel}`);
+      json(res, 200, { ok: true, path: rel, text: readFileSync(abs, 'utf8') });
+      return;
+    }
+    if (url.pathname === '/api/fs/write' && req.method === 'POST') {
+      const input = await body(req);
+      const rel = String(input.path ?? '');
+      if (rel === 'pack.yaml' || rel.startsWith('pack.yaml')) return fail(res, 400, 'fs-protected', 'pack.yaml 只能走 /api/intent/write');
+      const abs = safeRel(rel);
+      if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
+      const existed = existsSync(abs);
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, String(input.text ?? ''), 'utf8');
+      const prov = readProv();
+      if (!existed && !prov.created.includes(rel)) { prov.created.push(rel); saveProv(prov); }
+      const { parts } = scanTree();
+      const derived = parts.filter((p) => p.from === `./${rel}` || p.from === `./${rel.split('/').slice(0, -1).join('/')}`);
+      const sync = syncDerived(derived);
+      if (!sync.ok && sync.code === 'conflict') return fail(res, 409, 'part-conflict', sync.message);
+      if (!sync.ok) return json(res, 422, { ok: false, issues: sync.issues });
+      const node = scanTree().nodes.find((n) => n.path === rel);
+      const role = derived.length > 0 ? derived[0]!.kind : (node ? node.role : 'plain');
+      json(res, 200, { ok: true, role, partId: node?.partId ?? null, mode: modeOf(node?.partId, rel), added: sync.ok ? sync.added : [] });
+      return;
+    }
+    if (url.pathname === '/api/fs/mkdir' && req.method === 'POST') {
+      const input = await body(req);
+      const rel = String(input.path ?? '');
+      if (rel === 'pack.yaml' || rel.startsWith('pack.yaml')) return fail(res, 400, 'fs-protected', '不能建这个路径');
+      const abs = safeRel(rel);
+      if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
+      if (existsSync(abs) && !statSync(abs).isDirectory()) return fail(res, 409, 'fs-exists', `已有同名文件：${rel}`);
+      mkdirSync(abs, { recursive: true });
+      json(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/intent/write' && req.method === 'POST') {
+      const input = await body(req);
+      const next = String(input.text ?? '');
+      const tmp = join(packDir, `pack.yaml.tmp-${process.pid}`);
+      writeFileSync(tmp, next, 'utf8');
+      try {
+        const loaded = loadIntentFile(tmp);
+        if (!loaded.issues.ok) return json(res, 422, { ok: false, issues: loaded.issues.errors });
+        const compiled = compileIntent(loaded.intent, { dir: packDir, mode: 'check', line: loaded.line });
+        if (!compiled.issues.ok) return json(res, 422, { ok: false, issues: compiled.issues.errors });
+        writeFileSync(join(packDir, 'pack.yaml'), next, 'utf8');
+        json(res, 200, { ok: true });
+      } finally {
+        try { unlinkSync(tmp); } catch { /* 已清 */ }
+      }
+      return;
+    }
+    if (url.pathname === '/api/remotes/add' && req.method === 'POST') {
+      const input = await body(req);
+      const kind = String(input.kind ?? '');
+      const from = String(input.from ?? '');
+      const kinds = ['skill', 'mcp', 'doc', 'command', 'config'];
+      const scheme = /^(npm:|https?:\/\/|github:)/.exec(from)?.[1] ?? '';
+      const okKind = kinds.includes(kind);
+      const okSource = kind === 'mcp' ? (scheme === 'npm:' || scheme === 'https://') : kind === 'skill' ? (scheme === 'npm:' || scheme === 'https://' || scheme === 'github:') : (scheme === 'npm:' || scheme === 'https://');
+      if (!okKind || !okSource) return fail(res, 400, 'remote-invalid', `不支持的 kind 或来源：${kind} ${from}`);
+      const id = remoteId(from);
+      const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+      if ((loaded.intent.parts ?? []).some((p) => p.id === id || p.from === from)) return fail(res, 409, 'remote-conflict', `已存在：${id}`);
+      const result = updateIntent(packDir, (intent) => {
+        intent.parts = intent.parts ?? [];
+        intent.parts.push({ id, kind: kind as never, from, needs: [] });
+      });
+      if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
+      json(res, 200, { ok: true, id });
+      return;
+    }
+    if (url.pathname === '/api/remotes/delete' && req.method === 'POST') {
+      const input = await body(req);
+      const id = String(input.id ?? '');
+      const result = updateIntent(packDir, (intent) => {
+        intent.parts = (intent.parts ?? []).filter((p) => p.id !== id);
+        intent.edits = (intent.edits ?? []).filter((e) => e.part !== id);
+      });
+      if (!result.ok) return json(res, 400, { ok: false, issues: result.issues });
+      json(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/provenance' && req.method === 'POST') {
+      const input = await body(req);
+      const part = String(input.part ?? '');
+      const mode = String(input.mode ?? '');
+      if (!part || (mode !== 'direct' && mode !== 'overlay')) return fail(res, 400, 'usage', 'part 与 mode 必填');
+      const prov = readProv();
+      prov.mode[part] = mode;
+      saveProv(prov);
+      json(res, 200, { ok: true });
       return;
     }
     if (url.pathname === '/api/import' && req.method === 'POST') {
-      const body = await readBody(req);
-      const paths = Array.isArray(body.paths) ? body.paths.map(String) : [];
+      const input = await body(req);
+      const paths = Array.isArray(input.paths) ? input.paths.map(String) : [];
+      const prov = readProv();
       const results = paths.map((path) => {
         const result = ingest({ dir: packDir, from: path, apply: true });
+        if (result.ok) {
+          for (const id of result.applied) {
+            const part = (loadIntentFile(join(packDir, 'pack.yaml')).intent.parts ?? []).find((p) => p.id === id);
+            if (part && part.from.startsWith('./') && !prov.imported.includes(part.from.slice(2))) prov.imported.push(part.from.slice(2));
+          }
+        }
         return { path, ok: result.ok, applied: result.applied, issues: result.issues };
       });
+      saveProv(prov);
       const ok = results.every((r) => r.ok);
-      sendJson(res, ok ? 200 : 400, { ok, results });
-      return;
-    }
-    if (url.pathname === '/api/add' && req.method === 'POST') {
-      const body = await readBody(req);
-      const kind = String(body.kind ?? '');
-      const from = String(body.from ?? '');
-      if (!kind || !from) {
-        sendJson(res, 400, { ok: false, issues: [{ code: 'usage', message: 'kind 与 from 都必填' }] });
-        return;
-      }
-      const result = addPart({ dir: packDir, kind: kind as never, from });
-      sendJson(res, result.ok ? 200 : 400, { ok: result.ok, id: result.id, kind, issues: result.issues });
+      json(res, ok ? 200 : 400, { ok, results });
       return;
     }
     if (url.pathname === '/api/edit' && req.method === 'POST') {
-      const body = await readBody(req);
+      const input = await body(req);
       const result = editPart({
-        dir: packDir,
-        part: String(body.part ?? ''),
-        ...(body.file ? { file: String(body.file) } : {}),
-        ...(body.at ? { at: String(body.at) } : {}),
-        ...(body.nth ? { nth: Number(body.nth) } : {}),
-        ...(body.where ? { where: String(body.where) as 'replace' | 'before' | 'after' } : {}),
-        with: body.with as string | null | Record<string, unknown>,
+        dir: packDir, part: String(input.part ?? ''),
+        ...(input.file ? { file: String(input.file) } : {}),
+        ...(input.at ? { at: String(input.at) } : {}),
+        ...(input.nth ? { nth: Number(input.nth) } : {}),
+        ...(input.where ? { where: String(input.where) as 'replace' | 'before' | 'after' } : {}),
+        with: input.with as string | null | Record<string, unknown>,
       });
-      if (!result.ok) {
-        sendJson(res, 400, { ok: false, issues: result.issues });
-        return;
-      }
-      // 锚点错在 plan 期才暴露：这里补一次 plan，坏锚点回滚该条 edit
-      const anchorCheck = planIntent({ dir: packDir });
-      const anchorIssues = anchorCheck.issues.filter((i) => i.code.startsWith('modify-anchor'));
+      if (!result.ok) { json(res, 400, { ok: false, issues: result.issues }); return; }
+      const check = planIntent({ dir: packDir });
+      const anchorIssues = check.issues.filter((i) => i.code.startsWith('modify-anchor'));
       if (anchorIssues.length > 0) {
         const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
         const edits = loaded.intent.edits ?? [];
         let index = -1;
         for (let i = edits.length - 1; i >= 0; i -= 1) {
           const edit = edits[i]!;
-          if (edit.part === body.part && (body.file ? edit.file === body.file : !edit.file) && edit.with === body.with) { index = i; break; }
+          if (edit.part === input.part && (input.file ? edit.file === input.file : !edit.file) && edit.with === input.with) { index = i; break; }
         }
         if (index >= 0) removeEdit({ dir: packDir, index: index + 1 });
-        sendJson(res, 422, { ok: false, issues: anchorIssues });
+        json(res, 422, { ok: false, issues: anchorIssues });
         return;
       }
-      sendJson(res, 200, { ok: true, issues: [] });
+      json(res, 200, { ok: true, issues: [] });
       return;
     }
     if (url.pathname === '/api/undo' && req.method === 'POST') {
-      const body = await readBody(req);
-      const part = String(body.part ?? '');
+      const input = await body(req);
+      const part = String(input.part ?? '');
       const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
       const indexes = (loaded.intent.edits ?? []).map((e, i) => (e.part === part ? i + 1 : 0)).filter(Boolean).sort((a, b) => b - a);
       for (const index of indexes) removeEdit({ dir: packDir, index });
-      sendJson(res, 200, { ok: true, removed: indexes.length });
+      json(res, 200, { ok: true, removed: indexes.length });
       return;
     }
     if (url.pathname === '/api/needs' && req.method === 'POST') {
-      const body = await readBody(req);
-      const needs = Array.isArray(body.needs) ? body.needs.map(String) : [];
-      const result = wirePart({ dir: packDir, consumer: String(body.part ?? ''), needs });
-      sendJson(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
+      const input = await body(req);
+      const needs = Array.isArray(input.needs) ? input.needs.map(String) : [];
+      const result = wirePart({ dir: packDir, consumer: String(input.part ?? ''), needs });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }
     if (url.pathname === '/api/build' && req.method === 'POST') {
       const result = await build({ dir: packDir });
-      sendJson(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues, artifact: result.artifact });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, artifact: result.artifact, stamp: result.stamp, issues: result.issues });
       return;
     }
     if (url.pathname === '/api/check' && req.method === 'POST') {
-      const body = await readBody(req);
-      const result = await checkPack({ dir: packDir, ...(Array.isArray(body.hosts) ? { hosts: body.hosts as never } : {}) });
-      sendJson(res, 200, { ok: result.ok, hosts: result.hosts, issues: result.issues });
+      const input = await body(req);
+      const result = await checkPack({ dir: packDir, ...(Array.isArray(input.hosts) ? { hosts: input.hosts as never } : {}) });
+      json(res, 200, { ok: result.ok, hosts: result.hosts, issues: result.issues });
       return;
     }
     if (url.pathname === '/api/ship' && req.method === 'POST') {
-      const body = await readBody(req);
-      const registry = String(body.registry ?? '');
-      if (!registry) {
-        sendJson(res, 400, { ok: false, issues: [{ code: 'usage', message: 'registry 必填（发到哪个 registry 目录）' }] });
-        return;
-      }
-      const result = await shipPack({
-        dir: packDir,
-        registry: resolve(registry),
-        ...(body.out ? { out: resolve(String(body.out)) } : {}),
-      });
-      if (!result.ok) {
-        sendJson(res, 400, { ok: false, issues: result.issues });
-        return;
-      }
+      const input = await body(req);
+      const registry = String(input.registry ?? '');
+      if (!registry) return fail(res, 400, 'usage', 'registry 必填');
+      const result = await shipPack({ dir: packDir, registry: resolve(registry), ...(input.out ? { out: resolve(String(input.out)) } : {}) });
+      if (!result.ok) { json(res, 400, { ok: false, issues: result.issues }); return; }
       const indexPath = join(resolve(registry), 'index.json');
       let install: string | undefined;
       if (existsSync(indexPath)) {
@@ -266,23 +513,16 @@ const server = createServer(async (req, res) => {
           install = index.packs?.find((p) => p.name === loaded.intent.pack.name)?.install;
         } catch { install = undefined; }
       }
-      sendJson(res, 200, { ok: true, receipt: result.receipt, index: install ? { install } : {} });
+      json(res, 200, { ok: true, receipt: result.receipt, index: install ? { install } : {} });
       return;
     }
-    if (url.pathname.startsWith('/api/')) {
-      sendJson(res, 404, { ok: false, error: `没有这个接口：${url.pathname}` });
-      return;
-    }
-    // 静态文件
+    if (url.pathname.startsWith('/api/')) { fail(res, 404, 'not-found', `没有这个接口：${url.pathname}`); return; }
     const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
     const file = resolve(APP_DIR, rel);
-    if (!file.startsWith(APP_DIR) || !existsSync(file) || !statSync(file).isFile()) {
-      sendText(res, 404, 'not found');
-      return;
-    }
-    sendText(res, 200, readFileSync(file, 'utf8'), MIME[extname(file).toLowerCase()] ?? 'application/octet-stream');
+    if (!file.startsWith(APP_DIR) || !existsSync(file) || !statSync(file).isFile()) { text(res, 404, 'not found'); return; }
+    text(res, 200, readFileSync(file, 'utf8'), MIME[extname(file).toLowerCase()] ?? 'application/octet-stream');
   } catch (err) {
-    sendJson(res, 500, { ok: false, error: (err as Error).message });
+    json(res, 500, { ok: false, issues: [{ code: 'server', message: (err as Error).message }] });
   }
 });
 

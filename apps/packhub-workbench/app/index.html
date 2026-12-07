@@ -19,10 +19,26 @@
 
   <main class="workbench">
     <aside class="pane pane-resources">
-      <div class="pane-head"><h2>资源</h2><span id="part-count" class="muted"></span></div>
-      <ul id="resource-list" class="resource-list"></ul>
+      <div class="pane-head"><h2>文件树</h2><span id="tree-count" class="muted"></span></div>
+      <div class="tree-actions">
+        <button class="btn" type="button" data-new-file>新建文件</button>
+        <button class="btn" type="button" data-new-dir>新建目录</button>
+      </div>
+      <ul id="tree" class="tree"></ul>
+      <div class="remotes">
+        <div class="pane-head"><h2>外部资源</h2></div>
+        <ul id="remotes" class="remote-list"></ul>
+        <div class="remote-add">
+          <select id="remote-kind" class="select">
+            <option value="mcp">mcp</option><option value="skill">skill</option>
+            <option value="doc">doc</option><option value="command">command</option>
+          </select>
+          <input id="remote-from" placeholder="npm:@scope/pkg@1.0.0" />
+          <button class="btn" type="button" data-remote-add>加</button>
+        </div>
+      </div>
       <div class="import-box">
-        <label class="field"><span>导入（本机路径 / npm:）</span><input id="import-path" placeholder="C:\…\skills\review 或 npm:@scope/pkg@1.0.0" /></label>
+        <label class="field"><span>导入本机路径</span><input id="import-path" placeholder="C:\…\skills\review" /></label>
         <button class="btn" type="button" data-import>导入</button>
       </div>
     </aside>
@@ -40,7 +56,7 @@
 
     <section class="pane pane-preview">
       <div class="pane-head"><h2>预览 + 验收</h2><span id="preview-hash" class="mono muted"></span></div>
-      <div id="preview-body"></div>
+      <div id="preview-body" class="preview-body"></div>
     </section>
   </main>
 

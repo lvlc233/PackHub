@@ -2,16 +2,9 @@
 'use strict';
 
 const S = {
-  pack: null,
-  parts: [],
-  edits: [],
-  built: null,
+  pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [], planHash: '' },
-  selectedId: '',
-  tab: 'mine',
-  file: '',
-  draft: null,
-  needs: [],
+  path: '', partId: '', text: '', draft: null, mode: 'direct', tab: 'edit',
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -33,29 +26,18 @@ async function api(path, options) {
   });
   let data = {};
   try { data = await response.json(); } catch { data = {}; }
-  if (!response.ok && !data.issues) data.ok = false;
   return { status: response.status, data };
 }
 
-function selected() { return S.parts.find((p) => p.id === S.selectedId) || null; }
-function fileOf(part) {
-  if (!part) return null;
-  return (part.files || []).find((f) => f.path === S.file) || (part.files || [])[0] || null;
+function nodeOf(path) { return S.nodes.find((n) => n.path === path) || null; }
+function partOf(id) { return S.parts.find((p) => p.id === id) || null; }
+function isDirPart(part) { return part && (part.kind === 'skill' || part.kind === 'command'); }
+function fileForPart(part) {
+  if (!part || !isDirPart(part) || !S.path.startsWith(part.from.slice(2) + '/')) return undefined;
+  return S.path.slice(part.from.slice(2).length + 1);
 }
-function isDir(part) { return part && (part.kind === 'skill' || part.kind === 'command'); }
-function originalOf(part) { const file = fileOf(part); return file ? file.text : ''; }
-function editFor(part) {
-  if (!part) return null;
-  const key = isDir(part) && fileOf(part) ? fileOf(part).path : '';
-  return S.edits.find((e) => e.part === part.id && (key ? e.file === key : !e.file)) || null;
-}
-function draftOf(part) {
-  if (!part) return '';
-  if (S.draft !== null) return S.draft;
-  const edit = editFor(part);
-  return edit && typeof edit.with === 'string' ? edit.with : originalOf(part);
-}
-function editedSet() { return new Set(S.edits.map((e) => e.part)); }
+function originalText() { return S.text; }
+function draftText() { return S.draft === null ? S.text : S.draft; }
 
 function diffLines(before, after) {
   const a = String(before).replace(/\r\n/g, '\n').split('\n');
@@ -81,194 +63,216 @@ function diffLines(before, after) {
   return out;
 }
 
-function renderResources() {
-  const list = $('#resource-list');
-  const edited = editedSet();
-  $('#part-count').textContent = `${S.parts.length} 个`;
-  list.innerHTML = S.parts.map((part) => {
-    const file = fileOf(part);
-    return `<li class="resource" role="option" aria-selected="${part.id === S.selectedId}" data-select="${esc(part.id)}" tabindex="0">
-      <span class="resource-id">${esc(part.id)}</span>
-      <span class="tag ${edited.has(part.id) ? 'edited' : ''}">${edited.has(part.id) ? '已改' : (part.kind || '')}</span>
-      <span class="resource-meta"><span class="mono">${esc(part.from)}</span>${file ? `<span>${esc(file.path)}</span>` : ''}${part.needs && part.needs.length ? `<span>needs ${esc(part.needs.join('、'))}</span>` : ''}</span>
+const ROLE_LABEL = { skill: '技能', doc: '资料', config: '配置', command: '命令', plain: '文件', intent: '清单', dir: '目录' };
+
+function renderTree() {
+  const list = $('#tree');
+  $('#tree-count').textContent = `${S.nodes.length} 项`;
+  const rows = [...S.nodes].sort((a, b) => a.path.localeCompare(b.path));
+  list.innerHTML = rows.map((node) => {
+    const depth = node.path.split('/').length - 1;
+    const isPart = !!node.partId;
+    const edited = isPart && S.edits.some((e) => e.part === node.partId);
+    return `<li class="tree-row ${node.type === 'dir' ? 'dir' : ''} ${S.path === node.path ? 'active' : ''}" data-file="${esc(node.path)}" style="padding-left:${8 + depth * 14}px" title="${esc(node.path)}">
+      <span class="tree-name">${node.type === 'dir' ? '▸ ' : ''}${esc(node.path.split('/').pop())}</span>
+      ${isPart ? `<span class="tag ${edited ? 'edited' : ''}">${ROLE_LABEL[node.role] || node.role}${edited ? ' · 已改' : ''}</span>` : (node.role !== 'plain' ? `<span class="tag">${ROLE_LABEL[node.role] || node.role}</span>` : '')}
     </li>`;
-  }).join('') || '<li class="empty">还没有资源。左边底部导入一个技能目录或 npm: 引用。</li>';
+  }).join('') || '<li class="empty">还没有文件。</li>';
+}
+
+function renderRemotes() {
+  $('#remotes').innerHTML = S.remotes.map((remote) => `<li class="remote-row"><span class="mono">${esc(remote.id)}</span><span class="muted">${esc(remote.kind)} · ${esc(remote.from)}</span><button class="btn btn-small" type="button" data-remote-delete="${esc(remote.id)}">删</button></li>`).join('') || '<li class="empty">没有外部资源。</li>';
 }
 
 function renderContent() {
-  const part = selected();
   const head = $('#content-head');
   const tabs = $('#content-tabs');
   const body = $('#content-body');
-  if (!part) {
+  if (!S.path) {
     head.innerHTML = '<h2>内容</h2>';
     tabs.innerHTML = '';
-    body.innerHTML = '<div class="empty">点左边一个资源开始改。</div>';
+    body.innerHTML = '<div class="empty">点左边一个文件开始；`pack.yaml` 也可以直接编辑。</div>';
     return;
   }
-  const files = part.files || [];
-  const file = fileOf(part);
-  head.innerHTML = `<h2>${esc(part.id)} <span class="muted">${esc(part.kind)}</span></h2>
-    <span class="mono muted">${esc(part.from)}</span>`;
-  tabs.innerHTML = (files.length > 1
-    ? `<label class="field" style="min-width:160px"><span>文件</span><select data-file>${files.map((f) => `<option value="${esc(f.path)}" ${f.path === file.path ? 'selected' : ''}>${esc(f.path)}</option>`).join('')}</select></label>`
-    : '') + `
-    ${[['original', '原文'], ['mine', '我的版本'], ['diff', '对比']].map(([key, label]) => `<button class="tab" type="button" aria-selected="${S.tab === key}" data-tab="${key}">${label}</button>`).join('')}`;
-  const draft = draftOf(part);
-  if (S.tab === 'original') body.innerHTML = `<pre class="pre">${esc(originalOf(part))}</pre>`;
-  else if (S.tab === 'diff') body.innerHTML = `<pre class="pre">${diffLines(originalOf(part), draft).map(([sign, text]) => `<span class="diff-line ${sign === '+' ? 'add' : sign === '-' ? 'del' : ''}">${sign} ${esc(text)}</span>`).join('')}</pre>`;
-  else body.innerHTML = `<textarea class="editor" data-draft spellcheck="false">${esc(draft)}</textarea>`;
+  const node = nodeOf(S.path);
+  const part = partOf(S.partId);
+  const role = node ? node.role : 'file';
+  const isIntent = S.path === 'pack.yaml';
+  head.innerHTML = `<h2 class="mono">${esc(S.path)} <span class="muted">${ROLE_LABEL[role] || role}</span></h2>
+    <div class="head-actions">${part && !isIntent ? `<span class="seg"><button class="tab ${S.mode === 'direct' ? 'on' : ''}" type="button" data-mode="direct">直接改</button><button class="tab ${S.mode === 'overlay' ? 'on' : ''}" type="button" data-mode="overlay">叠加修改</button></span>` : ''}</div>`;
+  tabs.innerHTML = isIntent ? '' : `<button class="tab ${S.tab === 'edit' ? 'on' : ''}" type="button" data-tab="edit">编辑</button><button class="tab ${S.tab === 'diff' ? 'on' : ''}" type="button" data-tab="diff">对比</button>`;
+  if (S.tab === 'diff' && !isIntent) {
+    body.innerHTML = `<pre class="pre">${diffLines(originalText(), draftText()).map(([sign, value]) => `<span class="diff-line ${sign === '+' ? 'add' : sign === '-' ? 'del' : ''}">${sign} ${esc(value)}</span>`).join('')}</pre>`;
+  } else {
+    body.innerHTML = `<textarea class="editor" data-draft spellcheck="false">${esc(draftText())}</textarea>`;
+  }
   body.insertAdjacentHTML('beforeend', `<div class="content-actions">
-    <button class="btn btn-primary" type="button" data-save>保存修改</button>
-    <button class="btn" type="button" data-undo ${editFor(part) ? '' : 'disabled'}>撤销修改</button>
-    <span class="muted" style="align-self:center">${editFor(part) ? '已记录一条覆盖修改（原件不动）' : '保存后写 edits'}</span>
+    <button class="btn btn-primary" type="button" data-save>${isIntent ? '保存 pack.yaml' : S.mode === 'overlay' ? '保存叠加修改' : '保存文件'}</button>
+    ${part && S.mode === 'overlay' ? `<button class="btn" type="button" data-undo>撤销叠加</button>` : ''}
+    <span class="muted" style="align-self:center">${isIntent ? '保存前会先编译校验，失败不写盘' : S.mode === 'overlay' ? '原件不动，build 时叠加' : '直接写这个文件'}</span>
   </div>`);
 }
 
 function renderWiring() {
-  const part = selected();
+  const part = partOf(S.partId);
   const body = $('#wiring-body');
-  if (!part) { body.innerHTML = '<div class="empty">选一个资源看接线。</div>'; return; }
+  if (!part) { body.innerHTML = '<div class="empty">选中一个部件文件看接线。</div>'; return; }
   const others = S.parts.filter((p) => p.id !== part.id);
-  S.needs = (part.needs || []).slice();
   body.innerHTML = `
-    <div class="wiring-section"><h3>提供（编译结果）</h3><div class="provides">${(part.provides || []).map((token) => `<span class="tag">${esc(token)}</span>`).join('') || '<span class="muted">—</span>'}</div></div>
-    <div class="wiring-section"><h3>需要（本包部件）</h3><div class="checklist">${others.map((p) => `<label class="check"><input type="checkbox" data-need="${esc(p.id)}" ${S.needs.includes(p.id) ? 'checked' : ''}/> ${esc(p.id)} <span class="muted">${esc(p.kind)}</span></label>`).join('') || '<span class="muted">没有别的部件</span>'}</div>
+    <div class="wiring-section"><h3>提供</h3><div class="provides">${(part.provides || []).map((token) => `<span class="tag">${esc(token)}</span>`).join('') || '<span class="muted">—</span>'}</div></div>
+    <div class="wiring-section"><h3>需要（本包部件）</h3><div class="checklist">${others.map((p) => `<label class="check"><input type="checkbox" data-need="${esc(p.id)}" ${(part.needs || []).includes(p.id) ? 'checked' : ''}/> ${esc(p.id)} <span class="muted">${esc(p.kind)}</span></label>`).join('') || '<span class="muted">没有别的部件</span>'}</div>
     <button class="btn" type="button" data-save-needs>保存接线</button>
-    <p class="muted" style="margin:0;font-size:12px">needs 写部件 id；缺提供者时 plan 会报。</p></div>`;
+    <p class="muted" style="margin:0;font-size:12px">needs 写部件 id；缺提供者 plan 会报。</p></div>`;
 }
 
 function renderPreview() {
   const body = $('#preview-body');
   $('#preview-hash').textContent = S.preview.planHash ? S.preview.planHash.slice(0, 22) : '';
-  const status = S.built ? `已构建 v${S.built.version}` : '未构建';
   const pill = $('#status');
-  pill.textContent = status;
+  pill.textContent = S.built ? `已构建 v${S.built.version}` : '未构建';
   pill.className = `pill ${S.built ? 'ok' : ''}`;
   const files = S.preview.files || [];
   body.innerHTML = `
-    <div class="preview-text">${esc(S.preview.content || '（还没有预览：先导入资源）')}</div>
+    <div class="preview-text">${esc(S.preview.content || '（还没有预览：先建资源）')}</div>
     ${files.length ? `<details><summary>装出来的文件（${files.length}）</summary>${files.map((f) => `<div class="file-row"><span class="mono">${esc(f.path)}</span></div><pre class="preview-text">${esc(f.text)}</pre>`).join('')}</details>` : ''}
     ${(S.issues || []).length ? `<div class="issues">${S.issues.map((i) => `<span class="issue ${i.severity === 'warning' ? 'warn' : ''}">${esc(i.message)}</span>`).join('')}</div>` : ''}`;
 }
 
 function render() {
-  renderResources();
+  renderTree();
+  renderRemotes();
   renderContent();
   renderWiring();
   renderPreview();
 }
 
-async function refresh(keepNotice) {
+async function refresh(notice) {
   const { data } = await api('/api/state');
-  if (!data.ok) { toast('读不到包：' + (data.issues && data.issues[0] ? data.issues[0].message : '未知错误')); return; }
+  if (!data.ok) { toast('读不到包'); return; }
   S.pack = data.pack;
+  S.nodes = data.nodes || [];
+  S.remotes = data.remotes || [];
   S.parts = data.parts || [];
   S.edits = data.edits || [];
   S.built = data.built;
   S.preview = data.preview || { content: '', files: [] };
   S.issues = data.issues || [];
-  if (!S.parts.some((p) => p.id === S.selectedId)) S.selectedId = S.parts[0] ? S.parts[0].id : '';
   $('#pack-title').textContent = data.pack.title || data.pack.name;
   $('#pack-id').textContent = `${data.pack.name}@${data.pack.version} · ${data.pack.visibility}`;
+  const node = nodeOf(S.path);
+  if (node) { S.partId = node.partId || ''; const part = partOf(S.partId); S.mode = part ? part.mode : 'direct'; }
   render();
-  if (keepNotice) toast(keepNotice);
+  if (notice) toast(notice);
+}
+
+async function openFile(path) {
+  const { status, data } = await api(`/api/file?path=${encodeURIComponent(path)}`);
+  if (status !== 200 || !data.ok) { toast(data.issues?.[0]?.message || '打不开文件'); return; }
+  S.path = path;
+  S.text = data.text;
+  S.draft = null;
+  S.tab = 'edit';
+  const node = nodeOf(path);
+  S.partId = node && node.partId ? node.partId : '';
+  const part = partOf(S.partId);
+  S.mode = part ? part.mode : 'direct';
+  render();
 }
 
 document.addEventListener('click', async (event) => {
-  const select = event.target.closest('[data-select]');
-  if (select) {
-    S.selectedId = select.dataset.select;
-    S.tab = 'mine';
-    S.file = '';
-    S.draft = null;
+  const fileRow = event.target.closest('[data-file]');
+  if (fileRow) { await openFile(fileRow.dataset.file); return; }
+  if (event.target.closest('[data-tab]')) { S.tab = event.target.closest('[data-tab]').dataset.tab; render(); return; }
+  const modeBtn = event.target.closest('[data-mode]');
+  if (modeBtn) {
+    S.mode = modeBtn.dataset.mode;
+    if (S.partId) {
+      await api('/api/provenance', { method: 'POST', body: JSON.stringify({ part: S.partId, mode: S.mode }) });
+    }
     render();
     return;
   }
-  const tab = event.target.closest('[data-tab]');
-  if (tab) { S.tab = tab.dataset.tab; S.draft = null; render(); return; }
   if (event.target.closest('[data-save]')) {
-    const part = selected();
-    if (!part) return;
-    const draft = draftOf(part);
-    const file = isDir(part) ? fileOf(part) : null;
-    const { status, data } = await api('/api/edit', {
-      method: 'POST',
-      body: JSON.stringify({
-        part: part.id,
-        ...(file ? { file: file.path } : {}),
-        with: draft,
-      }),
-    });
-    if (status === 422 || !data.ok) {
-      const issue = data.issues && data.issues[0] ? data.issues[0].message : '保存失败';
-      toast(issue);
-      await refresh();
-      return;
-    }
+    const text = draftText();
+    const isIntent = S.path === 'pack.yaml';
+    let result;
+    if (isIntent) result = await api('/api/intent/write', { method: 'POST', body: JSON.stringify({ text }) });
+    else if (S.mode === 'overlay' && S.partId) {
+      const part = partOf(S.partId);
+      const file = fileForPart(part);
+      result = await api('/api/edit', { method: 'POST', body: JSON.stringify({ part: S.partId, ...(file ? { file } : {}), with: text }) });
+    } else result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path: S.path, text }) });
+    const ok = result.status === 200 && result.data.ok;
     S.draft = null;
-    await refresh('已记录修改');
+    await refresh(ok ? '已保存' : (result.data.issues?.[0]?.message || '保存失败'));
     return;
   }
   if (event.target.closest('[data-undo]')) {
-    const part = selected();
-    if (!part) return;
-    const { data } = await api('/api/undo', { method: 'POST', body: JSON.stringify({ part: part.id }) });
+    const { data } = await api('/api/undo', { method: 'POST', body: JSON.stringify({ part: S.partId }) });
     S.draft = null;
-    await refresh(data.ok ? '已撤销修改' : '撤销失败');
+    await refresh(data.ok ? '已撤销叠加' : '撤销失败');
     return;
   }
   if (event.target.closest('[data-save-needs]')) {
-    const part = selected();
-    if (!part) return;
     const checked = [...document.querySelectorAll('[data-need]:checked')].map((el) => el.dataset.need);
-    const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: part.id, needs: checked }) });
+    const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: S.partId, needs: checked }) });
     await refresh(data.ok ? '已保存接线' : '接线失败');
+    return;
+  }
+  if (event.target.closest('[data-new-file]')) {
+    const path = (window.prompt('新文件路径（相对包目录）', 'resources/notes.md') || '').trim();
+    if (!path) return;
+    const { data } = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: '' }) });
+    await refresh(data.ok ? `已建 ${path}` : (data.issues?.[0]?.message || '建文件失败'));
+    if (data.ok) await openFile(path);
+    return;
+  }
+  if (event.target.closest('[data-new-dir]')) {
+    const path = (window.prompt('新目录（相对包目录）', 'resources/skills') || '').trim();
+    if (!path) return;
+    const { data } = await api('/api/fs/mkdir', { method: 'POST', body: JSON.stringify({ path }) });
+    await refresh(data.ok ? `已建目录 ${path}` : (data.issues?.[0]?.message || '建目录失败'));
     return;
   }
   if (event.target.closest('[data-import]')) {
     const value = ($('#import-path').value || '').trim();
-    if (!value) { toast('先填本机路径或 npm: 引用'); return; }
-    if (/^(npm:|github:|https?:\/\/)/.test(value)) {
-      const kind = (window.prompt('来源类型（skill/mcp/doc/command/config）', 'mcp') || 'mcp').trim();
-      const { status, data } = await api('/api/add', { method: 'POST', body: JSON.stringify({ kind, from: value }) });
-      await refresh(status === 200 && data.ok ? `已添加 ${data.id}` : (data.issues && data.issues[0] ? data.issues[0].message : '添加失败'));
-      return;
-    }
-    const { status, data } = await api('/api/import', { method: 'POST', body: JSON.stringify({ paths: [value] }) });
+    if (!value) return toast('先填本机路径');
+    const { data } = await api('/api/import', { method: 'POST', body: JSON.stringify({ paths: [value] }) });
     const first = data.results && data.results[0];
-    await refresh(status === 200 && first && first.ok ? `已导入 ${first.applied.join('、')}` : (first && first.issues && first.issues[0] ? first.issues[0].message : '导入失败'));
+    await refresh(data.ok ? `已导入 ${first.applied.join('、')}` : (first?.issues?.[0]?.message || '导入失败'));
+    return;
+  }
+  if (event.target.closest('[data-remote-add]')) {
+    const kind = $('#remote-kind').value;
+    const from = ($('#remote-from').value || '').trim();
+    if (!from) return toast('填来源');
+    const { data } = await api('/api/remotes/add', { method: 'POST', body: JSON.stringify({ kind, from }) });
+    await refresh(data.ok ? '已加外部资源' : (data.issues?.[0]?.message || '添加失败'));
+    return;
+  }
+  const del = event.target.closest('[data-remote-delete]');
+  if (del) {
+    const { data } = await api('/api/remotes/delete', { method: 'POST', body: JSON.stringify({ id: del.dataset.remoteDelete }) });
+    await refresh(data.ok ? '已删外部资源' : '删除失败');
     return;
   }
   if (event.target.closest('[data-build]')) {
     const { data } = await api('/api/build', { method: 'POST', body: '{}' });
-    await refresh(data.ok ? '构建完成' : (data.issues && data.issues[0] ? data.issues[0].message : '构建失败'));
+    await refresh(data.ok ? '构建完成' : (data.issues?.[0]?.message || '构建失败'));
     return;
   }
   if (event.target.closest('[data-ship]')) {
-    const version = (window.prompt('版本（x.y.z）', '0.1.0') || '').trim();
-    if (!version) return;
     const registry = (window.prompt('registry 目录（本机路径）', 'tmp/workbench-registry') || '').trim();
     if (!registry) return;
-    const { data } = await api('/api/ship', { method: 'POST', body: JSON.stringify({ version, registry }) });
+    const { data } = await api('/api/ship', { method: 'POST', body: JSON.stringify({ registry }) });
     const install = data.index && data.index.install ? `；安装：${data.index.install}` : '';
-    await refresh(data.ok ? `已发布 v${version}${install}` : (data.issues && data.issues[0] ? data.issues[0].message : '发布失败'));
+    await refresh(data.ok ? `已发布 v${S.pack.version}${install}` : (data.issues?.[0]?.message || '发布失败'));
     return;
   }
 });
 
 document.addEventListener('input', (event) => {
-  if (event.target.matches('[data-draft]')) { S.draft = event.target.value; return; }
-});
-
-document.addEventListener('change', (event) => {
-  if (event.target.matches('[data-file]')) { S.file = event.target.value; S.draft = null; render(); return; }
-});
-
-document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.target.matches('textarea,input,select')) return;
-  const row = event.target.closest('[data-select]');
-  if (row) row.click();
+  if (event.target.matches('[data-draft]')) S.draft = event.target.value;
 });
 
 refresh();
