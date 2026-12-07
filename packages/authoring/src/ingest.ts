@@ -1,0 +1,362 @@
+// 资源导入：给一个路径或来源，系统自己判断它是什么、读它、校验它、归一成部件。
+// 判定与读取都在这里；CLI 只排版，Studio 只展示（同一套规则另有一份浏览器实现）。
+
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { derivePartId } from './compile.ts';
+import type { AuthorIssue } from './errors.ts';
+import { addPart } from './scaffold.ts';
+import type { DocRole, IntentCommand, IntentPart, PartKind } from './types.ts';
+
+export interface IngestProposal {
+  kind: PartKind;
+  id: string;
+  from: string;
+  title?: string;
+  description?: string;
+  role?: DocRole;
+  transport?: 'stdio' | 'http';
+  args?: string[];
+  commands?: IntentCommand[];
+  needs: string[];
+  issues: AuthorIssue[];
+  notes: string[];
+  /** --fix 时会写回的文件（相对 pack 目录）与内容 */
+  fixes: { file: string; content: string }[];
+  /** 是否是从包外复制进来的 */
+  copied: boolean;
+  /** 原始绝对路径（apply 时用来复制） */
+  source?: string;
+}
+
+export interface IngestOptions {
+  dir: string;
+  from: string;
+  apply?: boolean;
+  fix?: boolean;
+  as?: string;
+}
+
+export interface IngestResult {
+  ok: boolean;
+  proposals: IngestProposal[];
+  issues: AuthorIssue[];
+  applied: string[];
+}
+
+export interface ScanOptions {
+  dir: string;
+  source: string;
+  apply?: boolean;
+  fix?: boolean;
+}
+
+const SKIP_DIRS = new Set(['node_modules', '.git', 'build', '.packhub', 'dist']);
+const SCRIPT_EXT = new Set(['.mjs', '.cjs', '.js', '.py', '.sh', '.ps1']);
+const CONFIG_EXT = new Set(['.yaml', '.yml', '.json']);
+const MAX_SCAN_DEPTH = 6;
+
+function readText(file: string): string {
+  return readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+}
+
+function issue(code: string, message: string, severity: 'error' | 'warning' = 'error', field = ''): AuthorIssue {
+  return { code, file: '', line: 1, field, message, severity };
+}
+
+function isInside(child: string, parent: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !rel.startsWith(sep));
+}
+
+function slug(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'part';
+}
+
+function firstHeading(text: string): string | undefined {
+  const m = /^#\s+(.+)$/m.exec(text);
+  return m?.[1]?.trim();
+}
+
+function firstParagraph(text: string): string | undefined {
+  const body = text.replace(/^---[\s\S]*?---\s*/, '').split(/\n{2,}/).map((s) => s.trim()).find((s) => s && !s.startsWith('#'));
+  const line = body?.split('\n')[0];
+  return line ? line.slice(0, 200) : undefined;
+}
+
+function readSkillFrontmatter(skillFile: string): { name?: string; description?: string; body: string } {
+  const text = readText(skillFile);
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+  if (!m) return { body: text };
+  try {
+    const meta = parseYaml(m[1] ?? '') as Record<string, unknown> | null;
+    const name = typeof meta?.name === 'string' ? meta.name : undefined;
+    const description = typeof meta?.description === 'string' ? meta.description : undefined;
+    return { name, description, body: text.slice((m[0] ?? '').length) };
+  } catch {
+    return { body: text };
+  }
+}
+
+function readMcpConfig(file: string): { transport?: 'stdio' | 'http'; command?: string; args?: string[]; url?: string; issues: AuthorIssue[] } {
+  const issues: AuthorIssue[] = [];
+  let data: unknown;
+  try {
+    data = JSON.parse(readText(file));
+  } catch (err) {
+    issues.push(issue('ingest-bad-json', `${basename(file)} 不是合法 JSON：${(err as Error).message}`));
+    return { issues };
+  }
+  const record = data as Record<string, unknown>;
+  const servers = record && typeof record.mcpServers === 'object' ? (record.mcpServers as Record<string, unknown>) : undefined;
+  const entry = (servers ? Object.values(servers)[0] : record) as Record<string, unknown> | undefined;
+  if (!entry || typeof entry !== 'object') {
+    issues.push(issue('ingest-mcp-shape', `${basename(file)} 里没有 mcpServers 或服务器条目`));
+    return { issues };
+  }
+  const url = typeof entry.url === 'string' ? entry.url : undefined;
+  const command = typeof entry.command === 'string' ? entry.command : undefined;
+  const args = Array.isArray(entry.args) ? entry.args.filter((a): a is string => typeof a === 'string') : undefined;
+  if (!url && !command) issues.push(issue('ingest-mcp-no-start', `${basename(file)} 的 MCP 条目既没有 url 也没有 command`));
+  return { transport: url ? 'http' : 'stdio', ...(command ? { command } : {}), ...(args ? { args } : {}), ...(url ? { url } : {}), issues };
+}
+
+function readCommandDir(dir: string): { entry?: string; runtime?: string; name?: string; issues: AuthorIssue[] } {
+  const issues: AuthorIssue[] = [];
+  const pkgFile = join(dir, 'package.json');
+  if (existsSync(pkgFile)) {
+    try {
+      const pkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as { bin?: string | Record<string, string>; name?: string };
+      if (typeof pkg.bin === 'string') return { entry: pkg.bin, runtime: 'node', ...(pkg.name ? { name: pkg.name } : {}), issues };
+      if (pkg.bin && typeof pkg.bin === 'object') {
+        const [name, entry] = Object.entries(pkg.bin)[0] ?? [];
+        if (name && entry) return { entry, runtime: 'node', name, issues };
+      }
+    } catch {
+      issues.push(issue('ingest-bad-package', 'package.json 不是合法 JSON', 'warning'));
+    }
+  }
+  for (const candidate of ['index.mjs', 'index.js', 'main.py', 'index.py', 'run.sh', 'main.sh']) {
+    if (existsSync(join(dir, candidate))) return { entry: candidate, runtime: extname(candidate) === '.py' ? 'python' : extname(candidate) === '.sh' ? 'shell' : 'node', issues };
+  }
+  issues.push(issue('ingest-command-no-entry', `${basename(dir)} 里找不到命令入口（package.json 的 bin、index.mjs、main.py…）`));
+  return { issues };
+}
+
+/** 判断一个路径是什么资源；认不出返回 undefined。 */
+export function detectKind(path: string): PartKind | undefined {
+  const stat = statSync(path);
+  if (stat.isDirectory()) {
+    if (existsSync(join(path, 'SKILL.md'))) return 'skill';
+    if (existsSync(join(path, 'mcp.json')) || existsSync(join(path, '.mcp.json'))) return 'mcp';
+    if (existsSync(join(path, 'package.json'))) return 'command';
+    for (const name of ['index.mjs', 'index.js', 'main.py', 'index.py', 'run.sh', 'main.sh']) {
+      if (existsSync(join(path, name))) return 'command';
+    }
+    return undefined;
+  }
+  const ext = extname(path).toLowerCase();
+  if (basename(path).toLowerCase() === 'skill.md') return 'skill';
+  if (ext === '.md') return 'doc';
+  if (ext === '.json') {
+    if (basename(path).toLowerCase().includes('mcp')) return 'mcp';
+    try {
+      const data = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+      if (data && typeof data.mcpServers === 'object') return 'mcp';
+    } catch { /* 当配置 */ }
+    return 'config';
+  }
+  if (ext === '.yaml' || ext === '.yml') return 'config';
+  if (SCRIPT_EXT.has(ext)) return 'command';
+  return undefined;
+}
+
+/** 把一个包外路径复制进 resources/，返回相对包目录的 from。 */
+function targetOf(dir: string, source: string, id: string): { from: string; copied: boolean } {
+  if (isInside(source, dir)) {
+    const rel = relative(dir, source).split(sep).join('/');
+    return { from: `./${rel}`, copied: false };
+  }
+  const ext = statSync(source).isDirectory() ? '' : extname(source);
+  return { from: `./resources/${id}${ext}`, copied: true };
+}
+
+/** apply 时把包外资源复制进 resources/。 */
+function materialize(dir: string, proposal: IngestProposal): void {
+  if (!proposal.copied || !proposal.source) return;
+  const target = join(dir, proposal.from.replace(/^\.\//, ''));
+  if (existsSync(target)) return;
+  mkdirSync(dirname(target), { recursive: true });
+  cpSync(proposal.source, target, { recursive: true });
+}
+
+/** 给一个路径做完整导入分析（不写盘）。 */
+export function inspectSource(dir: string, source: string): { proposal?: IngestProposal; issues: AuthorIssue[] } {
+  const packDir = resolve(dir);
+  const abs = resolve(source);
+  if (!existsSync(abs)) return { issues: [issue('ingest-missing', `找不到这个路径：${source}`)] };
+  const kind = detectKind(abs);
+  if (!kind) {
+    return { issues: [issue('ingest-unknown', `认不出 ${source} 是什么资源（技能要有 SKILL.md；MCP 要有 mcp.json；命令要有 package.json 的 bin 或 index.mjs；资料是 .md；配置是 .yaml/.json）`)] };
+  }
+
+  const issues: AuthorIssue[] = [];
+  const notes: string[] = [];
+  const fixes: IngestProposal['fixes'] = [];
+  let id = slug(basename(abs, extname(abs)));
+  let title: string | undefined;
+  let description: string | undefined;
+  let role: DocRole | undefined;
+  let transport: 'stdio' | 'http' | undefined;
+  let args: string[] | undefined;
+  let commands: IntentCommand[] | undefined;
+
+  if (kind === 'skill') {
+    const skillFile = join(abs, 'SKILL.md');
+    if (!existsSync(skillFile)) issues.push(issue('ingest-skill-no-file', `${basename(abs)} 不是技能：缺少 SKILL.md`));
+    else {
+      const meta = readSkillFrontmatter(skillFile);
+      title = meta.name ?? firstHeading(meta.body) ?? basename(abs);
+      description = meta.description ?? firstParagraph(meta.body);
+      id = slug(meta.name ?? basename(abs));
+      if (!meta.name) {
+        notes.push('SKILL.md 没有 name；--fix 会补 frontmatter');
+        fixes.push({ file: 'SKILL.md', content: `---\nname: ${id}\ndescription: ${(description ?? title).replace(/\n/g, ' ')}\n---\n${meta.body}` });
+      }
+    }
+  } else if (kind === 'mcp') {
+    const configFile = existsSync(join(abs, 'mcp.json')) ? join(abs, 'mcp.json') : existsSync(join(abs, '.mcp.json')) ? join(abs, '.mcp.json') : abs;
+    const mcp = readMcpConfig(configFile);
+    issues.push(...mcp.issues);
+    transport = mcp.transport;
+    if (mcp.args) args = mcp.args;
+    title = basename(abs, extname(abs));
+    notes.push('MCP 的启动命令来自 mcp.json；导入后按需在 pack.yaml 里补 args');
+  } else if (kind === 'command') {
+    if (statSync(abs).isDirectory()) {
+      const cmd = readCommandDir(abs);
+      issues.push(...cmd.issues);
+      id = slug(cmd.name ?? basename(abs));
+      title = cmd.name ?? basename(abs);
+      if (cmd.entry) commands = [{ name: slug(cmd.name ?? basename(abs)), run: cmd.entry, usage: slug(cmd.name ?? basename(abs)) }];
+    } else {
+      const ext = extname(abs).toLowerCase();
+      id = slug(basename(abs, ext));
+      title = id;
+      commands = [{ name: id, run: basename(abs), usage: id }];
+      notes.push('单文件命令按文件名推断入口；建议改成目录 + package.json bin');
+    }
+  } else if (kind === 'doc') {
+    const text = readText(abs);
+    title = firstHeading(text) ?? basename(abs, extname(abs));
+    description = firstParagraph(text);
+    role = 'knowledge';
+    if (!text.trim()) issues.push(issue('ingest-empty-doc', `${basename(abs)} 是空文件`, 'warning'));
+  } else if (kind === 'config') {
+    title = basename(abs, extname(abs));
+    notes.push('配置部件按文件原样带进包');
+  }
+
+  const target = targetOf(packDir, abs, id);
+  const from = target.from;
+  if (target.copied) notes.push(`会复制到 ${from}`);
+  const part: IntentPart = { id, kind, from, ...(role ? { role } : {}), ...(transport ? { transport } : {}), ...(args ? { args } : {}), ...(commands ? { commands } : {}) };
+  const derived = derivePartId(part, 0);
+  if (!derived) issues.push(issue('ingest-id', `推不出部件 id：${source}`));
+
+  return {
+    proposal: {
+      kind,
+      id: derived || id,
+      from,
+      source: abs,
+      ...(title ? { title } : {}),
+      ...(description ? { description } : {}),
+      ...(role ? { role } : {}),
+      ...(transport ? { transport } : {}),
+      ...(args ? { args } : {}),
+      ...(commands ? { commands } : {}),
+      needs: [],
+      issues,
+      notes,
+      fixes,
+      copied: target.copied,
+    },
+    issues,
+  };
+}
+
+/** 扫描一个目录，列出里面认得出的资源。 */
+export function scanSources(packDir: string, source: string, depth = 0): IngestProposal[] {
+  const abs = resolve(source);
+  if (!existsSync(abs) || depth > MAX_SCAN_DEPTH) return [];
+  const stat = statSync(abs);
+  if (!stat.isDirectory()) {
+    const one = inspectSource(packDir, abs);
+    return one.proposal ? [one.proposal] : [];
+  }
+  if (SKIP_DIRS.has(basename(abs))) return [];
+  const kind = depth === 0 && !existsSync(join(abs, 'SKILL.md')) ? undefined : detectKind(abs);
+  if (kind) {
+    const one = inspectSource(packDir, abs);
+    return one.proposal ? [one.proposal] : [];
+  }
+  const out: IngestProposal[] = [];
+  for (const entry of readdirSync(abs).sort()) {
+    if (entry.startsWith('.')) continue;
+    out.push(...scanSources(packDir, join(abs, entry), depth + 1));
+  }
+  return out;
+}
+
+function applyProposal(dir: string, proposal: IngestProposal, fix: boolean, issues: AuthorIssue[]): string | undefined {
+  materialize(dir, proposal);
+  if (fix) {
+    for (const item of proposal.fixes) {
+      const file = join(dir, proposal.from.replace(/^\.\//, ''), item.file);
+      if (existsSync(file)) writeFileSync(file, item.content, 'utf8');
+    }
+  }
+  const result = addPart({
+    dir,
+    kind: proposal.kind,
+    from: proposal.from,
+    as: proposal.id,
+    ...(proposal.role ? { role: proposal.role } : {}),
+    ...(proposal.transport ? { transport: proposal.transport } : {}),
+    ...(proposal.args ? { args: proposal.args } : {}),
+    ...(proposal.commands ? { commands: proposal.commands } : {}),
+  });
+  if (!result.ok) issues.push(...result.issues);
+  return result.ok ? result.id ?? proposal.id : undefined;
+}
+
+export function ingest(opts: IngestOptions): IngestResult {
+  const dir = resolve(opts.dir);
+  const { proposal, issues } = inspectSource(dir, opts.from);
+  if (!proposal) return { ok: false, proposals: [], issues, applied: [] };
+  if (opts.as) proposal.id = slug(opts.as);
+  const allIssues = [...issues];
+  const applied: string[] = [];
+  if (opts.apply) {
+    const id = applyProposal(dir, proposal, Boolean(opts.fix), allIssues);
+    if (id) applied.push(id);
+  }
+  return { ok: allIssues.every((i) => i.severity !== 'error'), proposals: [proposal], issues: allIssues, applied };
+}
+
+export function ingestScan(opts: ScanOptions): IngestResult {
+  const dir = resolve(opts.dir);
+  const proposals = scanSources(dir, opts.source);
+  const issues: AuthorIssue[] = [];
+  const applied: string[] = [];
+  if (proposals.length === 0) issues.push(issue('ingest-none', '这个目录里没有认得出的资源'));
+  if (opts.apply) {
+    for (const proposal of proposals) {
+      const id = applyProposal(dir, proposal, Boolean(opts.fix), issues);
+      if (id) applied.push(id);
+    }
+  }
+  return { ok: issues.every((i) => i.severity !== 'error'), proposals, issues, applied };
+}

@@ -1,0 +1,9 @@
+﻿apiVersion: packhub.dev/v0
+kind: Pack
+metadata: { name: acme/exec, version: 0.1.0 }
+resources:
+  - { id: doc, type: knowledge, source: ./d.md }
+install:
+  exec:
+    - command: node
+      args: ["-e", "0"]

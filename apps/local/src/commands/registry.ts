@@ -13,6 +13,7 @@ import {
   inspectCache,
   cleanCache,
 } from '@packhub/runtime';
+import { addPart } from '@packhub/authoring';
 
 
 export const search = command({
@@ -157,15 +158,31 @@ export const discover = command({
         stop(EXIT.USAGE);
       }
       const pick = hits[n - 1]!.entry;
-      const file = join(resolve(String(args.dir)), MANIFEST_FILE);
+      const dir = resolve(String(args.dir));
+      const file = join(dir, 'pack.yaml');
       if (!existsSync(file)) {
-        problemRaw(`没有 ${MANIFEST_FILE}：${file}（先跑 packhub init）`);
+        problemRaw(`没有 pack.yaml：${file}（先跑 packhub new）`);
         stop(EXIT.USAGE);
       }
-      const added = addResource(file, { type: pick.type, source: pick.source });
-      say(`✓ 已追加资源 ${added.id}（${pick.type}）→ ${file}`);
-      say(`  source: ${pick.source}`);
-      say('下一步：packhub plan 看计划（装到项目里用 pal install）');
+      const kindMap = { mcp: 'mcp', skill: 'skill', knowledge: 'doc', prompt: 'doc', config: 'config' } as const;
+      const kind = kindMap[pick.type as keyof typeof kindMap];
+      if (!kind) {
+        problemRaw(`资源目录里的 ${pick.type} 需要手写：packhub add ${pick.type} <来源> --dir .`);
+        stop(EXIT.USAGE);
+      }
+      const result = addPart({
+        dir,
+        kind,
+        from: pick.source,
+        ...(pick.type === 'prompt' ? { role: 'prompt' as const } : {}),
+        ...(pick.type === 'knowledge' ? { role: 'knowledge' as const } : {}),
+      });
+      if (!result.ok) {
+        for (const issue of result.issues) problemRaw(`x ${issue.message}`);
+        stop(EXIT.USAGE);
+      }
+      say(`+ ${result.id}（${kind}）→ ${file}`);
+      say('下一步：packhub check');
       return;
     }
 

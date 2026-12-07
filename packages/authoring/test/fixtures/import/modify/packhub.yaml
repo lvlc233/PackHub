@@ -1,0 +1,7 @@
+﻿apiVersion: packhub.dev/v0
+kind: Pack
+metadata: { name: acme/mod, version: 0.1.0 }
+resources:
+  - { id: doc, type: knowledge, source: ./d.md }
+modify:
+  - { resource: doc, with: "# replaced" }

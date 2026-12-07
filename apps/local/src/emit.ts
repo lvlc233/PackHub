@@ -1,4 +1,4 @@
-/**
+﻿/**
  * CLI 的输出与退出码单点。
  *
  * 退出码只有三种，表在 EXIT 里：0 成功；1 运行失败（动作失败、校验没过、外部命令/网络
@@ -80,7 +80,7 @@ export function problem(message: string): void {
 
 /**
  * 原样写一行错误。只给「本身已经是一句能照做的话」的命令用（例如
- * `没有 packhub.yaml：…（先跑 packhub init）`），
+ * `没有 packhub.yaml：…（先跑 packhub new）`），
  * 保持旧输出的逐字文案，不额外加 `x `。
  */
 export function problemRaw(message: string): void {
@@ -157,3 +157,4 @@ export function orStop<T>(work: () => T, opts: OrStopOptions = {}): T {
     stop(opts.code ?? EXIT.USAGE);
   }
 }
+

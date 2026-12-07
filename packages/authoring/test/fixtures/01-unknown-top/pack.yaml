@@ -1,0 +1,9 @@
+apiVersion: packhub.dev/author/v0
+pack:
+  name: acme/x
+  version: 0.1.0
+bogus: 1
+parts:
+  - id: doc
+    kind: doc
+    from: ./d.md

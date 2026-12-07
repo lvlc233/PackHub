@@ -137,14 +137,9 @@
         },
         "transport": { "enum": ["stdio", "http"] },
         "shim": {
-          "enum": ["auto", "wrap", "route"],
+          "enum": ["auto", "route"],
           "default": "auto",
           "description": "工具默认的入口方式；命令级可覆盖"
-        },
-        "async": {
-          "type": "boolean",
-          "default": false,
-          "description": "希望 harness 异步调度；不支持就按同步等待"
         },
         "platforms": {
           "type": "array",
@@ -194,7 +189,7 @@
         "args": { "type": "array", "items": { "type": "string" } },
         "async": { "type": "boolean" },
         "usage": { "type": "string", "minLength": 1, "description": "调度指令、参数、何时用；写进宿主说明" },
-        "shim": { "enum": ["auto", "wrap", "route"] },
+        "shim": { "enum": ["auto", "route"] },
         "env": {
           "type": "object",
           "additionalProperties": { "type": "string" }

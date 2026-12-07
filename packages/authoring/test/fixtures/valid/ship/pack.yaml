@@ -1,0 +1,10 @@
+apiVersion: packhub.dev/author/v0
+pack:
+  name: acme/ship-kit
+  version: "0.1.0"
+  title: 发货样例
+  visibility: public
+parts:
+  - id: guide
+    kind: doc
+    from: ./docs/guide.md

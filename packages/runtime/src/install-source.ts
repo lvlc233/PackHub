@@ -395,7 +395,7 @@ async function installExternal(source: string, flow: ExternalFlow): Promise<Inst
         : inspection.issues;
     if (note(flow, lockIssues)) {
       // 锁核对不过就停：先重锁再装
-      bail('usage', '锁核对未通过，已停止安装；确认来源后重新生成锁（packhub lock）再加装。', flow);
+      bail('usage', '锁核对未通过，已停止安装；确认来源后重新生成锁（作者链路：packhub build）再加装。', flow);
     }
     const goodSignatures = inspection.signatures.filter((s) => s.ok).length;
     const trustedSignatures = trusted

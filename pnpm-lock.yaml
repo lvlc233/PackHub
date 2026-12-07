@@ -23,6 +23,9 @@ importers:
 
   apps/local:
     dependencies:
+      '@packhub/authoring':
+        specifier: workspace:*
+        version: link:../../packages/authoring
       '@packhub/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -44,6 +47,21 @@ importers:
       electron:
         specifier: 44.7.0
         version: 44.7.0
+
+  packages/authoring:
+    dependencies:
+      '@packhub/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@packhub/registry':
+        specifier: workspace:*
+        version: link:../registry
+      '@packhub/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      yaml:
+        specifier: ^2.6.1
+        version: 2.9.1
 
   packages/kernel:
     dependencies:

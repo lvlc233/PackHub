@@ -25,7 +25,7 @@ export interface VerifyAtOptions {
 }
 
 /**
- * `packhub verify` 的一次结果。命令层只拿它打印与映射退出码。
+ * 作者包检查的一次结果（作者链路是 `packhub check`；`pal verify` 走已装目录）。命令层只拿它打印与映射退出码。
  *
  * 两种模式的输出形状本来就不同（项目模式按包分组、Pack 模式是单份计划），
  * 这里把「验哪些、怎么算失败」收成一份数据：

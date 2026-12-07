@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 /**
  * PAL CLI 封装：定位可执行文件、拼参数、跑子进程、把失败归一成 {code,message,hint}。
@@ -33,7 +33,7 @@ const DEFAULT_TIMEOUT_MS = 30000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
 const PAL_MISSING_HINT =
-  '装 PAL：npm i -g packhub；或用 PAL_BIN 指向 pal.cmd / pal.exe / pal.cjs 的绝对路径。';
+  '装 PAL：在仓库里 pnpm build:local，再 npm i -g dist/local；或用 PAL_BIN 指向 pal.cmd / pal.exe / pal.cjs 的绝对路径。';
 
 const PAL_COMMANDS = new Set([
   'list',
@@ -929,3 +929,4 @@ module.exports = {
   health,
   version,
 };
+

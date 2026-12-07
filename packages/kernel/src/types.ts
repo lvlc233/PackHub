@@ -36,7 +36,7 @@ export interface ToolCommand {
   /** 调度指令、参数、何时用、失败看什么；写进宿主说明 */
   usage: string;
   /** 覆盖资源级 shim */
-  shim?: 'auto' | 'wrap' | 'route';
+  shim?: 'auto' | 'route';
   /** 这条命令只在这些平台建入口；不写就用资源级 */
   platforms?: string[];
   /** 命令级环境变量；与资源级合并，同名以命令级为准 */
@@ -52,9 +52,8 @@ export interface ResourceSpec {
   auth?: { env: string; scheme?: 'bearer' | 'token' | 'basic' };
   transport?: 'stdio' | 'http';
   config?: Record<string, unknown>;
-  /** 工具：默认入口方式与默认异步偏好；命令级可覆盖 */
-  shim?: 'auto' | 'wrap' | 'route';
-  async?: boolean;
+  /** 工具：默认入口方式；命令级可覆盖 */
+  shim?: 'auto' | 'route';
   /** 工具：默认平台白名单（`process.platform-process.arch`）；命令级可覆盖 */
   platforms?: string[];
   /** 工具：暴露出来的命令 */

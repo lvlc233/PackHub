@@ -80,6 +80,6 @@ describe('锁 ↔ 清单一致性（纯判定，比 contentHash）', () => {
     expect(check.status).toBe('mismatch');
     expect(check.expected).toBeUndefined();
     expect(check.message).toContain('contentHash');
-    expect(check.message).toContain('重跑 packhub lock');
+    expect(check.message).toContain('重新生成锁');
   });
 });

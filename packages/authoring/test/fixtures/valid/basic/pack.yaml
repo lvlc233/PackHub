@@ -1,0 +1,25 @@
+﻿apiVersion: packhub.dev/author/v0
+pack:
+  name: acme/basic
+  version: "0.1.0"
+  title: 基础样例
+parts:
+  - id: review
+    kind: skill
+    from: ./skills/review
+    needs: [lint]
+  - id: lint
+    kind: mcp
+    from: npm:markdownlint-cli2@0.14.0
+  - id: rubric
+    kind: doc
+    from: ./docs/rubric.md
+  - id: tool
+    kind: command
+    from: ./tools
+    commands:
+      - name: do-it
+        run: do-it.mjs
+        usage: do-it
+checks:
+  - run: ["node", "{{parts.review.dir}}/s.mjs", "--self-test"]

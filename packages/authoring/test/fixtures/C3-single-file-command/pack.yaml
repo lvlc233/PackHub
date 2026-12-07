@@ -1,0 +1,10 @@
+apiVersion: packhub.dev/author/v0
+pack: { name: acme/x, version: 0.1.0 }
+parts:
+  - id: tool
+    kind: command
+    from: ./tools/tool.mjs
+    commands:
+      - name: do-it
+        run: tool.mjs
+        usage: do-it

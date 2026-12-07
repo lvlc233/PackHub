@@ -45,7 +45,7 @@ export function checkLockConsistency(
     return {
       status: 'mismatch',
       actual,
-      message: `锁没有 contentHash（不是 packhub.dev/lock/v0 的当前形状）；重跑 packhub lock`,
+      message: `锁没有 contentHash（不是 packhub.dev/lock/v0 的当前形状）；重新生成锁（作者链路：packhub build）`,
     };
   }
   if (stored !== actual) {
@@ -53,7 +53,7 @@ export function checkLockConsistency(
       status: 'mismatch',
       expected: stored,
       actual,
-      message: `锁与清单对不上（lock=${short(stored)}… content=${short(actual)}…）；清单在锁定后被改过，确认来源后重新生成锁（packhub lock）后再装`,
+      message: `锁与清单对不上（lock=${short(stored)}… content=${short(actual)}…）；清单在锁定后被改过，确认来源后重新生成锁（作者链路：packhub build）后再装`,
     };
   }
 

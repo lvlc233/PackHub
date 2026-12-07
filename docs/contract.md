@@ -22,6 +22,7 @@ review: 格式升版、字段增删、apiVersion 变化、命令输出形状变�
 
 | 契约 | apiVersion | 位置 |
 |---|---|---|
+| 作者意图 | `packhub.dev/author/v0` | `pack.yaml`（作者写；编译成 v0 清单与锁，见 §1.0） |
 | manifest | `packhub.dev/v0` | `packhub.yaml` |
 | plan | `packhub.dev/plan/v0` | 用到时现算（`--json` 输出；不进锁） |
 | lock | `packhub.dev/lock/v0` | `packhub.lock.json`（形状见 §3：`resolved` + `contentHash`） |
@@ -99,6 +100,50 @@ dsh 的 web 模式 argv 形状固定为 `--profile <名字> [--patch <文件>] -
 轮询看护只重起 `server` 模式：记录里的 `launchMode` 指向 `app` / `foreground` 时，进程死了只写 `broken`（清 pid / port / url），并追加 `watch-exit` 事件（`reason: 'not-restartable'`）；`launchMode` 没记或宿主没有这条模式时按 `server` 处理。
 
 
+## 1.0 作者意图（`packhub.dev/author/v0`）
+
+作者写 `pack.yaml`，形状在 `packages/authoring/src/types.ts`，加载与校验在 `src/intent.ts`。顶层字段：`apiVersion` / `pack` / `about` / `parts` / `data` / `checks` / `edits`。
+
+```yaml
+apiVersion: packhub.dev/author/v0
+pack:
+  name: acme/review-kit
+  version: "0.1.0"
+  title: 评审工具包
+  visibility: private
+about: 这个包做什么
+parts:
+  - id: review
+    kind: skill
+    from: ./skills/doc-review
+    needs: [lint]
+  - id: lint
+    kind: mcp
+    from: npm:@dougis/markdown-lint-mcp@1.0.5
+    provides: [tool/lint@1]
+  - id: rubric
+    kind: doc
+    from: ./docs/rubric.md
+    role: knowledge
+checks:
+  - run: ["node", "{{parts.review.dir}}/scripts/check-structure.mjs"]
+edits:
+  - part: rubric
+    at: "# 评审标准"
+    with: 换成团队自己的评审标准。
+```
+
+不变量：
+
+1. 必填只有 `apiVersion` / `pack.name` / `pack.version` / 至少一个 part；未知字段报错，带文件名、行号、字段与修法。
+2. `parts[].kind` 是闭集 `skill` / `mcp` / `doc` / `command` / `config`；`from` 只认 `./` / `npm:` / `https://` / `github:`（`github:` 只用于技能）。
+3. 作者不写令牌：默认按 `kind + id` 推导，`provides` 只用于覆盖；`needs` 写**部件 id**，编译期解析成令牌。
+4. `{{parts.<id>.dir|file|entry|config}}` 只允许出现在 `checks.run` 与 `about`；编译成 §2 里的 `${layout.*}`。
+5. `https` 来源必须带 `integrity`，或 `build --fetch` 现算；`import` 保留作者写的摘要并校验。
+6. 意图编译成 §1 的 v0 清单与 §3 的锁；`build` 产出 `build/v0` 与 `.phub`。同一意图两次 build 的 `build/v0/*` 与 `build/stamp.json` 字节一致；`.phub` 带归档 mtime，不承诺可复现。
+7. **`edits` 是覆盖式修改**：`part` 指向部件 id，`file` / `at` / `nth` / `where` / `with` 与 v0 的 `modify` 同义（`with` 为文本替换、`null` 删除、对象并参数，对象只对 `mcp` / `command`）。编译成 v0 的 `modify`，原件不动；`import` 把 `modify` 映射回 `edits`。
+8. `import` 只做它能做的：`install.exec` / `scenario` / 四种旧检查类型 / 被引用的 `vars` 显式拒绝；未知或推断的字段不静默映射。
+
 ## 1 Manifest（`packhub.dev/v0`）
 
 清单 `packhub.yaml` 的形状由 schema 给出（`schema/packhub.v0.schema.json`）。顶层字段是 `apiVersion` / `kind` / `metadata` / `requires` / `vars` / `context` / `resources` / `state` / `modify` / `signatures` / `install` / `verify`；接线不占顶层字段，写在资源自己的 `provides` / `needs` 上：
@@ -130,7 +175,7 @@ resources:
 
 ## 2 Plan（`packhub.dev/plan/v0`）
 
-内核算出的动作清单。负责确保包资源安装的正确性。计划是安装期现算的：`pal install` / `pal update`、launcher 建/更新 home 与 publish 门禁里的 runner 各算一份；`packhub plan` / `packhub verify` 只在 Pack 目录里预览，不写用户目录。
+内核算出的动作清单。负责确保包资源安装的正确性。计划是安装期现算的：`pal install` / `pal update`、launcher 建/更新 home 与 publish 门禁里的 runner 各算一份；`packhub check` 在临时目录里真装一遍，不写用户目录。
 
 ```jsonc
 {
@@ -221,14 +266,14 @@ resources:
 
 不变量：
 
-1. 锁只描述「引用了什么、内容是否完整」：`resolved` + `contentHash`，没有 `plan` / `plans` / `planHash`。装到哪个宿主、计划长什么样，由用到它的调用点（`packhub plan` / `packhub verify`、`pal install` / `pal update`、launcher）在那一刻用 `planFor(ctx, { harness })` 现算。
+1. 锁只描述「引用了什么、内容是否完整」：`resolved` + `contentHash`，没有 `plan` / `plans` / `planHash`。装到哪个宿主、计划长什么样，由用到它的调用点（`packhub check`、`pal install` / `pal update`、launcher）在那一刻用 `planFor(ctx, { harness })` 现算。
 2. `contentHash` = 清单 + `resolved` 的规范化 sha256；口径只写在 kernel 的 `contentHashOf(manifest, resolved)` 上，写端（`buildLock`）与所有校验端（`checkLockConsistency`、`contentHashFor`、registry 门禁）都调它，不各算一份：
    - 清单先去掉 `signatures`：签名不是内容，而且签名载荷就是这个哈希，含进来会自指；
    - 清单里的资源来源先按 `resolved` 归一（有 pin 过的 source / integrity 就用它），于是「作者清单 + 锁」和「pin 过的清单 + 锁」算出同一个哈希；
    - `resolved` 每项只取 `{id, type, source, integrity}`，丢掉 `resolvedAt`（生成时刻不是内容），并按 `id` 升序排列；
    - 序列化用 `canonicalize`（递归键排序、丢 undefined），sha256 写成 `sha256-<base64>`。
    - **安装宿主不进这个哈希**：同一份内容装到任何宿主，`contentHash` 相同。
-3. `checkLockConsistency(lock, manifest)` 是「锁 ↔ 清单」的唯一判据，只返回 `ok` / `mismatch` / `missing` 三档。没有 `contentHash` 的锁按 `mismatch` 报（无效锁），要求重跑 `packhub lock`。
+3. `checkLockConsistency(lock, manifest)` 是「锁 ↔ 清单」的唯一判据，只返回 `ok` / `mismatch` / `missing` 三档。没有 `contentHash` 的锁按 `mismatch` 报（无效锁），要求重新生成锁（作者链路：`packhub build`）。
 4. `resolved[].source` 是**解析后**的引用：github 分支 / tag 换成 40 位 commit，npm 范围 / tag 换成具体版本，pypi 换成具体版本。
 5. `integrity` 来自清单、npm 的 `dist.integrity`、https 下载后的 sha256 或 PyPI 的 sha256；解析不出来就是 `null`，读方不得把 `null` 当「已验证」。
 6. 安装时按 `resolved[]` 替换清单里的引用（`withLockPins`），保证「锁里写什么就装什么」。
@@ -354,11 +399,11 @@ registry 的索引，`search` / `install` / `update` 只读它。
 检查从哪来：
 
 - **漂移段（`pal verify`）**：在已装目录里按 state 里的安装记录查磁盘现状——写过的文件/链接在不在、指令托管块、配置里登记的 MCP 条目（按计划的 `configPath` / `format`）、宿主侧 MCP 登记、`state` 目录、激活指针。不读清单，也不需要作者声明。
-- **自动派生**：检查段从计划自动生成——带 `integrity` 的 `write` 动作生成一条 `knowledge-integrity`；`packhub verify --probe-mcp` 时每个 `register.mcp` 生成一条 `mcp-ready`。派生项排在作者 `verify` 项之后；`knowledge-integrity` 与作者写了同一 `resource` + `integrity` 的项不重复，`mcp-ready` 按 resource 去重。
-- **作者声明**：清单 `verify` 数组只写计划推不出来的检查——`command`（脚本 self-test）与 `scenario`（宿主语义，要真跑一次）。`file-exists` / `config-key` 仍支持，不再推荐手写；`knowledge-integrity` / `mcp-ready` 字段仍在 schema 里，通常也不用写（期望哈希来自资源声明的 `integrity`，MCP 规格来自计划）。
+- **自动派生**：检查段从计划自动生成——带 `integrity` 的 `write` 动作生成一条 `knowledge-integrity`；`--probe-mcp` 时每个 `register.mcp` 生成一条 `mcp-ready`。派生项排在作者 `verify` 项之后；`knowledge-integrity` 与作者写了同一 `resource` + `integrity` 的项不重复，`mcp-ready` 按 resource 去重。
+- **作者声明**：清单 `verify` 数组只写计划推不出来的检查——`command`（脚本 self-test）与 `scenario`（宿主语义，要真跑一次）。`file-exists` / `config-key` / `knowledge-integrity` / `mcp-ready` 已从 schema 删除，不再接受作者手写；`knowledge-integrity` / `mcp-ready` 仍由程序派生进报告。
 - `scenario.harness` 是运行期注册的宿主 id，形状匹配 `^[a-z][a-z0-9-]*$`。schema 不静态列宿主名单；实际能选哪些由 kernel 的注册表决定，没注册的 id 在计划 / 检查期报错。
 - `pal install` 装后自动复核包含派生项（只读）；`publish` 门禁在干净目录里跑清单检查 + 派生段（不受装后只读子集的限制）。
-- `--probe-mcp` 只影响这一次 `packhub verify`：对计划里每个 MCP server 真发一次 `initialize`（stdio 起进程 / http 发请求），默认关闭。
+- `--probe-mcp` 只影响这一次检查：对计划里每个 MCP server 真发一次 `initialize`（stdio 起进程 / http 发请求），默认关闭。
 
 ## 5.6 Health 报告（`pal health --json`）
 
@@ -416,6 +461,6 @@ registry 的索引，`search` / `install` / `update` 只读它。
 
 ## 8 版本策略
 
-- `plan` / `lock` / `state` / `index` 各自独立升版本；读方遇到不认识的 `apiVersion` 主版本必须拒绝，不得猜测。`index` 的版本号由 kernel 的 `INDEX_API_VERSION` 单点给出：`readIndex` 比它，遇到不认识的值拒绝。
+- `author` / `plan` / `lock` / `state` / `index` 各自独立升版本；读方遇到不认识的 `apiVersion` 主版本必须拒绝，不得猜测。`index` 的版本号由 kernel 的 `INDEX_API_VERSION` 单点给出：`readIndex` 比它，遇到不认识的值拒绝。作者意图（`packhub.dev/author/v0`）由 `@packhub/authoring` 自己的读端校验；它编译出的 v0 清单/锁按本节其余契约处理。
 - **格式 v0 期间没有任何兼容承诺**：字段可以增、可以改语义、可以删。读方按当前形状严格校验——缺字段、多出字段、缺 `apiVersion`、主版本不认识的文件一律判无效（锁判 `mismatch`；index / state / 签名 / 信任 / 凭据 / 版本记录按各自读端拒绝；`verify.json` 只按 `ok` 与 `contentHash` 判定，不校验 `apiVersion`），不做旧形状特判、不写迁移。唯一例外是 `state.written` 的旧 `string[]`：它按 `base: 'root'` 兼容读（见 §4 第 7 条）。
 - 产品 0.0.2 起，registry 里的包**必须**有 lock；要 `verified` 还必须有对得上的 verify 报告。

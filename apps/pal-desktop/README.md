@@ -1,4 +1,4 @@
-# PAL Desktop
+﻿# PAL Desktop
 
 PAL 启动器的 Windows 桌面端（Electron 44，无框架、无运行时 npm 依赖）。界面是「仪器」风格：中性表面、单一强调色（可跟随 Windows 强调色）、深色模式、状态用颜色说话；设计规则见 `docs/design-system.md`。数据与动作全部来自本机 PAL CLI 和 PAL 数据目录，界面里没有内置的假实例。
 
@@ -56,7 +56,7 @@ npm run verify:pack
 主进程只通过子进程调用 PAL，不自己实现安装与启停。
 
 - 定位顺序：`PAL_BIN` 环境变量 → `PATH` 里的 `pal`（Windows 按 `PATHEXT` 展开；支持 `.exe/.cmd/.bat/.ps1/.js/.cjs/.mjs`）。
-- 找不到时报 `pal-missing`，提示装法：`npm i -g packhub`，或用 `PAL_BIN` 指向 `pal.cmd` / `pal.exe` / `pal.cjs` 的绝对路径。
+- 找不到时报 `pal-missing`，提示装法：在仓库里 `pnpm build:local` 后 `npm i -g dist/local`，或用 `PAL_BIN` 指向 `pal.cmd` / `pal.exe` / `pal.cjs` 的绝对路径。
 - 用到的命令：`pal list --json`、`start`、`stop`、`restart`、`update --home`、`remove --yes`、`install`（三种落点）、`adopt`、`health --json`、`start --list-modes --json`、`--version`。
 - 所有调用带超时，超时先 `taskkill /T /F` 杀整棵进程树再报 `timeout`：
 
@@ -170,3 +170,4 @@ build/patch-exe.ps1     写 exe 版本资源与图标（Win32 UpdateResource）
 build/verify-pack.mjs   打包产物 CDP 冒烟
 pack.ps1                npm run pack 的实现
 ```
+

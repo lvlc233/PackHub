@@ -186,11 +186,11 @@ export const sign = command({
     // 这里算出的内容哈希和安装时用到的不是同一份，签了也验不过。
     const lockCheck = checkLockConsistency(lockRead.lock, ctx.manifest);
     if (lockCheck.status === 'missing') {
-      problemRaw('这个包没有锁：先跑 packhub lock 再签，否则签的内容和安装时用的对不上');
+      problemRaw('这个包没有锁：用作者链路先跑 packhub build，再对 build/v0 或 .phub 签；否则签的内容和安装时用的对不上');
       stop(EXIT.USAGE);
     }
     if (lockCheck.status === 'mismatch') {
-      problemRaw('锁与当前清单对不上：先跑 packhub lock 再签，否则签的是一个装不上去的内容哈希');
+      problemRaw('锁与当前清单对不上：先重新 build，再签；否则签的是一个装不上去的内容哈希');
       stop(EXIT.USAGE);
     }
     const contentHash = lockCheck.actual!;

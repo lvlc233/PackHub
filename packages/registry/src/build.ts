@@ -379,11 +379,11 @@ export function buildIndex(registryRoot: string, opts: BuildIndexOptions = {}): 
         const actual = contentHashOf(ctx.manifest, lock.resolved ?? []);
         if (typeof lock.contentHash !== 'string') {
           errors.push(
-            `${packName}@${version}: 锁没有 contentHash（不是当前形状），重跑 packhub lock 再发布`,
+            `${packName}@${version}: 锁没有 contentHash（不是当前形状），重新生成锁（作者链路：packhub build）再发布`,
           );
         } else if (lock.contentHash !== actual) {
           errors.push(
-            `${packName}@${version}: 锁已过期（lock=${lock.contentHash.slice(0, 16)}… content=${actual.slice(0, 16)}…），重跑 packhub lock`,
+            `${packName}@${version}: 锁已过期（lock=${lock.contentHash.slice(0, 16)}… content=${actual.slice(0, 16)}…），重新生成锁（作者链路：packhub build）`,
           );
         }
 

@@ -1,0 +1,10 @@
+﻿apiVersion: packhub.dev/v0
+kind: Pack
+metadata: { name: acme/scn, version: 0.1.0 }
+resources:
+  - { id: doc, type: knowledge, source: ./d.md }
+verify:
+  - type: scenario
+    harness: dsh
+    run: ["node", "x.mjs"]
+    prompt: hi

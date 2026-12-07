@@ -1,8 +1,18 @@
 import pkg from '../../../package.json' with { type: 'json' };
 import type { CommandDef } from 'citty';
 import { EXIT, command, problemRaw, say, stop } from './emit.ts';
-import { plan, verify, lock, init } from './commands/plan-install.ts';
-import { publish, pack } from './commands/pack.ts';
+import {
+  addCommand,
+  buildCommand,
+  checkCommand,
+  diffCommand,
+  editCommand,
+  explainCommand,
+  importCommand,
+  newCommand,
+  shipCommand,
+  wireCommand,
+} from './commands/author.ts';
 import {
   trustAdd,
   trustRemove,
@@ -26,7 +36,6 @@ import {
   discover,
 } from './commands/registry.ts';
 import { licenses } from './commands/doctor-license.ts';
-import { resourceAdd, resource } from './commands/misc.ts';
 
 // completion 要读 main.subCommands，main 又在这里组装：留在同一个文件，避免循环依赖。
 const completion = command({
@@ -131,7 +140,8 @@ export function unknownFlag(argv: string[]): string | undefined {
     if (token.startsWith('-')) {
       if (token === '-h' || token === '--help' || token === '-v' || token === '--version') continue;
       const name = token.replace(/^--?/, '').split('=')[0]!;
-      if (!allowed.has(name)) {
+      const negated = name.startsWith('no-') && allowed.has(name.slice(3));
+      if (!allowed.has(name) && !negated) {
         return `未知参数 --${name}（${cmd.meta?.name ?? 'packhub'}）；用 packhub ${cmd.meta?.name ?? ''} --help 看可用参数`;
       }
       continue;
@@ -149,17 +159,22 @@ export const main: CommandDef = command({
   meta: { name: 'packhub', version: pkg.version, description: 'Agent 能力的整合包工具' },
   // 命令面按「对象」划分：packhub 只做生产（Pack 目录：清单 / 锁 / 打包 / 发布 / 签名），
   // 安装与运行归 pal（安装进项目、起实例都不在这里）。
+  // 作者面：new / add / wire / explain / check / build / ship / import / diff。
+  // 旧作者命令（init / plan / verify / lock / pack / publish / resource）已删除，不留转发。
   subCommands: {
-    plan,
-    verify,
-    lock,
-    init,
+    new: newCommand,
+    add: addCommand,
+    wire: wireCommand,
+    edit: editCommand,
+    explain: explainCommand,
+    check: checkCommand,
+    build: buildCommand,
+    ship: shipCommand,
+    import: importCommand,
+    diff: diffCommand,
     search,
     discover,
     cache,
-    resource,
-    pack,
-    publish,
     licenses,
     keygen,
     sign,
@@ -169,3 +184,4 @@ export const main: CommandDef = command({
     completion,
   },
 });
+

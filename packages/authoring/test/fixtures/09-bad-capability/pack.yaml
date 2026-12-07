@@ -1,0 +1,7 @@
+apiVersion: packhub.dev/author/v0
+pack: { name: acme/x, version: 0.1.0 }
+parts:
+  - id: lint
+    kind: mcp
+    from: npm:markdownlint-cli2@0.14.0
+    provides: [tool/lint]

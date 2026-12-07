@@ -11,9 +11,38 @@ pnpm build:local          # → dist/local（packhub.mjs + pal.mjs）
 npm i -g dist/local       # 得到 packhub / pal 两个命令
 ```
 
+## 写一个整合包（作者面）
+
+作者只写一份 `pack.yaml`（意图），不写 v0 清单、不写宿主路径、不写能力令牌：
+
+```bash
+pnpm packhub new acme/review-kit ./review-kit
+# 把已有的资源导进来：给一个路径，系统自己识别类型、读内容、校验、归一
+pnpm packhub add ./skills/doc-review --dir review-kit          # 预览：识别为技能，id=doc-review
+pnpm packhub add ./skills/doc-review --dir review-kit --yes    # 复制进 resources/ 并写入 pack.yaml
+pnpm packhub add --scan ./sources --dir review-kit --yes       # 扫一个目录，一次导入认得出的资源
+pnpm packhub add mcp npm:@dougis/markdown-lint-mcp@1.0.5 --dir review-kit   # 显式类型仍可用
+pnpm packhub wire doc-review --needs markdown-lint --dir review-kit
+# 覆盖式修改：改某个资源的一段，原件不动，build 时编译成 v0 的 modify
+pnpm packhub edit rubric --at '# 评审标准' --with '换成团队自己的标准' --dir review-kit
+pnpm packhub edit --list --dir review-kit
+# 在目标宿主上真装一遍：每格给 可安装 / 需启动 / 不完整 / 未验证 / 不可
+pnpm packhub check review-kit --host dsh,claude-code
+# 出包（默认先 check），再发版
+pnpm packhub build review-kit
+pnpm packhub ship review-kit --to ./registry
+```
+
+导入只做它能确认的事：技能读 `SKILL.md` 的 name/description，MCP 读 `mcp.json` 的 command/url/args，命令读入口，资料读标题；`--fix` 才会补写技能的 frontmatter。认不出的东西不会被猜成某个类型。
+
+- `check` 的绿来自临时目录里的真装 + 断言，不是"算过计划"；判定表在 `packages/authoring/src/check.ts`，判定依据见 `docs/contract.md` 的意图一节。
+- 非 public 包不能写公共索引：`ship --out <目录>` 走 PR 模式，不写索引。
+- 旧 v0 包用 `packhub import <v0 目录> --to <新目录>` 迁移；`modify` / `install.exec` / `scenario` / 被引用的 `vars` 会被显式拒绝，不会静默丢。
+- `build` 产出 `build/v0`（标准 v0 包目录 + 锁）与 `<owner>-<name>-<version>.phub`；`pal install` 装的就是它。
+
 ## 两个命令族
 
-`packhub` 只碰 Pack 目录：`plan` / `verify` 预览，`lock` / `pack` / `publish` / `sign` 出包与发版。`pal` 负责装和跑：安装类命令 `install` / `uninstall` / `verify` / `rollback` / `update` 的 target 是 home（`--home <路径|名字>`，managed 用名字、attached 用路径或名字）或项目（`--project <目录>`）；`install` 不给 target 时在 PAL 数据目录建一个 managed 命名 home（名字 `<host>-<packSlug>`），`--home` 则装进宿主的真实全局目录（attached）。attached 的默认名撞车会自动改用 `<名字>-attached`；`remove` 对 managed 删整根、对 attached 只摘记录（卸包 + 删 PAL 记录，目录与用户文件保留）；clone / backup / restore / migrate 仍只对 managed。home 侧还有 `adopt` 与起停看护，本机状态看 `list` / `ps` / `health`，审计看 `list --history`。
+`packhub` 只碰 Pack 目录（作者面）：`new` / `add` / `wire` 写意图，`check` 在目标宿主上真装一遍，`build` 出包，`ship` 发版，`import` 迁移旧 v0 包。`pal` 负责装和跑：安装类命令 `install` / `uninstall` / `verify` / `rollback` / `update` 的 target 是 home（`--home <路径|名字>`，managed 用名字、attached 用路径或名字）或项目（`--project <目录>`）；`install` 不给 target 时在 PAL 数据目录建一个 managed 命名 home（名字 `<host>-<packSlug>`），`--home` 则装进宿主的真实全局目录（attached）。attached 的默认名撞车会自动改用 `<名字>-attached`；`remove` 对 managed 删整根、对 attached 只摘记录（卸包 + 删 PAL 记录，目录与用户文件保留）；clone / backup / restore / migrate 仍只对 managed。home 侧还有 `adopt` 与起停看护，本机状态看 `list` / `ps` / `health`，审计看 `list --history`。
 
 宿主（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes`）在 kernel 的注册表里：每个宿主一个模块，加宿主 = 新模块 + `harness/index.ts` 一行 import；落点由宿主模块的 `destination` 自己回答，启动方式由同一个模块的 `modes` / `defaultMode` 声明（`kind` 决定交给 core、前台 exec 还是 detached app，`available` 回答「这份 home 上能不能用」），attached home 只对已验证全局落点的宿主开放（opencode / claude-code / codex / hermes / workbody / dsh）；hermes 没有项目级落点（不能用 `--project`，用默认命名 home 或 `--home`）；第三方宿主暂不支持（见 [docs/concepts.md](docs/concepts.md) 的 Harness 词条）。dsh 的 MCP 是 per-profile 的：attached 安装默认写进 `<home>/profiles/*/cordis.patch.yml` 里**已有**的每一个 profile；加 `--profile <名字>` 只装那一个（profile 不存在会报错、不创建），一个 profile 都没有且没指定时也报错（先启动一次 dsh 生成 profile）；装完再新建的 profile 不在安装时补，`pal health` 会枚举当前所有 profile——`all` 记录把缺条目的报成警告，单个 profile 的记录把其它 profile 显示成 scope 外「未安装」并提示 `pal update --profile <名字>`；`pal update --profile <名字>` 可以直接换安装范围（`--profile all` 回到全部），旧 profile 的本包条目摘掉、用户条目保留，不必先 uninstall。
 
@@ -94,13 +123,14 @@ pnpm pal config <home> --name <新名字>    # 给 home 改名
 
 | 包 | 负责 |
 |---|---|
+| `packages/authoring` | 作者面：意图模型、编译到 v0、check（真装 + 断言）、import、build / ship / diff |
 | `packages/kernel` | 解析、能力图、计划、锁、计划差异等核心判断 |
 | `packages/runtime` | 下载、安装、卸载、回滚、校验、签名、探针、引用解析 |
 | `packages/runner` | 干净目录 install + verify，产出报告 |
 | `packages/registry` | 发布、索引生成、门禁 |
 | `packages/launcher` | PAL：home 内核（managed / attached、启停与看护、体检、基线）与安装 target 命令 |
-| `apps/local` | `packhub` 命令（生产与 Pack 目录预览） |
-| `apps/packhub-studio` | 生产者端（静态演示）：库 / 仓库 / 新建 / 工作副本 / 排练 / 发布；打开 `app/index.html`；设计与验收见该目录的 `README.md`、`docs/redesign-spec.md`、`docs/layout-architecture.md`、`docs/design-review-v3.md` |
+| `apps/local` | `packhub` 命令（作者面：new / add / wire / explain / check / build / ship / import / diff） |
+| `apps/packhub-studio` | 生产者端（静态演示）：一个包一条线（写完 → 检查 → 发布），「已发布」是列表筛选；打开 `app/index.html`；设计与边界见该目录的 `README.md` |
 | `apps/pal-desktop` | PAL 桌面端（Electron）：实例 / 安装 / 整合包 / 项目 / 宿主 / 设置；设计与验收见该目录的 `README.md`、`docs/design-system.md`、`CONTRACT.md` |
 
 ## 本地开发
@@ -109,8 +139,10 @@ Node >= 22.13，包管理器 pnpm。
 
 ```bash
 pnpm install
-pnpm check                          # typecheck + 全部测试
-pnpm packhub plan registry/packs/lvlc233/doc-review/0.1.0
+pnpm check                          # typecheck + surface 门禁 + 全部测试
+pnpm packhub new acme/demo tmp/demo-pack
+pnpm packhub check tmp/demo-pack --host claude-code
+pnpm packhub import registry/packs/lvlc233/doc-review/0.1.0 --to tmp/doc-review
 pnpm registry:check
 pnpm registry:verify-all:offline    # 跳过远程引用，只验本地 registry
 ```
@@ -120,8 +152,11 @@ pnpm registry:verify-all:offline    # 跳过远程引用，只验本地 registry
 | 想知道 | 读 |
 |---|---|
 | 概念与边界 | [docs/concepts.md](docs/concepts.md) |
-| 为什么这么定（取舍与代价） | [docs/decisions.md](docs/decisions.md) |
+| 为什么这么定（取舍与代价） | 提交信息里查：`git log` |
 | 文件里每个 JSON 长什么样 | [docs/contract.md](docs/contract.md) |
 | 文档怎么维护 | [docs/README.md](docs/README.md) |
 
 改代码时如果行为变了，同一次提交里把文档里对应的描述改掉。历史不进 `docs/`，`git log -- docs/` 里查。
+
+
+

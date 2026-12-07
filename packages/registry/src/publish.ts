@@ -53,7 +53,7 @@ export type PublishErrorCode =
   | 'visibility'
   /** 版本目录已存在且没 --force */
   | 'version-exists'
-  /** runner 装出来的内容与锁对不上：锁过期，重跑 packhub lock */
+  /** runner 装出来的内容与锁对不上：锁过期，重新生成锁（作者链路：packhub build） */
   | 'stale-lock'
   /** 干净安装或校验没过：运行错，不是改参数能过的 */
   | 'verify-failed';
@@ -136,7 +136,7 @@ export async function publishPack(packDir: string, opts: PublishOptions): Promis
   if (report.contentHash !== lock.contentHash) {
     throw new PublishError(
       'stale-lock',
-      'runner 装出来的内容与解析后的锁不一致：先跑 `packhub lock` 把引用钉死（或检查清单是否在锁定后又改过），再发布',
+      'runner 装出来的内容与解析后的锁不一致：先重新生成锁（作者链路：`packhub build`）把引用钉死（或检查清单是否在锁定后又改过），再发布',
     );
   }
 

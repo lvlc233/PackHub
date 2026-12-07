@@ -1,8 +1,8 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 // 全量重锁：registry 里每个已发布版本按自己的版本目录重做一遍发布内容。
 //
 // 每个版本按顺序做（任何一步失败立刻非零退出，并说清哪个包、哪个版本、哪一步）：
-//   1) lock     按版本目录重算锁（与 `packhub lock` 同一入口 lockPack；锁只记引用与完整性，
+//   1) lock     按版本目录重算锁（与作者面 `packhub build` 同一入口 lockPack；锁只记引用与完整性，
 //              不再按 target 存计划快照）
 //   2) sign     这个版本原来有签名就重签（需要 --key 或 PACKHUB_RELOCK_KEY）；没有签名跳过
 //   3) verify   在干净目录里重跑 runner（真装 + 读校验），通过才写 verify.json
@@ -366,3 +366,4 @@ main().catch((err) => {
   }
   process.exitCode = 1;
 });
+

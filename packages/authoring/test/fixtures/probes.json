@@ -1,0 +1,491 @@
+{
+  "apiVersion": "rebuild.probe/v0",
+  "note": "G0 的 12 例错误 + 4 类反例 + 3 个迁移拒绝的可执行断言。G3 按此写测试。行号按 fixture 的 pack.yaml 实际行（不含 ±1 容忍）；校验顺序固定：1 形状（未知字段/种类/按种类必填/版本类型）→ 2 来源（语法、存在性、种类匹配、模板位置）→ 3 接线（needs 存在、成环）。顺序本身是断言的一部分。",
+  "validationOrder": [
+    "shape",
+    "source",
+    "wiring"
+  ],
+  "orderNotes": "source 阶段：模板位置检查先于本地来源存在性（C4 断言）；mcp/command 的按种类必填在 shape 阶段（05/06 断言）。",
+  "fixtures": {
+    "01-unknown-top": [
+      "pack.yaml",
+      "d.md"
+    ],
+    "02-unknown-pack-field": [
+      "pack.yaml",
+      "d.md"
+    ],
+    "03-unknown-part-field": [
+      "pack.yaml",
+      "d.md"
+    ],
+    "04-unknown-kind": [
+      "pack.yaml"
+    ],
+    "05-mcp-missing-start": [
+      "pack.yaml"
+    ],
+    "06-command-missing-run": [
+      "pack.yaml"
+    ],
+    "07-https-no-integrity": [
+      "pack.yaml"
+    ],
+    "08-version-number": [
+      "pack.yaml",
+      "d.md"
+    ],
+    "09-bad-capability": [
+      "pack.yaml"
+    ],
+    "10-unmet-need": [
+      "pack.yaml",
+      "skills/review/SKILL.md"
+    ],
+    "11-cycle": [
+      "pack.yaml",
+      "a.md",
+      "b.md"
+    ],
+    "12-unpinned-npm": [
+      "pack.yaml"
+    ],
+    "C1-missing-local": [
+      "pack.yaml"
+    ],
+    "C2-kind-mismatch": [
+      "pack.yaml",
+      "docs/note.md"
+    ],
+    "C3-single-file-command": [
+      "pack.yaml",
+      "tools/tool.mjs"
+    ],
+    "C4-template-in-source": [
+      "pack.yaml",
+      "d.md"
+    ],
+    "import/modify": [
+      "packhub.yaml",
+      "d.md"
+    ],
+    "import/install-exec": [
+      "packhub.yaml",
+      "d.md"
+    ],
+    "import/scenario": [
+      "packhub.yaml",
+      "d.md"
+    ]
+  },
+  "commands": {
+    "check": {
+      "success": {
+        "exit": 0,
+        "keys": [
+          "apiVersion",
+          "ok",
+          "version",
+          "hosts",
+          "issues"
+        ]
+      },
+      "failure": {
+        "exit": 1,
+        "keys": [
+          "apiVersion",
+          "ok",
+          "issues"
+        ]
+      },
+      "usage": {
+        "exit": 2
+      }
+    },
+    "build": {
+      "success": {
+        "exit": 0,
+        "keys": [
+          "apiVersion",
+          "ok",
+          "artifact",
+          "bytes",
+          "hostsVerified",
+          "issues"
+        ]
+      },
+      "failure": {
+        "exit": 1,
+        "keys": [
+          "apiVersion",
+          "ok",
+          "issues"
+        ]
+      }
+    },
+    "ship": {
+      "success": {
+        "exit": 0,
+        "keys": [
+          "apiVersion",
+          "ok",
+          "version",
+          "contentHash",
+          "signature",
+          "receipt"
+        ]
+      },
+      "receiptKeys": [
+        "registry",
+        "versionDir",
+        "phub",
+        "index"
+      ],
+      "failure": {
+        "exit": 1,
+        "keys": [
+          "apiVersion",
+          "ok",
+          "issues"
+        ]
+      }
+    },
+    "import": {
+      "success": {
+        "exit": 0,
+        "keys": [
+          "apiVersion",
+          "ok",
+          "pack",
+          "differences",
+          "refused"
+        ]
+      },
+      "refused": {
+        "exit": 1,
+        "keys": [
+          "apiVersion",
+          "ok",
+          "refused",
+          "issues"
+        ]
+      }
+    },
+    "diff": {
+      "success": {
+        "exit": 0,
+        "keys": [
+          "apiVersion",
+          "ok",
+          "parts",
+          "wiring",
+          "files"
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "01-unknown-top",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 5,
+          "field": "bogus",
+          "messageContains": [
+            "bogus",
+            "不认识的字段"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "02-unknown-pack-field",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 5,
+          "field": "ownerOverride",
+          "messageContains": [
+            "ownerOverride",
+            "不认识的字段"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "03-unknown-part-field",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 7,
+          "field": "transport",
+          "messageContains": [
+            "transport"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "04-unknown-kind",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 5,
+          "field": "kind",
+          "messageContains": [
+            "tool2",
+            "skill / mcp / doc / command / config"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "05-mcp-missing-start",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 6,
+          "field": "from",
+          "messageContains": [
+            "启动方式",
+            "npm:"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "06-command-missing-run",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 8,
+          "field": "commands[0].run",
+          "messageContains": [
+            "run"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "07-https-no-integrity",
+      "cmd": "build",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 6,
+          "field": "from",
+          "messageContains": [
+            "摘要",
+            "integrity 或 build --fetch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "08-version-number",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 2,
+          "field": "version",
+          "messageContains": [
+            "版本",
+            "字符串",
+            "1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "09-bad-capability",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 7,
+          "field": "provides",
+          "messageContains": [
+            "@1",
+            "tool/lint@1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "10-unmet-need",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 7,
+          "field": "needs",
+          "messageContains": [
+            "ghost",
+            "没有部件"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "11-cycle",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 7,
+          "field": "needs",
+          "messageContains": [
+            "成环",
+            "a → b → a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "12-unpinned-npm",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 6,
+          "field": "from",
+          "messageContains": [
+            "@版本",
+            "npm:"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C1-missing-local",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 6,
+          "field": "from",
+          "messageContains": [
+            "./skills/nope",
+            "找不到"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C2-kind-mismatch",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 6,
+          "field": "from",
+          "messageContains": [
+            "资料要指向文件",
+            "./docs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C3-single-file-command",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 6,
+          "field": "from",
+          "messageContains": [
+            "命令要用目录",
+            "./tools"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C4-template-in-source",
+      "cmd": "check",
+      "exit": 1,
+      "expect": [
+        {
+          "file": "pack.yaml",
+          "line": 6,
+          "field": "from",
+          "messageContains": [
+            "模板变量",
+            "run"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "import/modify",
+      "cmd": "import",
+      "exit": 1,
+      "refusedContains": [
+        "modify"
+      ]
+    },
+    {
+      "id": "import/install-exec",
+      "cmd": "import",
+      "exit": 1,
+      "refusedContains": [
+        "install.exec"
+      ]
+    },
+    {
+      "id": "import/scenario",
+      "cmd": "import",
+      "exit": 1,
+      "refusedContains": [
+        "verify.scenario"
+      ]
+    }
+  ],
+  "forbiddenInAuthorText": [
+    "tool2",
+    "layout",
+    "destination",
+    "register.mcp",
+    "link.skill",
+    "plan",
+    "planHash",
+    "base",
+    "scope",
+    "落点",
+    "作用域",
+    "令牌",
+    "能力名",
+    "字段路径",
+    "verify.command",
+    "checks.run",
+    "run:",
+    "config.args",
+    "contentHash"
+  ],
+  "forbiddenNote": "只查人类可读文本，不查 JSON 键名与文件名。"
+}

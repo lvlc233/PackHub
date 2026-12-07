@@ -57,7 +57,7 @@ export function loadManifest(file: string): LoadResult {
           severity: 'error',
           message:
             code === 'ENOENT'
-              ? `没有这个 Pack 清单：${file}（确认目录，或先跑 packhub init）`
+              ? `没有这个 Pack 清单：${file}（确认目录，或先建一份 pack.yaml：packhub new）`
               : `读不了清单：${file}（${(err as Error).message}）`,
         },
       ],

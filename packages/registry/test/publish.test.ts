@@ -192,7 +192,7 @@ describe('publish', () => {
 
     const errors = buildIndex(reg).errors.join('\n');
     expect(errors).toContain('锁没有 contentHash');
-    expect(errors).toContain('重跑 packhub lock');
+    expect(errors).toContain('重新生成锁');
     rmSync(pack, { recursive: true, force: true });
     rmSync(reg, { recursive: true, force: true });
   });

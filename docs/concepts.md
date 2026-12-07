@@ -26,7 +26,7 @@ Pack 不是资源的压缩包，哪怕有依赖关系也不自动成为有机整
 
 整合是 Pack 的创作过程：挑资源、决定接线、叠加覆盖与调校，最后用锁把引用钉死。
 
-产物是作者目录里的 Pack 目录，不是 `.phub`。整合回答「装什么、怎么接、为什么这么改」；打包只把结果运出去，安装只在目标环境里执行。
+作者写的是意图（Intent），不是 v0 清单：整合回答「装什么、怎么接、为什么这么改」，编译与打包只把结果变成可分发的形状。产物是作者目录里的意图 + 编译出的 v0 包目录，不是 `.phub`；安装只在目标环境里执行。
 
 ### Resource（资源）
 
@@ -42,7 +42,7 @@ Pack 里的一条能力声明，它相对于 Agent，而不是相对于整个 ha
 
 ### Composition（能力接线）
 
-接线是资源之间的约束：谁提供什么能力（`provides`）、谁需要什么能力（`needs`）。这是清单里唯一的接线关系：没有互斥组，也没有「这次只装其中一个实现」的选择。
+接线是资源之间的约束：谁提供什么能力（`provides`）、谁需要什么能力（`needs`）。这是唯一的接线关系：没有互斥组，也没有「这次只装其中一个实现」的选择。作者面按**部件 id** 写接线（`wire a --needs b`），编译期再解析成令牌。
 
 能力写成令牌 `<form>/<name>@<major>`（`tool/repo-search@1`、`skill/doc-review@1`）。`form` 是闭集 `tool` / `skill` / `content` / `config`，表示能力被消费的形态——工具调用、技能、可读内容、配置——**不是资源类型**：`mcp` / `tool2` 通常给 `tool/*`，`skill` 给 `skill/*`，`prompt` / `knowledge` 给 `content/*`，`config` 给 `config/*`。名字只描述能做什么，不泄漏资源类型；`@` 后是接口主版本（不小于 1 的整数），主版本不同就是两种能力。
 
@@ -50,17 +50,23 @@ Pack 里的一条能力声明，它相对于 Agent，而不是相对于整个 ha
 
 没有 `composition` 块：接线由 `provides` / `needs` 承载。接线图在计划期从清单派生（kernel 的 `describeComposition`，`plan` 打印出来），不落盘。
 
+### Intent（意图）
+
+意图是作者的书面声明（`pack.yaml`）：包身份、部件（skill / mcp / doc / command / config）、接线（按部件 id）、给 agent 的说明（`about`）、持久目录（`data`）、检查命令（`checks`）。作者不写宿主路径、不写能力令牌、不写 v0 字段：令牌由 `kind + id` 推导，路径由编译器按宿主落点生成。
+
+意图编译成 v0 清单与锁，再打包成 `.phub`；它只属于作者层（`packages/authoring`），消费侧（`pal` / kernel / runtime）只认 v0。格式见 [contract.md](contract.md) 的 §1.0。
+
 ### Manifest（清单）
 
-清单是 Pack 的书面声明：有哪些资源、彼此怎么接、有哪些约束。它不声明装到哪个宿主——那属于安装参数，见 Harness 词条的安装目标段。
+v0 清单是**编译产物与消费契约**：有哪些资源、彼此怎么接、有哪些约束，是 `pal` 安装与 registry 分发读的那一份。作者正常情况下不手写它——手写 v0 清单是重建前的老做法，已删除。
 
-它是打包的重要依据。
+它不声明装到哪个宿主——那属于安装参数，见 Harness 词条的安装目标段。
 
 ### Lock（锁）
 
 锁是清单的一次解析结果：把引用钉死，并记下「清单 + pinned 引用」的内容哈希（`contentHash`），确保打包时的资源与版本一致，避免上游变动把包的功能弄坏。
 
-锁只描述内容：不含安装宿主，也不含任何计划。装到哪个宿主、计划长什么样，是安装 / 校验那一刻按 `--harness` 现算的（见下 Plan）。
+锁只描述内容：不含安装宿主，也不含任何计划。装到哪个宿主、计划长什么样，是安装 / 检查那一刻按 `--host` / `--harness` 现算的（见下 Plan）。
 
 ### Packaging（打包）
 
@@ -76,7 +82,7 @@ Pack 里的一条能力声明，它相对于 Agent，而不是相对于整个 ha
 
 计划是唯一描述副作用的东西，安装只是执行它。
 
-计划是**按需现算**的产物：`planFor(ctx, { harness })` 在用到它的那一刻按宿主算（不传就是平铺目录）——`packhub plan` / `packhub verify`、`pal install` / `pal update`、launcher 建/更新环境与 publish 门禁里的 runner 都各算一份；同一个 Pack 装到不同宿主会得到不同的计划与 `planHash`。锁和内容哈希都不含计划。
+计划是**按需现算**的产物：`planFor(ctx, { harness })` 在用到它的那一刻按宿主算（不传就是平铺目录）——`packhub check`、`pal install` / `pal update`、launcher 建/更新环境与发布门禁里的 runner 都各算一份；同一个 Pack 装到不同宿主会得到不同的计划与 `planHash`。锁和内容哈希都不含计划。
 
 ### Install（安装）
 
@@ -111,11 +117,11 @@ remove 对两类 home 不同：managed 删整根（默认直接删根，`--keep-
 
 模型循环、工具执行、上下文、界面都在它那里。
 
-`pal install` 的 `--host` 与 `packhub plan` / `verify` 的 `--harness` 选的是宿主：写 = 某个宿主名（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes`）；不写 = 平铺目录（中性落点，不属于任何宿主；pal 的 `--host` 必填，不存在「不写」）。`dir` 不是可写的取值，它只是平铺目录这一形态的名字。装到宿主上就是把文件、指令与 MCP 写法落到那个宿主自己声明的落点上：宿主实现 `destination(kind, ctx)`，逐类回答 skill / knowledge / prompt / mcp / instruction / bin / config / cache 落在哪（每条回答带 `path` 与可选的 `base`：`root` 相对安装根、`home` 相对宿主 home 段、`absolute` 必须是绝对路径；MCP 还可以给 `paths` 表示「同一份登记落到多个文件」，目前只有 dsh attached 用），范围只有 `project` / `home`（managed）/ `attached` 三种；dsh attached 的落点上下文还带可选的 `profile`（来自 `--profile`），给了就只回答那一个 profile 的 patch 文件。内核不持有任何「布局表」，只按类别问宿主。宿主对项目落点分三态：`full`（项目里注册技能、指令与 MCP）、`pointer`（dsh：项目里只写指路块，技能留在全局，安装时提示要装进命名 home）、`false`（hermes：没有项目级落点，拒绝项目安装，只能装进 home）。宿主还可以声明自己的 MCP 方言（条目挂在哪个键下面、什么格式、条目长什么样、文件是不是数组；配置文件在哪由 `destination('mcp')` 回答），以及是否已验证 attached 落点（`destination` 的 `scope: 'attached'` 分支可用，`pal install --home` 才允许指过去）；非 root 基准只允许适配器声明，清单不会因此拿到写任意路径的能力。
+`pal install` 的 `--host` 与 `packhub check` 的 `--host` 选的是宿主：写 = 某个宿主名（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes`）；不写 = 平铺目录（中性落点，不属于任何宿主；pal 的 `--host` 必填，不存在「不写」）。`dir` 不是可写的取值，它只是平铺目录这一形态的名字。装到宿主上就是把文件、指令与 MCP 写法落到那个宿主自己声明的落点上：宿主实现 `destination(kind, ctx)`，逐类回答 skill / knowledge / prompt / mcp / instruction / bin / config / cache 落在哪（每条回答带 `path` 与可选的 `base`：`root` 相对安装根、`home` 相对宿主 home 段、`absolute` 必须是绝对路径；MCP 还可以给 `paths` 表示「同一份登记落到多个文件」，目前只有 dsh attached 用），范围只有 `project` / `home`（managed）/ `attached` 三种；dsh attached 的落点上下文还带可选的 `profile`（来自 `--profile`），给了就只回答那一个 profile 的 patch 文件。内核不持有任何「布局表」，只按类别问宿主。宿主对项目落点分三态：`full`（项目里注册技能、指令与 MCP）、`pointer`（dsh：项目里只写指路块，技能留在全局，安装时提示要装进命名 home）、`false`（hermes：没有项目级落点，拒绝项目安装，只能装进 home）。宿主还可以声明自己的 MCP 方言（条目挂在哪个键下面、什么格式、条目长什么样、文件是不是数组；配置文件在哪由 `destination('mcp')` 回答），以及是否已验证 attached 落点（`destination` 的 `scope: 'attached'` 分支可用，`pal install --home` 才允许指过去）；非 root 基准只允许适配器声明，清单不会因此拿到写任意路径的能力。
 
 清单里的 `${layout.*}` 是这套落点回答的派生视图：`skillsDir` / `knowledgeDir` / `promptsDir` / `binDir` / `configDir` / `cacheDir` 分别等于对应 `destination(kind)`，`configFile` = `destination('mcp')`、`instructionFile` = `destination('instruction')`，`root` 是包自己的 `.packhub` 状态根（不是安装根）；没有指令面的形态（平铺目录）不派生 `instructionFile`，清单里写了就报未定义变量。带 `base: 'home'` 的落点给 home 下的相对路径，带 `base: 'absolute'` 的落点给绝对路径；宿主改掉自己的回答，插值跟着变。
 
-它在 `pal install` 上是**安装参数**（`--host`）；`packhub plan` / `packhub verify` 只拿 `--harness` 算预览与检查计划，不产生安装。它不是 Pack 属性：不进锁、不进内容哈希，`pack` 与 `lock` 都不接受它；同一个 Pack 装到不同宿主，锁与签名不变，变的只是落点与计划（`planFor` 现算）。清单与资源也都不声明安装形态——旧清单带 `targets` 会被判 schema error。
+它在 `pal install` 上是**安装参数**（`--host`）；`packhub check` 只拿 `--host` 在临时目录里真装，不写用户目录。它不是 Pack 属性：不进锁、不进内容哈希，作者面的 `add` / `wire` 都不接受它；同一个 Pack 装到不同宿主，锁与签名不变，变的只是落点与计划（`planFor` 现算）。清单与资源也都不声明安装形态——旧清单带 `targets` 会被判 schema error。
 
 宿主的全部知识在 kernel 的宿主注册表里：`kernel/src/harness/contract.ts` 定义 `HarnessSpec` 与查表 API，`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes` 各自一个模块，在模块里 `registerHarness`——落点回答（`destination`）、环境 home 与环境变量、MCP 方言、可执行名与版本参数、凭据文件、启动模式表与探针配方都在各自文件里；`harness/index.ts` import 一遍完成注册。加一个宿主 = 新建 `harness/<id>.ts` + 在 index 加一行 import，launcher / runtime / 探针都从注册表查，不用改。`HarnessId` 是运行期字符串：编译期穷尽性没有了，靠 `isHarnessId()` 与 schema 的 pattern 兜底；注册是 import 副作用，重复 id 或非法 id 直接抛错。注册表在代码里、不在用户数据里，第三方宿主仍不能自己加（见 decisions）。
 
