@@ -10,13 +10,9 @@
   <div class="app">
     <header class="topbar">
       <div class="wordmark"><span class="mark" aria-hidden="true"></span>PackHub</div>
-      <div class="doc">
-        <strong id="pack-title">未命名包</strong>
-        <span id="pack-meta" class="meta"></span>
-      </div>
+      <div class="doc"><strong id="pack-title">未命名包</strong><span id="pack-meta" class="meta"></span></div>
       <div class="top-actions">
         <span id="build-state" class="state">未构建</span>
-        <button class="btn btn-ghost" type="button" data-build>构建</button>
         <button class="btn btn-primary" type="button" data-ship>发布</button>
       </div>
     </header>
@@ -34,22 +30,16 @@
     </aside>
 
     <main class="canvas">
-      <div id="canvas-head" class="canvas-head"></div>
       <div id="canvas-body" class="canvas-body"></div>
     </main>
 
-    <aside id="inspector" class="inspector" aria-hidden="true">
-      <div class="inspector-head">
-        <span>检查器</span>
-        <button class="icon-btn" type="button" data-inspector-close aria-label="关闭检查器">×</button>
+    <aside id="relation" class="relation" hidden>
+      <div class="relation-head">
+        <span>关系</span>
+        <button class="icon-btn" type="button" data-relation-close aria-label="关闭">×</button>
       </div>
-      <div id="inspector-body" class="inspector-body"></div>
+      <div id="relation-body" class="relation-body"></div>
     </aside>
-
-    <footer id="statusbar" class="statusbar">
-      <span id="status-text">就绪</span>
-      <span id="status-detail" class="meta"></span>
-    </footer>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
