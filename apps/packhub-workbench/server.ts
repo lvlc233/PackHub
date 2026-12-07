@@ -382,6 +382,18 @@ const server = createServer(async (req, res) => {
       }
       return;
     }
+    if (url.pathname === '/api/meta' && req.method === 'POST') {
+      const input = await body(req);
+      const title = input.title === undefined ? undefined : String(input.title);
+      const about = input.about === undefined ? undefined : String(input.about);
+      const result = updateIntent(packDir, (intent) => {
+        if (title !== undefined) intent.pack.title = title;
+        if (about !== undefined) intent.about = about;
+      });
+      if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
+      json(res, 200, { ok: true });
+      return;
+    }
     if (url.pathname === '/api/remotes/add' && req.method === 'POST') {
       const input = await body(req);
       const kind = String(input.kind ?? '');
