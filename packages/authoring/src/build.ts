@@ -153,7 +153,7 @@ export async function materialize(opts: MaterializeOptions): Promise<Materialize
 }
 
 /** materialize + stamp + 归档。归档名 <owner>-<name>-<version>.phub。 */
-export async function build(opts: MaterializeOptions): Promise<BuildResult> {
+export async function build(opts: MaterializeOptions & { reference?: boolean }): Promise<BuildResult> {
   const dir = resolve(opts.dir);
   const result = await materialize({ ...opts, outDir: join(dir, 'build', 'v0') });
   if (!result.ok || !result.v0Dir || !result.manifest) return result;
@@ -170,7 +170,7 @@ export async function build(opts: MaterializeOptions): Promise<BuildResult> {
   writeFileSync(join(dir, 'build', 'stamp.json'), `${JSON.stringify(stamp, null, 2)}\n`, 'utf8');
 
   const artifact = join(dir, 'build', `${result.manifest.metadata.name.replace('/', '-')}-${result.manifest.metadata.version}.phub`);
-  await packArchive(result.v0Dir, { out: artifact });
+  await packArchive(result.v0Dir, { out: artifact, ...(opts.reference ? { vendored: false } : {}) });
   return { ...result, artifact, stamp };
 }
 

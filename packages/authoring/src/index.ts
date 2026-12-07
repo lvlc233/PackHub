@@ -24,6 +24,7 @@ export {
   type TargetResult,
 } from './check.ts';
 export { importV0, type ImportResult } from './import.ts';
+export { planIntent, verifyIntent, type PreviewOptions, type PreviewResult, type VerifyIntentResult } from './preview.ts';
 export { newPack, addPart, wirePart, editPart, removeEdit, explainPack, type NewPackOptions, type AddPartOptions, type EditPartOptions, type RemoveEditOptions, type MutationResult, type ExplainResult } from './scaffold.ts';
 export {
   ingest,

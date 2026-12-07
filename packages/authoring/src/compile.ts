@@ -346,6 +346,31 @@ function toManifest(
       });
       continue;
     }
+    if (!isParamPatch) {
+      if (!part.from.startsWith('./')) {
+        issues.error({
+          code: 'edits',
+          file,
+          line: opts.line(`edits.${index}.part`),
+          field: `edits[${index}].part`,
+          message: `远程来源不能覆盖修改：${part.id} 来自 ${part.from}`,
+          fix: '要改正文就把它复制进包（from: ./resources/…）再改',
+        });
+        continue;
+      }
+      const local = resolve(opts.dir, part.from);
+      if (existsSync(local) && statSync(local).isDirectory() && !edit.file) {
+        issues.error({
+          code: 'edits',
+          file,
+          line: opts.line(`edits.${index}.file`),
+          field: `edits[${index}].file`,
+          message: `${part.id} 是目录资源，要写 file 指明改哪个文件`,
+          fix: '例如 file: SKILL.md',
+        });
+        continue;
+      }
+    }
     modify.push({
       resource: edit.part,
       ...(edit.file ? { file: edit.file } : {}),

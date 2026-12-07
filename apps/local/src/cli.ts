@@ -10,7 +10,9 @@ import {
   explainCommand,
   importCommand,
   newCommand,
+  planCommand,
   shipCommand,
+  verifyCommand,
   wireCommand,
 } from './commands/author.ts';
 import {
@@ -167,6 +169,8 @@ export const main: CommandDef = command({
     wire: wireCommand,
     edit: editCommand,
     explain: explainCommand,
+    plan: planCommand,
+    verify: verifyCommand,
     check: checkCommand,
     build: buildCommand,
     ship: shipCommand,

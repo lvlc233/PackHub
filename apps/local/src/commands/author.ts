@@ -13,6 +13,8 @@ import {
   editPart,
   explainPack,
   importV0,
+  planIntent,
+  verifyIntent,
   removeEdit,
   ingest,
   ingestScan,
@@ -317,6 +319,7 @@ export const buildCommand = command({
     dir: { type: 'positional', required: false, default: '.', description: 'Pack 目录' },
     fetch: { type: 'boolean', default: false, description: '取回远程来源并校验摘要' },
     check: { type: 'boolean', default: true, description: '先在全部宿主上 check（--no-check 跳过）' },
+    reference: { type: 'boolean', default: false, description: '只打清单与锁（reference 模式，安装时按 source 取内容）' },
     json: { type: 'boolean', default: false },
   },
   async run({ args }) {
@@ -330,7 +333,7 @@ export const buildCommand = command({
       }
       if (!args.json) say(`check：${summarize(checked)}；在 ${checked.hosts.length} 个宿主上检查过\n`);
     }
-    const result = await build({ dir, ...(args.fetch ? { fetch: true } : {}) });
+    const result = await build({ dir, ...(args.fetch ? { fetch: true } : {}), ...(args.reference ? { reference: true } : {}) });
     if (!result.ok) fail(result.issues, Boolean(args.json));
     if (args.json) {
       json({
@@ -347,6 +350,70 @@ export const buildCommand = command({
     say(`✓ ${result.v0Dir}`);
     say(`  归档 ${result.artifact}`);
     say(`  内容指纹 ${result.stamp?.manifestHash}`);
+  },
+});
+
+export const planCommand = command({
+  meta: { name: 'plan', description: '编译意图并按宿主算计划（不写盘）' },
+  args: {
+    dir: { type: 'positional', required: false, default: '.', description: 'Pack 目录' },
+    harness: { type: 'string', description: '按哪个宿主的落点算（dsh / claude-code / codex / opencode / workbody / hermes）；不写 = 平铺目录' },
+    json: { type: 'boolean', default: false },
+  },
+  run({ args }) {
+    const result = planIntent({
+      dir: resolve(String(args.dir)),
+      ...(args.harness ? { harness: String(args.harness) as never } : {}),
+    });
+    if (!result.plan) fail(result.issues, Boolean(args.json), EXIT.USAGE);
+    const plan = result.plan;
+    if (args.json) {
+      json({ apiVersion: 'packhub.dev/author-plan/v0', ok: true, plan, issues: result.issues });
+      return;
+    }
+    for (const notice of result.notices) say(`· ${notice}`);
+    say(`${plan.pack.name}@${plan.pack.version} → ${plan.harness ?? '平铺目录'}`);
+    say(`planHash ${plan.planHash}`);
+    for (const action of plan.actions) {
+      const target = 'to' in action && action.to ? action.to : 'file' in action && action.file ? action.file : '';
+      say(`  ${String(action.actionId).padEnd(14)} ${String(action.op).padEnd(14)} ${target}`);
+    }
+    if (plan.verify.length > 0) say(`verify: ${plan.verify.length} 项`);
+    if (plan.excluded.length > 0) for (const item of plan.excluded) say(`未装：${item.resource}（${item.reason}）`);
+  },
+});
+
+export const verifyCommand = command({
+  meta: { name: 'verify', description: '编译意图并装到临时目录跑检查（不碰用户目录）' },
+  args: {
+    dir: { type: 'positional', required: false, default: '.', description: 'Pack 目录' },
+    harness: { type: 'string', description: '按哪个宿主的落点装（不写 = 平铺目录）' },
+    json: { type: 'boolean', default: false },
+  },
+  async run({ args }) {
+    const result = await verifyIntent({
+      dir: resolve(String(args.dir)),
+      ...(args.harness ? { harness: String(args.harness) as never } : {}),
+    });
+    if (args.json) {
+      json({ apiVersion: 'packhub.dev/author-verify/v0', ok: result.ok, planHash: result.plan?.planHash, results: result.results ?? [], issues: result.issues });
+      if (!result.ok) stop(EXIT.RUNTIME);
+      return;
+    }
+    if (!result.plan) fail(result.issues, false, EXIT.USAGE);
+    say(`计划 ${result.plan.planHash}`);
+    const results = result.results ?? [];
+    results.forEach((item, index) => {
+      const mark = item.status === 'pass' ? '✓' : item.status === 'skipped' ? '-' : 'x';
+      say(`${mark} [${index}] ${String(item.type).padEnd(20)} ${item.detail ?? ''}`);
+    });
+    const passed = results.filter((r) => r.status === 'pass').length;
+    const failed = results.filter((r) => r.status !== 'pass' && r.status !== 'skipped').length;
+    say(`${results.length} 项：${passed} 通过 / ${failed} 失败`);
+    if (!result.ok) {
+      for (const issue of result.issues) printIssue(issue);
+      stop(EXIT.RUNTIME);
+    }
   },
 });
 

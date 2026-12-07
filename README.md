@@ -27,9 +27,12 @@ pnpm packhub wire doc-review --needs markdown-lint --dir review-kit
 pnpm packhub edit rubric --at '# 评审标准' --with '换成团队自己的标准' --dir review-kit
 pnpm packhub edit --list --dir review-kit
 # 在目标宿主上真装一遍：每格给 可安装 / 需启动 / 不完整 / 未验证 / 不可
+pnpm packhub plan review-kit                    # 预览动作与 planHash（不写盘）
+pnpm packhub verify review-kit                  # 装到临时目录跑检查（不碰用户目录）
 pnpm packhub check review-kit --host dsh,claude-code
 # 出包（默认先 check），再发版
 pnpm packhub build review-kit
+pnpm packhub build review-kit --reference     # 只打清单与锁，安装时按 source 取内容
 pnpm packhub ship review-kit --to ./registry
 ```
 

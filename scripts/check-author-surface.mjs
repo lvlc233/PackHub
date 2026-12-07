@@ -38,7 +38,7 @@ for (const file of sourceFiles) {
 
 // gate3：文档里不能出现旧命令的写法
 const docFiles = ['README.md', ...walk(join(root, 'docs')).filter((f) => f.endsWith('.md'))];
-const oldVerbs = /packhub (init|plan|lock|pack|publish|resource|verify)\b/;
+const oldVerbs = /packhub (init|lock|pack|publish|resource)\b/;
 for (const file of docFiles) {
   if (oldVerbs.test(read(file))) failures.push(`gate3 ${file} 仍写旧命令（packhub <旧动词>）`);
 }

@@ -732,9 +732,11 @@ export function applyAnchor(
   | { ok: false; reason: 'missing' }
   | { ok: false; reason: 'ambiguous'; candidates: AnchorCandidate[] }
   | { ok: false; reason: 'out-of-range'; count: number } {
-  const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  const trailing = text.endsWith(eol);
-  const lines = (trailing ? text.slice(0, -eol.length) : text).split(eol);
+  const firstEol = /\r\n|\n/.exec(text);
+  const eol = firstEol ? firstEol[0] : '\n';
+  const trailing = /\r?\n$/.test(text);
+  const lines = text.split(/\r?\n/);
+  if (trailing) lines.pop();
   const needle = at.trim();
   const hits: number[] = [];
   lines.forEach((line, i) => {
