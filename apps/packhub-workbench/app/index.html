@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PackHub 工作台</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">PackHub <span>工作台</span></div>
+    <div class="packline"><strong id="pack-title">…</strong><span id="pack-id" class="mono muted"></span></div>
+    <div class="top-actions">
+      <span id="status" class="pill">未构建</span>
+      <button class="btn" type="button" data-build>构建</button>
+      <button class="btn btn-primary" type="button" data-ship>发布</button>
+    </div>
+  </header>
+
+  <main class="workbench">
+    <aside class="pane pane-resources">
+      <div class="pane-head"><h2>资源</h2><span id="part-count" class="muted"></span></div>
+      <ul id="resource-list" class="resource-list"></ul>
+      <div class="import-box">
+        <label class="field"><span>导入（本机路径 / npm:）</span><input id="import-path" placeholder="C:\…\skills\review 或 npm:@scope/pkg@1.0.0" /></label>
+        <button class="btn" type="button" data-import>导入</button>
+      </div>
+    </aside>
+
+    <section class="pane pane-content">
+      <div id="content-head" class="pane-head"></div>
+      <div id="content-tabs" class="tabs"></div>
+      <div id="content-body" class="content-body"></div>
+    </section>
+
+    <aside class="pane pane-wiring">
+      <div class="pane-head"><h2>接线</h2></div>
+      <div id="wiring-body"></div>
+    </aside>
+
+    <section class="pane pane-preview">
+      <div class="pane-head"><h2>预览 + 验收</h2><span id="preview-hash" class="mono muted"></span></div>
+      <div id="preview-body"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

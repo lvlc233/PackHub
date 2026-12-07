@@ -133,7 +133,7 @@ pnpm pal config <home> --name <新名字>    # 给 home 改名
 | `packages/registry` | 发布、索引生成、门禁 |
 | `packages/launcher` | PAL：home 内核（managed / attached、启停与看护、体检、基线）与安装 target 命令 |
 | `apps/local` | `packhub` 命令（作者面：new / add / wire / explain / check / build / ship / import / diff） |
-| `apps/packhub-studio` | 生产者端（静态演示）：一个包一条线（写完 → 检查 → 发布），「已发布」是列表筛选；打开 `app/index.html`；设计与边界见该目录的 `README.md` |
+| `apps/packhub-workbench` | 工作台：本机服务 + 四区（资源 / 内容 / 接线 / 预览）；`pnpm workbench <pack-dir>` 起服务，浏览器打开 |
 | `apps/pal-desktop` | PAL 桌面端（Electron）：实例 / 安装 / 整合包 / 项目 / 宿主 / 设置；设计与验收见该目录的 `README.md`、`docs/design-system.md`、`CONTRACT.md` |
 
 ## 本地开发

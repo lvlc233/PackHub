@@ -2,7 +2,7 @@
 // 判定与读取都在这里；CLI 只排版，Studio 只展示（同一套规则另有一份浏览器实现）。
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { derivePartId } from './compile.ts';
 import type { AuthorIssue } from './errors.ts';
@@ -67,7 +67,8 @@ function issue(code: string, message: string, severity: 'error' | 'warning' = 'e
 
 function isInside(child: string, parent: string): boolean {
   const rel = relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !rel.startsWith(sep));
+  // 跨盘符时 Windows 的 relative 会返回绝对路径（G:\…）：那不是「在里面」
+  return rel === '' || (!isAbsolute(rel) && !rel.startsWith('..') && !rel.startsWith(sep));
 }
 
 function slug(value: string): string {

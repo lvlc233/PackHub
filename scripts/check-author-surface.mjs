@@ -60,21 +60,14 @@ for (const file of [
   if (read(file).includes('packhub lock')) failures.push(`gate5 ${file} 仍提示 packhub lock`);
 }
 
-// gate5b：UI / 脚本里也不能出现旧作者命令（studio / pal-desktop / scripts）
+// gate5b：UI / 脚本里也不能出现旧作者命令（workbench / pal-desktop / scripts）
 for (const file of [
-  ...walk(join(root, 'apps/packhub-studio/app')),
+  ...walk(join(root, 'apps/packhub-workbench/app')),
   ...walk(join(root, 'apps/pal-desktop/renderer')),
   ...walk(join(root, 'apps/pal-desktop/services')),
   ...walk(join(root, 'scripts')).filter((f) => f.endsWith('.mjs') && f !== 'scripts/check-author-surface.mjs'),
 ]) {
   if (oldVerbs.test(read(file))) failures.push(`gate5b ${file} 仍写旧作者命令`);
-}
-
-// gate5c：Studio 的导出必须是新作者格式，不能再造 preview 格式或假回执
-const studio = read('apps/packhub-studio/app/app.js');
-if (!studio.includes('packhub.dev/author/v0')) failures.push('gate5c Studio 导出不是 packhub.dev/author/v0 意图');
-for (const lie of ['studio-preview/v0', 'index.json 已更新', 'trust = verified']) {
-  if (studio.includes(lie)) failures.push(`gate5c Studio 仍有假回执/旧格式：${lie}`);
 }
 
 // gate6：帮助里必须是新命令面

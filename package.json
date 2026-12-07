@@ -34,7 +34,8 @@
     "bench:check": "node --experimental-strip-types scripts/bench.ts 200 --check",
     "bench:install": "node --experimental-strip-types scripts/bench.ts 200 --install",
     "bench:overlay": "node --experimental-strip-types scripts/bench.ts 200 --overlay --check",
-    "bench:large": "node --experimental-strip-types scripts/bench.ts 1000 --overlay --install"
+    "bench:large": "node --experimental-strip-types scripts/bench.ts 1000 --overlay --install",
+    "workbench": "node scripts/workbench.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
