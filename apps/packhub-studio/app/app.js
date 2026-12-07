@@ -83,6 +83,20 @@
         source: typeof p.source === 'string' ? p.source : '',
         needs: Array.isArray(p.needs) ? p.needs.filter((n) => typeof n === 'string') : [],
         ...(Array.isArray(p.commands) ? { commands: p.commands.filter((c) => c && c.name) } : {}),
+        ...(typeof p.original === 'string' ? { original: p.original } : {}),
+        ...(Array.isArray(p.files)
+          ? { files: p.files.filter((f) => f && typeof f.path === 'string').map((f) => ({ path: f.path, text: String(f.text || '') })) }
+          : {}),
+      }));
+    const edits = (Array.isArray(raw.edits) ? raw.edits : [])
+      .filter((e) => e && typeof e.part === 'string' && e.part)
+      .map((e) => ({
+        part: e.part,
+        ...(e.file ? { file: e.file } : {}),
+        ...(e.at ? { at: e.at } : {}),
+        ...(e.nth ? { nth: e.nth } : {}),
+        ...(e.where ? { where: e.where } : {}),
+        with: e.with,
       }));
     const versions = (Array.isArray(raw.versions) ? raw.versions : [])
       .filter((v) => v && typeof v.version === 'string' && v.version)
@@ -96,6 +110,7 @@
       sample: !!raw.sample,
       updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : nowIso(),
       parts,
+      edits,
       checks: raw.checks && typeof raw.checks === 'object'
         ? { at: String(raw.checks.at || nowIso()), ok: !!raw.checks.ok, issues: Array.isArray(raw.checks.issues) ? raw.checks.issues : [] }
         : null,
@@ -115,9 +130,19 @@
         visibility: 'public', sample: true, updatedAt: at,
         parts: [
           { id: 'lint', kind: 'mcp', source: 'npm:@dougis/markdown-lint-mcp@1.0.5', needs: [] },
-          { id: 'rubric', kind: 'doc', source: './docs/review-rubric.md', needs: [] },
-          { id: 'doc-review', kind: 'skill', source: './skills/doc-review', needs: ['lint', 'rubric'] },
+          {
+            id: 'rubric', kind: 'doc', source: './docs/review-rubric.md', needs: [],
+            original: '# 评审标准\n\n先看目的：这篇文档要回答的问题答了吗？\n\n再走路径：读者按目录能不能走到答案？\n',
+          },
+          {
+            id: 'doc-review', kind: 'skill', source: './skills/doc-review', needs: ['lint', 'rubric'],
+            files: [{
+              path: 'SKILL.md',
+              text: '---\nname: doc-review\ndescription: 文档验收：先机械检查，再冷读。\n---\n# 文档验收\n\n先跑结构、链接和 Markdown 检查，再按目的冷读一遍。\n\n## 步骤\n\n1. 结构检查\n2. 链接检查\n3. 冷读\n',
+            }],
+          },
         ],
+        edits: [],
         checks: { at, ok: true, issues: [] },
         versions: [{ version: '0.1.0', at, install: 'pal install lvlc233/doc-review' }],
       },
@@ -126,9 +151,13 @@
         about: '把团队的写作规矩交给 agent，让它按同一套标准改稿。',
         visibility: 'private', sample: true, updatedAt: at,
         parts: [
-          { id: 'guide', kind: 'doc', source: './docs/guide.md', needs: [] },
-          { id: 'review', kind: 'skill', source: './skills/review', needs: ['guide'] },
+          { id: 'guide', kind: 'doc', source: './docs/guide.md', needs: [], original: '# 写作指南\n\n先写结论，再给理由。\n' },
+          {
+            id: 'review', kind: 'skill', source: './skills/review', needs: ['guide'],
+            files: [{ path: 'SKILL.md', text: '---\nname: review\ndescription: 按团队标准改稿。\n---\n# 改稿\n\n按写作指南逐条对照。\n' }],
+          },
         ],
+        edits: [],
         checks: null,
         versions: [],
       },
@@ -187,6 +216,19 @@
         issues.push({ level: 'error', text: `${at}：https 来源要写 integrity`, hint: '导出后补 integrity，或改用 npm: / github: 来源。' });
       }
     });
+    (pack.edits || []).forEach((edit) => {
+      const part = pack.parts.find((p) => p.id === edit.part);
+      if (!part) {
+        issues.push({ level: 'error', text: `修改指向不存在的部件：${edit.part}` });
+        return;
+      }
+      if (typeof edit.with === 'object' && edit.with !== null && part.kind !== 'mcp' && part.kind !== 'command') {
+        issues.push({ level: 'error', text: `只有 mcp / command 能按参数改；${part.id} 是 ${part.kind}` });
+      }
+      if ((part.kind === 'skill' || part.kind === 'command') && !edit.file) {
+        issues.push({ level: 'error', text: `目录资源 ${part.id} 的修改要写 file` });
+      }
+    });
     const errors = issues.filter((i) => i.level === 'error');
     return { at: nowIso(), ok: errors.length === 0, issues };
   }
@@ -218,6 +260,19 @@
         });
       }
     });
+    if (pack.edits && pack.edits.length) {
+      lines.push('edits:');
+      pack.edits.forEach((edit) => {
+        lines.push(`  - part: ${edit.part}`);
+        if (edit.file) lines.push(`    file: ${q(edit.file)}`);
+        if (edit.at) lines.push(`    at: ${q(edit.at)}`);
+        if (edit.nth) lines.push(`    nth: ${edit.nth}`);
+        if (edit.where) lines.push(`    where: ${edit.where}`);
+        if (edit.with === null) lines.push('    with: null');
+        else if (typeof edit.with === 'string') lines.push(`    with: ${q(edit.with)}`);
+        else lines.push(`    with: ${JSON.stringify(edit.with)}`);
+      });
+    }
     return lines.join('\n') + '\n';
   }
 
@@ -227,6 +282,7 @@
     const parts = hash.split('/').filter(Boolean);
     if (parts[0] === 'new') return { view: 'new' };
     if (parts[0] === 'import') return { view: 'import' };
+    if (parts[0] === 'p' && parts[1] && parts[2] === 'part' && parts[3]) return { view: 'part', id: parts[1], part: parts[3] };
     if (parts[0] === 'p' && parts[1]) return { view: 'pack', id: parts[1], section: parts[2] };
     return { view: 'list' };
   }
@@ -236,6 +292,12 @@
     const main = $('#main');
     if (r.view === 'new') main.innerHTML = viewNew();
     else if (r.view === 'import') main.innerHTML = viewImport();
+    else if (r.view === 'part') {
+      if (EDITOR.partId !== r.part) { EDITOR.partId = r.part; EDITOR.tab = 'mine'; EDITOR.file = ''; EDITOR.draft = null; }
+      const pack = findPack(r.id);
+      const part = pack && pack.parts.find((p) => p.id === r.part);
+      main.innerHTML = pack && part ? viewPart(pack, part) : viewMissing();
+    }
     else if (r.view === 'pack') {
       const pack = findPack(r.id);
       main.innerHTML = pack ? viewPack(pack) : viewMissing();
@@ -402,7 +464,8 @@
       if (!skill) continue;
       const meta = frontmatter(skill.text).meta;
       const id = slugify(meta.name || dir.split('/').pop() || 'skill');
-      proposals.push({ kind: 'skill', id, from: `./resources/${id}`, title: meta.name || headingOf(skill.text) || id, description: meta.description || paragraphOf(skill.text), notes: [`SKILL.md 来自 ${dir || '.'}`, ...(meta.name ? [] : ['SKILL.md 没有 name；CLI 导入时可用 --fix 补'])] });
+      const dirFiles = list.map((f) => ({ path: f.path.slice(dir.length + 1), text: f.text }));
+      proposals.push({ kind: 'skill', id, from: `./resources/${id}`, title: meta.name || headingOf(skill.text) || id, description: meta.description || paragraphOf(skill.text), notes: [`SKILL.md 来自 ${dir || '.'}`, ...(meta.name ? [] : ['SKILL.md 没有 name；CLI 导入时可用 --fix 补'])], files: dirFiles, content: skill.text });
       for (const file of list) consumed.add(file.path);
     }
     for (const file of files) {
@@ -410,7 +473,7 @@
       const ext = (file.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
       if (ext === '.md') {
         const id = slugify(file.name.replace(/\.md$/i, ''));
-        proposals.push({ kind: 'doc', id, from: `./resources/${id}.md`, title: headingOf(file.text) || id, description: paragraphOf(file.text), notes: [] });
+        proposals.push({ kind: 'doc', id, from: `./resources/${id}.md`, title: headingOf(file.text) || id, description: paragraphOf(file.text), notes: [], content: file.text });
       } else if (ext === '.json' || ext === '.yaml' || ext === '.yml') {
         let kind = 'config';
         let notes = [];
@@ -425,10 +488,10 @@
           } catch { notes = ['JSON 解析失败，按配置登记']; }
         }
         const id = slugify(file.name.replace(/\.[^.]+$/, ''));
-        proposals.push({ kind, id, from: `./resources/${id}${ext}`, title: id, notes });
+        proposals.push({ kind, id, from: `./resources/${id}${ext}`, title: id, notes, content: file.text });
       } else if (['.mjs', '.cjs', '.js', '.py', '.sh', '.ps1'].includes(ext)) {
         const id = slugify(file.name.replace(/\.[^.]+$/, ''));
-        proposals.push({ kind: 'command', id, from: `./resources/${id}${ext}`, title: id, notes: [`入口：${file.name}`], commands: [{ name: id, run: file.name, usage: id }] });
+        proposals.push({ kind: 'command', id, from: `./resources/${id}${ext}`, title: id, notes: [`入口：${file.name}`], commands: [{ name: id, run: file.name, usage: id }], content: file.text });
       }
     }
     return proposals;
@@ -505,7 +568,7 @@
       const name = IMPORT.name.trim();
       const m = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)$/.exec(name);
       if (!m) { IMPORT.error = '包名要写成 owner/name（小写字母、数字、连字符）'; render(); return; }
-      pack = { id: uid(), owner: m[1], name: m[2], title: m[2], about: '从导入的资源开始。', visibility: 'private', sample: false, updatedAt: nowIso(), parts: [], checks: null, versions: [] };
+      pack = { id: uid(), owner: m[1], name: m[2], title: m[2], about: '从导入的资源开始。', visibility: 'private', sample: false, updatedAt: nowIso(), parts: [], edits: [], checks: null, versions: [] };
       S.packs.unshift(pack);
     } else {
       pack = findPack(IMPORT.target);
@@ -513,7 +576,12 @@
     }
     for (const item of items) {
       if (pack.parts.some((p) => p.id === item.id)) continue;
-      pack.parts.push({ id: item.id, kind: item.kind, source: item.from, needs: [], ...(item.commands ? { commands: item.commands } : {}) });
+      pack.parts.push({
+        id: item.id, kind: item.kind, source: item.from, needs: [],
+        ...(item.commands ? { commands: item.commands } : {}),
+        ...(item.files ? { files: item.files } : {}),
+        ...(item.content !== undefined ? { original: item.content } : {}),
+      });
     }
     pack.checks = null;
     pack.updatedAt = nowIso();
@@ -521,6 +589,143 @@
     IMPORT.items = [];
     location.hash = `#/p/${pack.id}`;
     toast(`已导入 ${items.length} 个资源`);
+  }
+
+  const EDITOR = { partId: '', tab: 'mine', file: '', draft: null };
+
+  function editFor(pack, part, file) {
+    return (pack.edits || []).find((e) => e.part === part.id && (file ? e.file === file : !e.file));
+  }
+  function filesOf(part) {
+    if (part.files && part.files.length) return part.files;
+    return part.original !== undefined ? [{ path: `${part.id}.md`, text: part.original }] : [];
+  }
+  function activeFile(part) {
+    const files = filesOf(part);
+    if (!files.length) return null;
+    return files.find((f) => f.path === EDITOR.file) || files[0];
+  }
+  function originalOf(part) {
+    const file = activeFile(part);
+    return file ? file.text : '';
+  }
+  function draftOf(pack, part) {
+    if (EDITOR.partId === part.id && EDITOR.draft !== null) return EDITOR.draft;
+    const edit = editFor(pack, part, fileKey(part));
+    if (edit && typeof edit.with === 'string') return edit.with;
+    return originalOf(part);
+  }
+  function isDirPart(part) { return part.kind === 'skill' || part.kind === 'command'; }
+  function fileKey(part) {
+    const file = activeFile(part);
+    return isDirPart(part) && file ? file.path : '';
+  }
+  function saveEdit(pack, part) {
+    const original = originalOf(part);
+    const draft = EDITOR.draft !== null && EDITOR.partId === part.id ? EDITOR.draft : draftOf(pack, part);
+    const key = fileKey(part);
+    pack.edits = pack.edits || [];
+    const index = pack.edits.findIndex((e) => e.part === part.id && (key ? e.file === key : !e.file));
+    if (draft === original) {
+      if (index >= 0) pack.edits.splice(index, 1);
+      toast('已恢复原文');
+    } else {
+      const edit = { part: part.id, ...(key ? { file: key } : {}), with: draft };
+      if (index >= 0) pack.edits[index] = edit;
+      else pack.edits.push(edit);
+      toast('已记录修改');
+    }
+    pack.checks = null;
+    pack.updatedAt = nowIso();
+    save();
+    EDITOR.draft = null;
+    render();
+  }
+  function undoEdit(pack, part) {
+    pack.edits = (pack.edits || []).filter((e) => e.part !== part.id);
+    pack.checks = null;
+    pack.updatedAt = nowIso();
+    save();
+    EDITOR.draft = null;
+    render();
+    toast('已撤销这个部件的修改');
+  }
+  function diffLines(before, after) {
+    const a = before.replace(/\r\n/g, '\n').split('\n');
+    const b = after.replace(/\r\n/g, '\n').split('\n');
+    // LCS：只标出真正增删的行，避免「插入一行导致后面全变」
+    const n = a.length;
+    const m = b.length;
+    const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i -= 1) {
+      for (let j = m - 1; j >= 0; j -= 1) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const out = [];
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) {
+        out.push({ sign: ' ', text: a[i] });
+        i += 1;
+        j += 1;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        out.push({ sign: '-', text: a[i] });
+        i += 1;
+      } else {
+        out.push({ sign: '+', text: b[j] });
+        j += 1;
+      }
+    }
+    while (i < n) { out.push({ sign: '-', text: a[i] }); i += 1; }
+    while (j < m) { out.push({ sign: '+', text: b[j] }); j += 1; }
+    return out;
+  }
+
+  function viewPart(pack, part) {
+    const kind = KINDS[part.kind] || { label: part.kind, icon: 'box' };
+    const files = filesOf(part);
+    const file = activeFile(part);
+    const original = originalOf(part);
+    const draft = draftOf(pack, part);
+    const tab = EDITOR.tab;
+    const diff = diffLines(original, draft);
+    const changed = diff.some((d) => d.sign !== ' ');
+    const hasOriginal = files.length > 0;
+    const filePicker = files.length > 1
+      ? `<label class="field" style="min-width:200px"><span>文件</span><select class="select" data-action="edit-file">${files.map((f) => `<option value="${esc(f.path)}" ${f.path === file.path ? 'selected' : ''}>${esc(f.path)}</option>`).join('')}</select></label>`
+      : file ? `<span class="mono muted">${esc(file.path)}</span>` : '';
+    const panel = !hasOriginal
+      ? `<div class="empty">${icon('file', 26)}<strong>还没有原文</strong><span>这个部件没有带内容；从导入资源进来，或直接粘贴原文。</span><textarea class="editor-area" data-edit-draft placeholder="把原文贴进来…" style="margin-top:12px">${esc(draft)}</textarea></div>`
+      : tab === 'original'
+        ? `<pre class="editor-pre">${esc(original)}</pre>`
+        : tab === 'diff'
+          ? `<pre class="editor-pre diff-view">${diff.map((d) => `<span class="diff-line ${d.sign === '+' ? 'add' : d.sign === '-' ? 'del' : ''}">${d.sign} ${esc(d.text)}</span>`).join('')}</pre>`
+          : `<textarea class="editor-area" data-edit-draft spellcheck="false">${esc(draft)}</textarea>`;
+
+    return `<div class="breadcrumb"><a href="#/">包</a>${icon('chevron', 14)}<a href="#/p/${esc(pack.id)}">${esc(pack.title)}</a>${icon('chevron', 14)}<span>${esc(part.id)}</span></div>
+      <header class="pack-head">
+        <div>
+          <h1 class="pack-title">${esc(part.id)}</h1>
+          <div class="pack-meta">
+            <span class="kind-tag">${icon(kind.icon, 14)}${esc(kind.label)}</span>
+            <span class="mono muted">${esc(part.source)}</span>
+            ${filePicker}
+            ${changed ? '<span class="pill pill--checked">有改动</span>' : ''}
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" type="button" data-action="edit-save" data-id="${esc(pack.id)}" data-part="${esc(part.id)}">${icon('check')}保存修改</button>
+          <button class="btn" type="button" data-action="edit-undo" data-id="${esc(pack.id)}" data-part="${esc(part.id)}" ${changed ? '' : 'disabled'}>${icon('trash')}撤销修改</button>
+          <a class="btn" href="#/p/${esc(pack.id)}">${icon('arrow')}回包页</a>
+        </div>
+      </header>
+      <div class="editor-tabs" role="tablist">
+        ${[['original', '原文'], ['mine', '我的版本'], ['diff', '对比']].map(([key, label]) => `<button class="chip" type="button" role="tab" aria-selected="${tab === key}" data-action="edit-tab" data-value="${key}">${label}</button>`).join('')}
+      </div>
+      <div class="editor-panel">${panel}</div>
+      <p class="section-note">覆盖式修改：只记录「改了哪一段」，原件不动；保存后写进 <span class="mono">edits</span>，build 时编译成 v0 的 <span class="mono">modify</span>。这里只在本机演示，不写盘。</p>`;
   }
 
   function viewMissing() {
@@ -598,9 +803,9 @@
   function partHTML(pack, part) {
     const kind = KINDS[part.kind] || { label: part.kind, icon: 'box' };
     const needs = (part.needs || []).length ? part.needs.join('、') : '—';
-    return `<div class="part">
+    return `<div class="part part--link" data-open-part="${esc(pack.id)}" data-part="${esc(part.id)}" tabindex="0" role="button" aria-label="编辑部件 ${esc(part.id)}">
       <span class="kind-tag">${icon(kind.icon, 14)}${esc(kind.label)}</span>
-      <span class="part-id">${esc(part.id)}</span>
+      <span class="part-id">${esc(part.id)}${(pack.edits || []).some((e) => e.part === part.id) ? '<span class="sample-tag" style="margin-left:6px">已改</span>' : ''}</span>
       <span class="part-src" title="${esc(part.source)}">${esc(part.source)}</span>
       <span class="part-needs">${esc(needs)}</span>
       <button class="icon-btn" type="button" data-action="remove-part" data-id="${esc(pack.id)}" data-part="${esc(part.id)}" aria-label="删除部件 ${esc(part.id)}">${icon('trash')}</button>
@@ -673,7 +878,7 @@
     if (!/^[a-z0-9][a-z0-9-]*$/.test(owner) || !/^[a-z0-9][a-z0-9-]*$/.test(name)) return fail('归属和名字只能用小写字母、数字和连字符。');
     if (S.packs.some((p) => p.owner === owner && p.name === name)) return fail('这个归属下已经有同名包。');
     if (!title) return fail('标题不能为空。');
-    const pack = { id: uid(), owner, name, title, about, visibility, sample: false, updatedAt: nowIso(), parts: [], checks: null, versions: [] };
+    const pack = { id: uid(), owner, name, title, about, visibility, sample: false, updatedAt: nowIso(), parts: [], edits: [], checks: null, versions: [] };
     S.packs.unshift(pack);
     save();
     location.hash = `#/p/${pack.id}`;
@@ -767,6 +972,19 @@
       if (action === 'export') { const pack = findPack(actionEl.dataset.id); if (pack) exportPack(pack); return; }
       if (action === 'import-remove') { IMPORT.items.splice(Number(actionEl.dataset.index), 1); render(); return; }
       if (action === 'import-apply') { applyImport(); return; }
+      if (action === 'edit-tab') { EDITOR.tab = actionEl.dataset.value; render(); return; }
+      if (action === 'edit-save') {
+        const pack = findPack(actionEl.dataset.id);
+        const part = pack && pack.parts.find((p) => p.id === actionEl.dataset.part);
+        if (pack && part) saveEdit(pack, part);
+        return;
+      }
+      if (action === 'edit-undo') {
+        const pack = findPack(actionEl.dataset.id);
+        const part = pack && pack.parts.find((p) => p.id === actionEl.dataset.part);
+        if (pack && part) undoEdit(pack, part);
+        return;
+      }
       if (action === 'remove-part') {
         const pack = findPack(actionEl.dataset.id);
         if (!pack) return;
@@ -792,6 +1010,11 @@
         toast('已删除');
         return;
       }
+      return;
+    }
+    const partRow = event.target.closest('[data-open-part]');
+    if (partRow) {
+      location.hash = `#/p/${partRow.dataset.openPart}/part/${partRow.dataset.part}`;
       return;
     }
     const row = event.target.closest('[data-open]');
@@ -831,11 +1054,22 @@
   });
 
   document.addEventListener('change', (event) => {
+    const pick = event.target.closest('[data-action="edit-file"]');
+    if (pick) {
+      EDITOR.file = pick.value;
+      EDITOR.draft = null;
+      render();
+      return;
+    }
     const input = event.target.closest('[data-file-input]');
     if (input) handleImportFiles(collectFromInput(input));
   });
 
   document.addEventListener('input', (event) => {
+    if (event.target.matches('[data-edit-draft]')) {
+      EDITOR.draft = event.target.value;
+      return;
+    }
     if (event.target.id !== 'q') return;
     S.query = event.target.value;
     const root = $('#list-root');
@@ -865,6 +1099,8 @@
   window.__studio = {
     detect: detectFiles,
     preview(items) { IMPORT.items = items; IMPORT.target = 'new'; IMPORT.name = 'you/imported'; render(); },
+    state() { return { EDITOR: { ...EDITOR }, packs: S.packs }; },
+    yaml(id) { const pack = findPack(id); return pack ? yamlOf(pack) : ''; },
   };
   render();
 })();

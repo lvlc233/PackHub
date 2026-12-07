@@ -20,15 +20,16 @@
 - **包**：行 = 标题 / 标识 / 状态 / 部件数 / 版本或更新时间 / install（已发布时，可直接复制）；筛选（全部 / 草稿 / 已检查 / 已发布）+ 搜索。
 - **新建**：归属、名字、标题、一句话说明、可见性；创建后进包页。
 - **包页**：顶部是标题、标识、状态、动作（检查 / 去发布 / 导出 `pack.yaml`）与状态线「内容 → 检查 → 发布」。
-  - **内容**：部件表（类型 / id / 来源 / 依赖）+ 添加部件。
-  - **检查**：结构检查（id、来源、依赖、类型、命令类是否写了命令），不启动宿主。
+  - **内容**：部件表（类型 / id / 来源 / 依赖）+ 添加部件；点部件进内容编辑器。
+  - **内容编辑器**：原文 / 我的版本 / 对比 三栏；保存写进 `edits`（覆盖式修改，原件不动），有改动的部件标「已改」；撤销删掉该部件的修改。目录资源按文件编辑（如 `SKILL.md`），单文件资源直接编辑。
+  - **检查**：结构检查（id、来源、依赖、类型、命令类是否写了命令、edits 是否指到部件），不启动宿主。
   - **发布**：版本 + 可见性 → 演示发布；回执给 install 命令与真实命令（`packhub build` / `packhub ship`），下面是版本历史。
 
 ## 真的 / 演的
 
-**真的**：包与部件的增删、状态派生、结构检查、版本不可变（同版本不能再发）、`pack.yaml` 导出（`packhub.dev/author/v0`，可交给 `packhub check`）、搜索/筛选、`localStorage` 持久化、三套配色、响应式、键盘与焦点。
+**真的**：包与部件的增删、内容覆盖修改（原文 / 我的 / 对比、保存成 `edits`）、状态派生、结构检查、版本不可变（同版本不能再发）、`pack.yaml` 导出（含 `edits`，`packhub.dev/author/v0`，可交给 `packhub check`）、搜索/筛选、`localStorage` 持久化、三套配色、响应式、键盘与焦点。
 
-**演的**：发布只写本机 `localStorage`，不写 registry、不产生可安装产物；检查只做结构判断，不启动宿主、不给宿主落点结论（那是 `packhub check` 的事）。界面在这些地方明确写「演示」，不冒充。
+**演的**：发布只写本机 `localStorage`，不写 registry、不产生可安装产物；检查只做结构判断，不启动宿主、不给宿主落点结论（那是 `packhub check` 的事）；内容编辑器不写盘——保存的是 `edits`，资源文件要作者按 `from` 放置（CLI 的 `packhub add <路径>` 会复制）。界面在这些地方明确写「演示」，不冒充。
 
 ## 配色
 
@@ -46,7 +47,7 @@
 app/index.html#/
 app/index.html#/new
 app/index.html#/p/<packId>
-app/index.html#/p/<packId>/content
+app/index.html#/p/<packId>/part/<partId>
 app/index.html#/p/<packId>/check
 app/index.html#/p/<packId>/ship
 app/index.html?palette=paper#/       # 暖纸
