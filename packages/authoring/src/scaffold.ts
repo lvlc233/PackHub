@@ -6,7 +6,7 @@ import { parseDocument, isMap, isSeq, type Document } from 'yaml';
 import { loadIntentFile, parseIntent } from './intent.ts';
 import { compileIntent, derivePartId } from './compile.ts';
 import type { AuthorIssue } from './errors.ts';
-import type { IntentPart, PartKind } from './types.ts';
+import type { IntentEdit, IntentPart, PartKind } from './types.ts';
 
 export interface NewPackOptions {
   name: string;
@@ -161,8 +161,8 @@ export function removeEdit(opts: RemoveEditOptions): MutationResult {
   const text = readFileSync(file, 'utf8');
   const doc = parseDocument(text);
   const editsNode = doc.get('edits', true);
-  if (!isSeq(editsNode) || opts.index < 1 || opts.index > editsNode.items.length) {
-    return { ok: false, issues: [issue('edits', 'pack.yaml', 1, 'edits', `没有第 ${opts.index} 条修改`)], notices: [], wrote: false };
+  if (!Number.isInteger(opts.index) || opts.index < 1 || !isSeq(editsNode) || opts.index > editsNode.items.length) {
+    return { ok: false, issues: [issue('edits', 'pack.yaml', 1, 'edits', `没有第 ${String(opts.index)} 条修改`)], notices: [], wrote: false };
   }
   editsNode.items.splice(opts.index - 1, 1);
   if (editsNode.items.length === 0) doc.delete('edits');
@@ -211,19 +211,39 @@ export interface ExplainResult {
   ok: boolean;
   issues: AuthorIssue[];
   lines: string[];
+  /** 覆盖修改，原样给 --json 与调用方；没有就是空数组 */
+  edits: IntentEdit[];
+}
+
+/** 一条覆盖修改的人类可读摘要：`目标 → 动作`。explain / edit --list 共用这一份。 */
+export function describeEdit(edit: IntentEdit): string {
+  const target = [edit.part, edit.file, edit.at, edit.nth ? `第 ${edit.nth} 处` : ''].filter(Boolean).join(' · ');
+  const value = edit.with === null
+    ? '删除'
+    : typeof edit.with === 'object'
+      ? `并参数 ${JSON.stringify(edit.with)}`
+      : `替换为 ${JSON.stringify(edit.with).slice(0, 60)}`;
+  return `${target} → ${value}`;
 }
 
 export function explainPack(dir: string): ExplainResult {
   const loaded = loadIntentFile(join(resolve(dir), 'pack.yaml'));
-  if (loaded.issues.errors.length > 0) return { ok: false, issues: loaded.issues.errors, lines: [] };
+  if (loaded.issues.errors.length > 0) return { ok: false, issues: loaded.issues.errors, lines: [], edits: [] };
   const compiled = compileIntent(loaded.intent, { dir: resolve(dir), mode: 'check', line: loaded.line, file: 'pack.yaml' });
-  if (compiled.issues.errors.length > 0) return { ok: false, issues: compiled.issues.errors, lines: [] };
+  if (compiled.issues.errors.length > 0) return { ok: false, issues: compiled.issues.errors, lines: [], edits: [] };
   const lines = [`${loaded.intent.pack.name}@${loaded.intent.pack.version}`];
   for (const part of compiled.parts) {
     const target = part.needs && part.needs.length > 0 ? ` → 需要 ${part.needs.join('、')}` : '';
     lines.push(`  ${part.id}（${part.kind}）${target}  提供 ${part.tokens.join('、')}`);
   }
-  return { ok: true, issues: [], lines };
+  const edits = loaded.intent.edits ?? [];
+  if (edits.length === 0) {
+    lines.push('  没有覆盖修改');
+  } else {
+    lines.push(`  覆盖修改：${edits.length} 条`);
+    edits.forEach((edit, index) => lines.push(`    ${index + 1}. ${describeEdit(edit)}`));
+  }
+  return { ok: true, issues: [], lines, edits };
 }
 
 function validate(dir: string, text: string): AuthorIssue[] {

@@ -176,8 +176,8 @@ function toPart(
     return part;
   }
   if (resource.type === 'tool2') {
-    const parts = resource.source.replace(/^\.\//, '').split('/');
-    const sourceDir = resource.source.startsWith('./') && parts.length > 1 ? `./${parts.slice(0, -1).join('/')}` : resource.source;
+    // v0 的 tool2.source 就是命令部件目录（compile 写的是 part.from），不是单个可执行文件；
+    // 不能再剥一层目录，否则 from 会升级成父目录、把兄弟资源也带进缓存，planHash 跟着变。
     if (!resource.source.startsWith('./')) {
       refused.push(`tool2 来源 ${resource.source}（v1 命令部件只支持包内目录）`);
       return undefined;
@@ -185,7 +185,7 @@ function toPart(
     return {
       ...base,
       kind: 'command',
-      from: sourceDir,
+      from: resource.source,
       commands: (resource.commands ?? []).map((cmd) => ({
         name: cmd.name,
         run: cmd.exec ?? cmd.name,

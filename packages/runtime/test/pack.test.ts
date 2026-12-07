@@ -113,4 +113,25 @@ describe('同步读归档（发布门禁核对锁与报告）', () => {
     expect(() => readArchiveFilesSync(join(root, 'missing.phub'), ['packhub.lock.json'])).toThrow();
     rmSync(root, { recursive: true, force: true });
   });
+
+  it('同一目录打两次归档字节一致（归档不写 mtime）', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'packhub-pack-det-'));
+    mkdirSync(join(root, 'resources'), { recursive: true });
+    writeFileSync(join(root, 'resources', 'rules.md'), '# 规则\n', 'utf8');
+    writeFileSync(
+      join(root, 'packhub.yaml'),
+      manifest('demo/det', '1.0.0', `resources:
+  - id: rules
+    type: knowledge
+    source: ./resources/rules.md`),
+      'utf8',
+    );
+    const a = join(root, 'a.phub');
+    const b = join(root, 'b.phub');
+    await packArchive(root, { out: a });
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await packArchive(root, { out: b });
+    expect(readFileSync(a).equals(readFileSync(b))).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
 });

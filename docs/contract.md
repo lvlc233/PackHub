@@ -140,8 +140,8 @@ edits:
 3. 作者不写令牌：默认按 `kind + id` 推导，`provides` 只用于覆盖；`needs` 写**部件 id**，编译期解析成令牌。
 4. `{{parts.<id>.dir|file|entry|config}}` 只允许出现在 `checks.run` 与 `about`；编译成 §2 里的 `${layout.*}`。
 5. `https` 来源必须带 `integrity`，或 `build --fetch` 现算；`import` 保留作者写的摘要并校验。
-6. 意图编译成 §1 的 v0 清单与 §3 的锁；`build` 产出 `build/v0` 与 `.phub`。同一意图两次 build 的 `build/v0/*` 与 `build/stamp.json` 字节一致；`.phub` 带归档 mtime，不承诺可复现。
-7. **`edits` 是覆盖式修改**：`part` 指向部件 id，`file` / `at` / `nth` / `where` / `with` 与 v0 的 `modify` 同义（`with` 为文本替换、`null` 删除、对象并参数，对象只对 `mcp` / `command`）。编译成 v0 的 `modify`，原件不动；`import` 把 `modify` 映射回 `edits`。
+6. 意图编译成 §1 的 v0 清单与 §3 的锁；`build` 产出 `build/v0` 与 `.phub`。同一意图两次 build 的 `build/v0/*`、`build/stamp.json` 与 `.phub` 字节一致（归档不写 mtime）。
+7. **`edits` 是覆盖式修改**：`part` 指向部件 id，`file` / `at` / `nth` / `where` / `with` 与 v0 的 `modify` 同义（`with` 为文本替换、`null` 删除、对象并参数，对象只对 `mcp` / `command`）。字符串默认按正文写；只有以 `./` / `../` / `/` / 盘符 / UNC 开头（或形如 `scheme:` 且文件确实存在）才当路径读文件——`TODO:` / `Note:` / `https://…` 这类正文不会被误当路径。编译成 v0 的 `modify`，原件不动；`import` 把 `modify` 映射回 `edits`。
 8. `import` 只做它能做的：`install.exec` / `scenario` / 四种旧检查类型 / 被引用的 `vars` 显式拒绝；未知或推断的字段不静默映射。
 
 ## 1 Manifest（`packhub.dev/v0`）
@@ -400,7 +400,7 @@ registry 的索引，`search` / `install` / `update` 只读它。
 
 - **漂移段（`pal verify`）**：在已装目录里按 state 里的安装记录查磁盘现状——写过的文件/链接在不在、指令托管块、配置里登记的 MCP 条目（按计划的 `configPath` / `format`）、宿主侧 MCP 登记、`state` 目录、激活指针。不读清单，也不需要作者声明。
 - **自动派生**：检查段从计划自动生成——带 `integrity` 的 `write` 动作生成一条 `knowledge-integrity`；`--probe-mcp` 时每个 `register.mcp` 生成一条 `mcp-ready`。派生项排在作者 `verify` 项之后；`knowledge-integrity` 与作者写了同一 `resource` + `integrity` 的项不重复，`mcp-ready` 按 resource 去重。
-- **作者声明**：清单 `verify` 数组只写计划推不出来的检查——`command`（脚本 self-test）与 `scenario`（宿主语义，要真跑一次）。`file-exists` / `config-key` / `knowledge-integrity` / `mcp-ready` 已从 schema 删除，不再接受作者手写；`knowledge-integrity` / `mcp-ready` 仍由程序派生进报告。
+- **作者声明**：清单 `verify` 数组只写计划推不出来的检查——`command`（脚本 self-test）与 `scenario`（宿主语义，要真跑一次）。`file-exists` / `config-key` 仍接受但不再推荐手写；`knowledge-integrity` / `mcp-ready` 由程序派生进报告。作者面（意图）只写 `command` / `scenario`——这 4 种在 v0 里保留读兼容。
 - `scenario.harness` 是运行期注册的宿主 id，形状匹配 `^[a-z][a-z0-9-]*$`。schema 不静态列宿主名单；实际能选哪些由 kernel 的注册表决定，没注册的 id 在计划 / 检查期报错。
 - `pal install` 装后自动复核包含派生项（只读）；`publish` 门禁在干净目录里跑清单检查 + 派生段（不受装后只读子集的限制）。
 - `--probe-mcp` 只影响这一次检查：对计划里每个 MCP server 真发一次 `initialize`（stdio 起进程 / http 发请求），默认关闭。

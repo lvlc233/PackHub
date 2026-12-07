@@ -25,7 +25,7 @@ export {
 } from './check.ts';
 export { importV0, type ImportResult } from './import.ts';
 export { planIntent, verifyIntent, type PreviewOptions, type PreviewResult, type VerifyIntentResult } from './preview.ts';
-export { newPack, addPart, wirePart, editPart, removeEdit, explainPack, type NewPackOptions, type AddPartOptions, type EditPartOptions, type RemoveEditOptions, type MutationResult, type ExplainResult } from './scaffold.ts';
+export { newPack, addPart, wirePart, editPart, removeEdit, explainPack, describeEdit, type NewPackOptions, type AddPartOptions, type EditPartOptions, type RemoveEditOptions, type MutationResult, type ExplainResult } from './scaffold.ts';
 export {
   ingest,
   ingestScan,
@@ -50,6 +50,7 @@ export {
   type IntentCheck,
   type IntentCommand,
   type IntentDataDir,
+  type IntentEdit,
   type IntentPack,
   type IntentPart,
   type PartKind,

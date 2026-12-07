@@ -1,8 +1,8 @@
 // 意图文件的加载与结构校验：只回答「形状对不对」，来源存在性 / 接线在 compile.ts。
 // 每条错误必须能指到作者的 pack.yaml 的某一行；行号从 YAML 节点拿，不靠字符串搜索。
 
-import { readFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import { LineCounter, isMap, parseDocument, type Document } from 'yaml';
 import { AUTHOR_API_VERSION, PART_KINDS } from './types.ts';
 import type { Intent, IntentCheck, IntentCommand, IntentDataDir, IntentEdit, IntentPart, IntentPack } from './types.ts';
@@ -33,6 +33,19 @@ export interface LoadedIntent {
 }
 
 export function loadIntentFile(file: string): LoadedIntent {
+  // 缺文件是「前置条件错」，必须是 issue 而不是 ENOENT 异常：否则 explain/plan/verify
+  // 会落成运行失败（1）且 --json 拿不到任何输出（契约：清单类错 = 2，人读/JSON 同形）。
+  if (!existsSync(file)) {
+    const issues = new IssueList();
+    issues.error({
+      code: 'manifest-missing',
+      file: basename(file),
+      line: 1,
+      field: '',
+      message: `没有 pack.yaml：${resolve(file)}（先跑 packhub new）`,
+    });
+    return { intent: emptyIntent(), issues, line: () => 1, raw: '' };
+  }
   return parseIntent(readFileSync(file, 'utf8'), basename(file));
 }
 

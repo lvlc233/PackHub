@@ -126,4 +126,39 @@ describe('资源导入：落库与扫描', () => {
     expect(yaml).toContain('review');
     expect(yaml).toContain('guide');
   });
+
+  it('中文文件名推不出 id 时，--as 仍能导入', () => {
+    const dir = packWithParts('apiVersion: packhub.dev/author/v0\npack:\n  name: acme/ingest\n  version: "0.1.0"\nparts: []\n');
+    const source = join(tmp(), '中文资料.md');
+    writeFileSync(source, '# 中文资料\n\n正文\n', 'utf8');
+    const result = ingest({ dir, from: source, as: 'zh-doc', apply: true });
+    expect(result.ok).toBe(true);
+    expect(result.applied).toEqual(['zh-doc']);
+  });
+
+  it('包内中文文件名 + --as：不复制、from 保持包内路径', () => {
+    const dir = packWithParts('apiVersion: packhub.dev/author/v0\npack:\n  name: acme/ingest\n  version: "0.1.0"\nparts: []\n');
+    mkdirSync(join(dir, 'docs'), { recursive: true });
+    writeFileSync(join(dir, 'docs', '中文资料.md'), '# 中文资料\n\n正文\n', 'utf8');
+    const result = ingest({ dir, from: join(dir, 'docs', '中文资料.md'), as: 'zh-doc', apply: true });
+    expect(result.ok).toBe(true);
+    expect(result.applied).toEqual(['zh-doc']);
+    const yaml = readFileSync(join(dir, 'pack.yaml'), 'utf8');
+    expect(yaml).toContain('from: ./docs/中文资料.md');
+  });
+
+  it('两个包外中文文件不显式 --as：第二个落点冲突要报错，不能静默写部件', () => {
+    const dir = packWithParts('apiVersion: packhub.dev/author/v0\npack:\n  name: acme/ingest\n  version: "0.1.0"\nparts: []\n');
+    const outside = tmp();
+    const a = join(outside, '中文甲.md');
+    const b = join(outside, '中文乙.md');
+    writeFileSync(a, '# 甲\n', 'utf8');
+    writeFileSync(b, '# 乙\n', 'utf8');
+    const first = ingest({ dir, from: a, apply: true });
+    expect(first.ok).toBe(true);
+    const second = ingest({ dir, from: b, apply: true });
+    expect(second.ok).toBe(false);
+    expect(second.applied).toEqual([]);
+    expect(second.issues.some((issue) => issue.code === 'ingest-target-exists')).toBe(true);
+  });
 });

@@ -232,7 +232,9 @@ export function inspectSource(dir: string, source: string): { proposal?: IngestP
     transport = mcp.transport;
     if (mcp.args) args = mcp.args;
     title = basename(abs, extname(abs));
-    notes.push('MCP 的启动命令来自 mcp.json；导入后按需在 pack.yaml 里补 args');
+    // v0 / 作者编译都不接受本地 MCP（mcp 只认 npm: / https:），识别出来也必须在这里拒，
+    // 不能先复制进 resources/ 再让 compile 报错——那会留下半写入状态。
+    issues.push(issue('ingest-mcp-local', `本地 MCP 不能直接做成部件：mcp 只认 npm: 包或 https:// 地址（v1 不安装本地服务端脚本）。改用 packhub add mcp npm:<包>@<版本> 或 https:// 来源；这份 ${basename(configFile)} 可以先留在包里当资料/配置`));
   } else if (kind === 'command') {
     if (statSync(abs).isDirectory()) {
       const cmd = readCommandDir(abs);
@@ -245,7 +247,8 @@ export function inspectSource(dir: string, source: string): { proposal?: IngestP
       id = slug(basename(abs, ext));
       title = id;
       commands = [{ name: id, run: basename(abs), usage: id }];
-      notes.push('单文件命令按文件名推断入口；建议改成目录 + package.json bin');
+      // 编译要求命令部件指向目录；单文件脚本在这里就拒，别等复制完再报「命令要用目录」。
+      issues.push(issue('ingest-command-file', `单文件脚本不能直接做成命令部件：命令要指向目录（package.json 的 bin 或 index.mjs）。把 ${basename(abs)} 放进一个目录后再 add，或手动写 from: ./<目录>`));
     }
   } else if (kind === 'doc') {
     const text = readText(abs);
@@ -311,6 +314,12 @@ export function scanSources(packDir: string, source: string, depth = 0): IngestP
 }
 
 function applyProposal(dir: string, proposal: IngestProposal, fix: boolean, issues: AuthorIssue[]): string | undefined {
+  // 识别阶段已经判死（本地 MCP / 单文件命令）就不落任何盘：复制与写 pack.yaml 都不做。
+  if (proposal.issues.some((item) => item.severity === 'error')) return undefined;
+  if (proposal.copied && existsSync(join(dir, proposal.from.replace(/^\.\//, '')))) {
+    issues.push(issue('ingest-target-exists', `落点已存在：${proposal.from}；换一个 --as，或先删掉旧文件`));
+    return undefined;
+  }
   materialize(dir, proposal);
   if (fix) {
     for (const item of proposal.fixes) {
@@ -334,16 +343,27 @@ function applyProposal(dir: string, proposal: IngestProposal, fix: boolean, issu
 
 export function ingest(opts: IngestOptions): IngestResult {
   const dir = resolve(opts.dir);
-  const { proposal, issues } = inspectSource(dir, opts.from);
-  if (!proposal) return { ok: false, proposals: [], issues, applied: [] };
-  if (opts.as) proposal.id = slug(opts.as);
+  const inspected = inspectSource(dir, opts.from);
+  if (!inspected.proposal) return { ok: false, proposals: [], issues: inspected.issues, applied: [] };
+  const proposal = inspected.proposal;
+  // 显式给了 --as：id 由作者决定，不再因为「推不出 id」拒绝（中文文件名常见）
+  const issues = opts.as ? inspected.issues.filter((i) => i.code !== 'ingest-id') : inspected.issues;
+  proposal.issues = issues;
+  if (opts.as) {
+    proposal.id = slug(opts.as);
+    if (proposal.copied && proposal.source) {
+      const ext = statSync(proposal.source).isDirectory() ? '' : extname(proposal.source);
+      proposal.from = `./resources/${proposal.id}${ext}`;
+    }
+  }
   const allIssues = [...issues];
   const applied: string[] = [];
   if (opts.apply) {
     const id = applyProposal(dir, proposal, Boolean(opts.fix), allIssues);
     if (id) applied.push(id);
   }
-  return { ok: allIssues.every((i) => i.severity !== 'error'), proposals: [proposal], issues: allIssues, applied };
+  const ok = allIssues.every((i) => i.severity !== 'error') && (!opts.apply || applied.length > 0);
+  return { ok, proposals: [proposal], issues: allIssues, applied };
 }
 
 export function ingestScan(opts: ScanOptions): IngestResult {
@@ -352,6 +372,7 @@ export function ingestScan(opts: ScanOptions): IngestResult {
   const issues: AuthorIssue[] = [];
   const applied: string[] = [];
   if (proposals.length === 0) issues.push(issue('ingest-none', '这个目录里没有认得出的资源'));
+  for (const proposal of proposals) issues.push(...proposal.issues);
   if (opts.apply) {
     for (const proposal of proposals) {
       const id = applyProposal(dir, proposal, Boolean(opts.fix), issues);

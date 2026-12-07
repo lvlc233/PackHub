@@ -1,4 +1,4 @@
-﻿// check：materialize 到临时 v0 → 按 (宿主 × 目标) 真装 → L1 断言 → L2 读取依据 → 五档结论。
+// check：materialize 到临时 v0 → 按 (宿主 × 目标) 真装 → L1 断言 → L2 读取依据 → 五档结论。
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -77,6 +77,24 @@ const READ_EVIDENCE: Record<string, Partial<Record<Target, Partial<Record<PartKi
 
 export async function checkPack(opts: CheckOptions): Promise<CheckResult> {
   const hosts = opts.hosts && opts.hosts.length > 0 ? opts.hosts : (harnessIds() as HarnessId[]);
+  // 宿主名拼错不能变成「没有可检查的宿主」的假绿：先按注册表校验，未知宿主是输入错。
+  const known = new Set<string>(harnessIds());
+  const unknown = hosts.map(String).filter((host) => !known.has(host));
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      issues: [{
+        code: 'usage',
+        file: '',
+        line: 1,
+        field: 'host',
+        message: `未知宿主：${unknown.join('、')}（可选 ${[...known].join(' / ')}）`,
+        severity: 'error',
+      }],
+      notices: [],
+      hosts: [],
+    };
+  }
   const { result, cleanup } = await materializeTemp({ dir: opts.dir, ...(opts.fetch ? { fetch: true } : {}) });
   try {
     if (!result.ok || !result.v0Dir) {

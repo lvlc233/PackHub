@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { buildPlan, validateGraph, type HarnessId, type Issue, type Plan } from '@packhub/kernel';
+import { buildPlan, harnessIds, isHarnessId, validateGraph, type HarnessId, type Issue, type Plan } from '@packhub/kernel';
 import { applyPlan, verifyPack, type CheckResult } from '@packhub/runtime';
 import { loadIntentFile } from './intent.ts';
 import { compileIntent } from './compile.ts';
@@ -42,6 +42,20 @@ function toAuthorIssue(issue: Issue): AuthorIssue {
 /** 编译意图并按宿主算计划（不写盘）。 */
 export function planIntent(opts: PreviewOptions): PreviewResult {
   const dir = resolve(opts.dir);
+  // 宿主名是输入：拼错要按「参数错」报（命令层落 2 + JSON），不能靠 buildPlan 抛异常。
+  if (opts.harness !== undefined && !isHarnessId(opts.harness)) {
+    return {
+      issues: [{
+        code: 'usage',
+        file: 'pack.yaml',
+        line: 1,
+        field: 'harness',
+        message: `未知宿主：${String(opts.harness)}（可选 ${harnessIds().join(' / ')}；不写 = 平铺目录）`,
+        severity: 'error',
+      }],
+      notices: [],
+    };
+  }
   const loaded = loadIntentFile(join(dir, 'pack.yaml'));
   if (loaded.issues.errors.length > 0) return { issues: loaded.issues.errors, notices: [] };
   const compiled = compileIntent(loaded.intent, { dir, mode: 'check', line: loaded.line });

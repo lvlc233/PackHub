@@ -93,7 +93,7 @@ export async function packArchive(
   const out = opts.out ?? join(root, 'pack.phub');
   mkdirSync(dirname(out), { recursive: true });
   const unique = [...new Set(entries)];
-  await tar.c({ gzip: true, file: out, cwd: root, portable: true }, unique);
+  await tar.c({ gzip: true, file: out, cwd: root, portable: true, noMtime: true }, unique);
   return { file: out, entries: unique, bytes: statSync(out).size };
 }
 

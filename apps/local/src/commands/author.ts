@@ -2,13 +2,14 @@
 // 命令只解析参数、调 authoring、排版输出；判定逻辑都在 @packhub/authoring。
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { EXIT, command, json, problemRaw, say, stop } from '../emit.ts';
 import {
   addPart,
   build,
   checkPack,
   compareV0,
+  describeEdit,
   diffPack,
   editPart,
   explainPack,
@@ -25,18 +26,38 @@ import {
   type CheckResult,
   type AuthorIssue,
   type IngestProposal,
+  type IntentEdit,
   type PartKind,
 } from '@packhub/authoring';
 
 const KINDS = ['skill', 'mcp', 'doc', 'command', 'config'] as const;
 const KIND_LABEL: Record<string, string> = { skill: '技能', mcp: '工具服务', doc: '资料', command: '命令', config: '配置' };
 const API = {
+  new: 'packhub.dev/author-new/v0',
+  add: 'packhub.dev/author-add/v0',
+  wire: 'packhub.dev/author-wire/v0',
+  explain: 'packhub.dev/author-explain/v0',
   check: 'packhub.dev/author-check/v0',
   build: 'packhub.dev/author-build/v0',
+  plan: 'packhub.dev/author-plan/v0',
+  verify: 'packhub.dev/author-verify/v0',
   ship: 'packhub.dev/author-ship/v0',
   import: 'packhub.dev/author-import/v0',
   diff: 'packhub.dev/author-diff/v0',
+  edit: 'packhub.dev/author-edit/v0',
 };
+
+/**
+ * 退出码单点：清单/参数/前置条件错 = 2，动作/校验/外部失败 = 1。
+ * 按 issue code 分类；同一组 issues 在人读与 JSON 两种模式下都走这里，避免同错不同码。
+ */
+const RUNTIME_CODES = new Set(['check', 'require', 'verify', 'lock', 'compare', 'import', 'build']);
+
+function exitFor(issues: AuthorIssue[]): 1 | 2 {
+  const errors = issues.filter((issue) => issue.severity === 'error');
+  if (errors.length === 0) return EXIT.RUNTIME;
+  return errors.every((issue) => RUNTIME_CODES.has(issue.code)) ? EXIT.RUNTIME : EXIT.USAGE;
+}
 
 function fail(issues: AuthorIssue[], jsonMode: boolean, code: 1 | 2 = EXIT.RUNTIME, apiVersion = 'packhub.dev/author-cli/v0'): never {
   if (jsonMode) json({ apiVersion, ok: false, issues });
@@ -74,15 +95,29 @@ function list(value: unknown): string[] {
     .filter(Boolean);
 }
 
+/** 写完 pack.yaml 后重读 edits；调用方已经确认过文件可解析，读失败也降级成空数组。 */
+function readEdits(dir: string): IntentEdit[] {
+  try {
+    return loadIntentFile(join(dir, 'pack.yaml')).intent.edits ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export const newCommand = command({
   meta: { name: 'new', description: '新建一个整合包（写 pack.yaml 与 .gitignore）' },
   args: {
     name: { type: 'positional', required: true, description: 'owner/name' },
     dir: { type: 'positional', required: false, default: '.', description: '写到哪个目录' },
+    json: { type: 'boolean', default: false },
   },
   run({ args }) {
     const result = newPack({ name: String(args.name), dir: resolve(String(args.dir)) });
-    if (!result.ok) fail(result.issues, false, EXIT.USAGE);
+    if (!result.ok) fail(result.issues, Boolean(args.json), exitFor(result.issues), API.new);
+    if (args.json) {
+      json({ apiVersion: API.new, ok: true, file: result.file });
+      return;
+    }
     say(`创建 ${result.file}`);
     say('下一步：packhub add <路径>（自动识别资源），然后 packhub check');
   },
@@ -109,16 +144,17 @@ export const addCommand = command({
   },
   run({ args }) {
     const dir = resolve(String(args.dir));
+    const jsonMode = Boolean(args.json);
 
     if (args.scan) {
       const result = ingestScan({ dir, source: resolve(String(args.scan)), apply: Boolean(args.yes), fix: Boolean(args.fix) });
-      if (args.json) {
-        json({ ok: result.ok, proposals: result.proposals, applied: result.applied, issues: result.issues });
-        if (!result.ok) stop(EXIT.USAGE);
+      if (jsonMode) {
+        json({ apiVersion: API.add, ok: result.ok, proposals: result.proposals, applied: result.applied, issues: result.issues });
+        if (!result.ok) stop(exitFor(result.issues));
         return;
       }
       for (const proposal of result.proposals) printProposal(proposal);
-      if (!result.ok) fail(result.issues, false, EXIT.USAGE);
+      if (!result.ok) fail(result.issues, false, exitFor(result.issues), API.add);
       say(result.applied.length ? `已导入 ${result.applied.length} 个部件` : '未写入；加 --yes 写入');
       return;
     }
@@ -134,20 +170,20 @@ export const addCommand = command({
         fix: Boolean(args.fix),
         ...(args.as ? { as: String(args.as) } : {}),
       });
-      if (args.json) {
-        json({ ok: result.ok, proposals: result.proposals, applied: result.applied, issues: result.issues });
-        if (!result.ok) stop(EXIT.USAGE);
+      if (jsonMode) {
+        json({ apiVersion: API.add, ok: result.ok, proposals: result.proposals, applied: result.applied, issues: result.issues });
+        if (!result.ok) stop(exitFor(result.issues));
         return;
       }
       if (result.proposals[0]) printProposal(result.proposals[0]);
-      if (!result.ok) fail(result.issues, false, EXIT.USAGE);
+      if (!result.ok) fail(result.issues, false, exitFor(result.issues), API.add);
       say(result.applied.length ? `已导入 ${result.applied[0]}` : '未写入；加 --yes 写入');
       return;
     }
 
     const kind = first as PartKind;
-    if (!KINDS.includes(kind)) fail([{ code: 'usage', file: '', line: 1, field: 'kind', message: `不认识的部件种类：${kind}（可选 ${KINDS.join(' / ')}）`, severity: 'error' }], false, EXIT.USAGE);
-    if (!second) fail([{ code: 'usage', file: '', line: 1, field: 'from', message: '缺来源：给一个路径让系统识别，或写 <kind> <来源>', severity: 'error' }], false, EXIT.USAGE);
+    if (!KINDS.includes(kind)) fail([{ code: 'usage', file: '', line: 1, field: 'kind', message: `不认识的部件种类：${kind}（可选 ${KINDS.join(' / ')}）`, severity: 'error' }], jsonMode, EXIT.USAGE, API.add);
+    if (!second) fail([{ code: 'usage', file: '', line: 1, field: 'from', message: '缺来源：给一个路径让系统识别，或写 <kind> <来源>', severity: 'error' }], jsonMode, EXIT.USAGE, API.add);
     const commands = list(args.command).map((pair) => {
       const [name, run, usage] = pair.split('=');
       return { name: name ?? '', run: run ?? name ?? '', ...(usage ? { usage } : {}) };
@@ -165,7 +201,11 @@ export const addCommand = command({
       ...(args.needs ? { needs: list(args.needs) } : {}),
       ...(commands.length > 0 ? { commands } : {}),
     });
-    if (!result.ok) fail(result.issues, false, EXIT.USAGE);
+    if (!result.ok) fail(result.issues, jsonMode, exitFor(result.issues), API.add);
+    if (jsonMode) {
+      json({ apiVersion: API.add, ok: true, id: result.id, kind });
+      return;
+    }
     say(`+ ${result.id}（${KIND_LABEL[kind] ?? kind}）`);
     if (result.id) say(`  接线用部件 id：packhub wire <消费方> --needs ${result.id}`);
   },
@@ -189,10 +229,15 @@ export const wireCommand = command({
     consumer: { type: 'positional', required: true, description: '消费方部件 id' },
     needs: { type: 'string', required: true, description: '提供方部件 id，逗号分隔' },
     dir: { type: 'string', default: '.', description: 'Pack 目录' },
+    json: { type: 'boolean', default: false },
   },
   run({ args }) {
     const result = wirePart({ dir: resolve(String(args.dir)), consumer: String(args.consumer), needs: list(args.needs) });
-    if (!result.ok) fail(result.issues, false, EXIT.USAGE);
+    if (!result.ok) fail(result.issues, Boolean(args.json), exitFor(result.issues), API.wire);
+    if (args.json) {
+      json({ apiVersion: API.wire, ok: true, consumer: String(args.consumer), needs: list(args.needs) });
+      return;
+    }
     say(`已接线：${String(args.consumer)} 用到 ${list(args.needs).join('、')}`);
   },
 });
@@ -216,38 +261,46 @@ export const editCommand = command({
   },
   run({ args }) {
     const dir = resolve(String(args.dir));
+    const jsonMode = Boolean(args.json);
     if (args.list) {
       const loaded = loadIntentFile(`${dir}/pack.yaml`);
-      if (loaded.issues.errors.length > 0) fail(loaded.issues.errors, Boolean(args.json), EXIT.USAGE);
+      if (loaded.issues.errors.length > 0) fail(loaded.issues.errors, jsonMode, EXIT.USAGE, API.edit);
       const edits = loaded.intent.edits ?? [];
-      if (args.json) {
-        json({ ok: true, edits });
+      if (jsonMode) {
+        json({ apiVersion: API.edit, ok: true, edits });
         return;
       }
       if (edits.length === 0) say('没有覆盖修改');
-      edits.forEach((edit, index) => {
-        const target = [edit.part, edit.file, edit.at].filter(Boolean).join(' · ');
-        const value = edit.with === null ? '删除' : typeof edit.with === 'object' ? `并参数 ${JSON.stringify(edit.with)}` : `替换为 ${JSON.stringify(edit.with).slice(0, 60)}`;
-        say(`${index + 1}. ${target} → ${value}`);
-      });
+      edits.forEach((edit, index) => say(`${index + 1}. ${describeEdit(edit)}`));
       return;
     }
     if (args.remove) {
-      const result = removeEdit({ dir, index: Number(args.remove) });
-      if (!result.ok) fail(result.issues, false, EXIT.USAGE);
-      say(`已删除第 ${args.remove} 条修改`);
+      const index = Number(args.remove);
+      if (!Number.isInteger(index) || index < 1) {
+        fail([{ code: 'usage', file: '', line: 1, field: 'remove', message: `--remove 要写从 1 起的整数（现在是 ${String(args.remove)}）`, severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
+      }
+      const result = removeEdit({ dir, index });
+      if (!result.ok) fail(result.issues, jsonMode, EXIT.USAGE, API.edit);
+      if (jsonMode) {
+        json({ apiVersion: API.edit, ok: true, removed: index, edits: readEdits(dir) });
+        return;
+      }
+      say(`已删除第 ${index} 条修改`);
       return;
     }
     const part = args.part ? String(args.part) : '';
-    if (!part) fail([{ code: 'usage', file: '', line: 1, field: 'part', message: '要写被修改的部件 id（先 packhub explain 看有哪些）', severity: 'error' }], false, EXIT.USAGE);
+    if (!part) fail([{ code: 'usage', file: '', line: 1, field: 'part', message: '要写被修改的部件 id（先 packhub explain 看有哪些）', severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
     let value: string | null | Record<string, unknown>;
     if (args.delete) value = null;
-    else if (args['with-file']) value = readFileSync(resolve(String(args['with-file'])), 'utf8');
+    else if (args['with-file']) {
+      try { value = readFileSync(resolve(String(args['with-file'])), 'utf8'); }
+      catch (err) { fail([{ code: 'usage', file: '', line: 1, field: 'with-file', message: `读不了 --with-file：${(err as Error).message}`, severity: 'error' }], jsonMode, EXIT.USAGE, API.edit); }
+    }
     else if (args.patch) {
       try { value = JSON.parse(String(args.patch)) as Record<string, unknown>; }
-      catch (err) { fail([{ code: 'usage', file: '', line: 1, field: 'patch', message: `--patch 要是 JSON 对象：${(err as Error).message}`, severity: 'error' }], false, EXIT.USAGE); }
+      catch (err) { fail([{ code: 'usage', file: '', line: 1, field: 'patch', message: `--patch 要是 JSON 对象：${(err as Error).message}`, severity: 'error' }], jsonMode, EXIT.USAGE, API.edit); }
     } else if (args.with !== undefined) value = String(args.with);
-    else fail([{ code: 'usage', file: '', line: 1, field: 'with', message: '给 --with <文本>、--with-file <路径>、--patch <json> 或 --delete', severity: 'error' }], false, EXIT.USAGE);
+    else fail([{ code: 'usage', file: '', line: 1, field: 'with', message: '给 --with <文本>、--with-file <路径>、--patch <json> 或 --delete', severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
     const result = editPart({
       dir,
       part,
@@ -257,7 +310,11 @@ export const editCommand = command({
       ...(args.where ? { where: String(args.where) as 'replace' | 'before' | 'after' } : {}),
       with: value,
     });
-    if (!result.ok) fail(result.issues, false, EXIT.USAGE);
+    if (!result.ok) fail(result.issues, jsonMode, EXIT.USAGE, API.edit);
+    if (jsonMode) {
+      json({ apiVersion: API.edit, ok: true, id: result.id ?? part, edits: readEdits(dir) });
+      return;
+    }
     say(`已记录修改：${part}${args.at ? ` @ ${args.at}` : ''}（原件不动，build 时编译成 v0 的 modify）`);
   },
 });
@@ -269,9 +326,10 @@ export const explainCommand = command({
     json: { type: 'boolean', default: false },
   },
   run({ args }) {
+    const jsonMode = Boolean(args.json);
     const result = explainPack(resolve(String(args.dir)));
-    if (!result.ok) fail(result.issues, Boolean(args.json));
-    if (args.json) json({ ok: true, lines: result.lines });
+    if (!result.ok) fail(result.issues, jsonMode, exitFor(result.issues), API.explain);
+    if (jsonMode) json({ apiVersion: API.explain, ok: true, lines: result.lines, edits: result.edits });
     else for (const line of result.lines) say(line);
   },
 });
@@ -298,18 +356,21 @@ export const checkCommand = command({
       return;
     }
     const dir = resolve(String(args.dir));
+    const jsonMode = Boolean(args.json);
     const result = await checkPack({
       dir,
       ...(args.host ? { hosts: list(args.host) as never } : {}),
       ...(args.require ? { require: list(args.require) } : {}),
       ...(args.fetch ? { fetch: true } : {}),
     });
-    if (args.json) {
+    if (jsonMode) {
       json({ apiVersion: API.check, ok: result.ok, version: packVersion(dir), hosts: result.hosts, issues: result.issues });
-    } else {
+    } else if (result.hosts.length > 0) {
       printCheck(result);
+    } else {
+      for (const issue of result.issues) printIssue(issue);
     }
-    if (!result.ok) stop(EXIT.RUNTIME);
+    if (!result.ok) stop(exitFor(result.issues));
   },
 });
 
@@ -324,18 +385,30 @@ export const buildCommand = command({
   },
   async run({ args }) {
     const dir = resolve(String(args.dir));
+    const jsonMode = Boolean(args.json);
+    // --no-check 只跳过逐宿主真装；意图/计划校验（锚点、nth、冲突）不能被跳过，
+    // 否则 build 会产出一个到 pal install 才炸的包。
+    const planned = planIntent({ dir });
+    if (planned.issues.some((issue) => issue.severity === 'error')) {
+      fail(planned.issues, jsonMode, exitFor(planned.issues), API.build);
+    }
     if (args.check) {
       const checked = await checkPack({ dir, ...(args.fetch ? { fetch: true } : {}) });
       if (!checked.ok) {
-        if (args.json) json({ apiVersion: API.build, ok: false, issues: checked.issues });
+        if (jsonMode) json({ apiVersion: API.build, ok: false, issues: checked.issues });
         else printCheck(checked);
-        stop(EXIT.RUNTIME);
+        stop(exitFor(checked.issues));
       }
-      if (!args.json) say(`check：${summarize(checked)}；在 ${checked.hosts.length} 个宿主上检查过\n`);
+      if (!jsonMode) say(`check：${summarize(checked)}；在 ${checked.hosts.length} 个宿主上检查过\n`);
     }
-    const result = await build({ dir, ...(args.fetch ? { fetch: true } : {}), ...(args.reference ? { reference: true } : {}) });
-    if (!result.ok) fail(result.issues, Boolean(args.json));
-    if (args.json) {
+    let result;
+    try {
+      result = await build({ dir, ...(args.fetch ? { fetch: true } : {}), ...(args.reference ? { reference: true } : {}) });
+    } catch (err) {
+      fail([{ code: 'build', file: '', line: 1, field: '', message: (err as Error).message, severity: 'error' }], jsonMode, EXIT.RUNTIME, API.build);
+    }
+    if (!result.ok) fail(result.issues, jsonMode, exitFor(result.issues), API.build);
+    if (jsonMode) {
       json({
         apiVersion: API.build,
         ok: true,
@@ -361,14 +434,15 @@ export const planCommand = command({
     json: { type: 'boolean', default: false },
   },
   run({ args }) {
+    const jsonMode = Boolean(args.json);
     const result = planIntent({
       dir: resolve(String(args.dir)),
       ...(args.harness ? { harness: String(args.harness) as never } : {}),
     });
-    if (!result.plan) fail(result.issues, Boolean(args.json), EXIT.USAGE);
+    if (!result.plan) fail(result.issues, jsonMode, exitFor(result.issues), API.plan);
     const plan = result.plan;
-    if (args.json) {
-      json({ apiVersion: 'packhub.dev/author-plan/v0', ok: true, plan, issues: result.issues });
+    if (jsonMode) {
+      json({ apiVersion: API.plan, ok: true, plan, issues: result.issues });
       return;
     }
     for (const notice of result.notices) say(`· ${notice}`);
@@ -391,16 +465,17 @@ export const verifyCommand = command({
     json: { type: 'boolean', default: false },
   },
   async run({ args }) {
+    const jsonMode = Boolean(args.json);
     const result = await verifyIntent({
       dir: resolve(String(args.dir)),
       ...(args.harness ? { harness: String(args.harness) as never } : {}),
     });
-    if (args.json) {
-      json({ apiVersion: 'packhub.dev/author-verify/v0', ok: result.ok, planHash: result.plan?.planHash, results: result.results ?? [], issues: result.issues });
-      if (!result.ok) stop(EXIT.RUNTIME);
+    if (jsonMode) {
+      json({ apiVersion: API.verify, ok: result.ok, planHash: result.plan?.planHash, results: result.results ?? [], issues: result.issues });
+      if (!result.ok) stop(exitFor(result.issues));
       return;
     }
-    if (!result.plan) fail(result.issues, false, EXIT.USAGE);
+    if (!result.plan) fail(result.issues, false, exitFor(result.issues), API.verify);
     say(`计划 ${result.plan.planHash}`);
     const results = result.results ?? [];
     results.forEach((item, index) => {
@@ -412,7 +487,7 @@ export const verifyCommand = command({
     say(`${results.length} 项：${passed} 通过 / ${failed} 失败`);
     if (!result.ok) {
       for (const issue of result.issues) printIssue(issue);
-      stop(EXIT.RUNTIME);
+      stop(exitFor(result.issues));
     }
   },
 });
@@ -493,10 +568,11 @@ export const diffCommand = command({
     json: { type: 'boolean', default: false },
   },
   run({ args }) {
+    const jsonMode = Boolean(args.json);
     const result = diffPack(resolve(String(args.dir)));
-    if (!result.ok) fail(result.issues, Boolean(args.json));
-    if (args.json) {
-      json({ apiVersion: API.diff, ok: true, parts: result.parts, wiring: result.wiring, files: result.targets });
+    if (!result.ok) fail(result.issues, jsonMode, exitFor(result.issues), API.diff);
+    if (jsonMode) {
+      json({ apiVersion: API.diff, ok: true, parts: result.parts, wiring: result.wiring, files: result.targets, edits: result.edits });
       return;
     }
     say(`部件：+${result.parts.added.length} / -${result.parts.removed.length}`);
@@ -505,6 +581,10 @@ export const diffCommand = command({
     say(`接线：+${result.wiring.added.length} / -${result.wiring.removed.length}`);
     for (const edge of result.wiring.added) say(`  + ${edge}`);
     for (const edge of result.wiring.removed) say(`  - ${edge}`);
+    say(`覆盖修改：+${result.edits.added.length} / -${result.edits.removed.length} / ~${result.edits.changed.length}`);
+    for (const line of result.edits.added) say(`  + ${line}`);
+    for (const line of result.edits.removed) say(`  - ${line}`);
+    for (const line of result.edits.changed) say(`  ~ ${line}`);
   },
 });
 

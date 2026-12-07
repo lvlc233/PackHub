@@ -17,4 +17,9 @@ describe('applyAnchor 换行处理', () => {
     expect(result.ok).toBe(true);
     expect(result.ok && result.text).toContain('X');
   });
+
+  it('CRLF 原文 + LF 替换：不产生孤立 LF', () => {
+    const result = applyAnchor('a\r\n# 标题\r\nb\r\n', '# 标题', 'replace', 'X\nY');
+    expect(result).toEqual({ ok: true, text: 'a\r\nX\r\nY\r\n' });
+  });
 });

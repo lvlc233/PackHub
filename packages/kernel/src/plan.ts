@@ -198,7 +198,7 @@ export function buildPlan(
 
     const value = m.with;
     const where = m.where ?? 'replace';
-    const isPath = typeof value === 'string' && PACK_PATH_RE.test(value);
+    const isPath = typeof value === 'string' && isPackPath(value, packBase);
     const fileRel = m.file ? normalizeRel(m.file) : undefined;
     if (m.file && !fileRel) {
       issues.push({ code: ISSUE_CODES.modifyInvalid, severity: 'error', message: `${label}：file 必须是包内的相对路径：${m.file}` });
@@ -358,7 +358,7 @@ export function buildPlan(
   const contextText = (() => {
     const raw = manifest.context?.trim();
     if (!raw) return undefined;
-    if (!PACK_PATH_RE.test(raw)) return raw;
+    if (!isPackPath(raw, packBase)) return raw;
     const abs = resolve(packBase, raw.replace(/^\.\//, ''));
     if (abs !== packBase && !abs.startsWith(packBase + sep)) {
       issues.push({
@@ -679,8 +679,21 @@ function detectConflicts(actions: PlanAction[], harness: HarnessId | undefined):
   return issues;
 }
 
-/** `with` 是路径还是内联文本：只有 ./ ../ 或带 scheme 的才算路径。 */
-const PACK_PATH_RE = /^(\.\.?\/|[a-z][a-z0-9+.-]*:)/i;
+/**
+ * `with` / `context` 是路径还是内联文本。
+ *
+ * 只认显式包内路径：`./`、`../`、POSIX 绝对、盘符、UNC。历史清单里可能写成
+ * `scheme:` 形式（旧注释说 scheme 也算路径），但作者面的 `--with` 常以「TODO:」「Note:」
+ * 开头——按 scheme 一律当路径会把正文读成文件（issue: modify-source-missing）。
+ * 折中：scheme 形式只有包内真的存在这个文件时才算路径，其余按内联文本。
+ */
+const EXPLICIT_PACK_PATH_RE = /^(\.\.?[\\/]|\/|[A-Za-z]:[\\/]|\\\\)/;
+const LEGACY_SCHEME_PATH_RE = /^[a-z][a-z0-9+.-]*:\//i;
+
+function isPackPath(value: string, packBase: string): boolean {
+  if (EXPLICIT_PACK_PATH_RE.test(value)) return true;
+  return LEGACY_SCHEME_PATH_RE.test(value) && existsSync(resolve(packBase, value));
+}
 
 /**
  * route 模式的通用 shim：argv 是 `<模块> <函数> <参数…>`，
@@ -787,8 +800,10 @@ function nearestHeading(lines: string[], index: number): string | undefined {
 
 /** 替换内容自带结尾换行时，按行切开不要多出空行。 */
 function splitBlock(text: string, eol: string): string[] {
-  const body = text.endsWith(eol) ? text.slice(0, -eol.length) : text;
-  return body.split(eol);
+  // 替换文本的换行可能与原文不同（CRLF 原文 + LF 文件）：统一按行切，再由调用方用原文 eol 拼回
+  const normalized = text.replace(/\r\n/g, '\n');
+  const body = normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized;
+  return body.split('\n');
 }
 
 /** 给宿主的指路块：这个包提供了什么、文件在哪。不描述步骤。 */
