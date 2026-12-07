@@ -325,6 +325,11 @@ body.editing-mode .topbar .wordmark { opacity: .55; }
 .focus-body .code:focus { outline: none; }
 .focus-body .gutter { padding: var(--s5) var(--s2) var(--s5) var(--s4); text-align: right; font-family: var(--mono); font-size: 12px; line-height: 1.75; color: var(--ink-4); user-select: none; overflow: hidden; white-space: pre; min-width: 44px; }
 .focus-body .preview { border-left: 1px solid var(--hairline); background: var(--raised); overflow: auto; padding: var(--s5) var(--s6); max-height: none; }
+.focus-body .preview.hidden-preview { display: none; }
+.focus-bar .fsaved.failed { color: var(--danger); }
+body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
+body.editing-mode .sidebar:hover, body.editing-mode .sidebar:focus-within { opacity: .75; }
+.focus-bar .fpath { color: var(--ink); font-weight: 500; }
 .focus-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 0 var(--s4); height: 34px; border-top: 1px solid var(--hairline); font-size: 12px; color: var(--ink-3); background: var(--chrome); }
 
 .row.updated { background: var(--select); }

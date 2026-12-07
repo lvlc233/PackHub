@@ -49,6 +49,7 @@ export function mount(parent: HTMLElement, options: MountOptions) {
     }),
   });
   return {
+    dom: view.dom,
     destroy: () => view.destroy(),
     value: () => view.state.doc.toString(),
     focus: () => view.focus(),

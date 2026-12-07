@@ -13,6 +13,7 @@ import {
   checkPack,
   compileIntent,
   editPart,
+  hashText,
   ingest,
   loadIntentFile,
   planIntent,
@@ -69,6 +70,10 @@ const TEXT_EXT = new Set(['.md', '.txt', '.json', '.yaml', '.yml', '.mjs', '.cjs
 const ROOT_PLAIN = new Set(['readme.md', 'license', 'license.md', 'changelog.md', 'contributing.md', 'security.md']);
 const ENTRY_FILES = ['index.mjs', 'index.js', 'index.cjs', 'main.py', 'run.sh', 'run.ps1'];
 
+function isPackYaml(rel: string): boolean {
+  const abs = resolve(packDir, rel);
+  return abs.toLowerCase() === resolve(packDir, 'pack.yaml').toLowerCase();
+}
 function safeRel(rel: string): string | null {
   if (!rel || isAbsolute(rel)) return null;
   const abs = resolve(packDir, rel);
@@ -287,11 +292,13 @@ function state() {
     ...(part.commands ? { commands: part.commands } : {}),
   }));
   let built: { version: string; at: string } | null = null;
+  let dirty = false;
   const stamp = join(packDir, 'build', 'stamp.json');
   if (existsSync(stamp)) {
     try {
-      const value = JSON.parse(readFileSync(stamp, 'utf8')) as { version?: string; at?: string };
+      const value = JSON.parse(readFileSync(stamp, 'utf8')) as { version?: string; at?: string; intentHash?: string };
       built = { version: String(value.version ?? ''), at: String(value.at ?? '') };
+      if (value.intentHash) dirty = value.intentHash !== hashText(readFileSync(join(packDir, 'pack.yaml'), 'utf8'));
     } catch { built = null; }
   }
   const { nodes } = scanTree();
@@ -301,7 +308,7 @@ function state() {
       name: intent.pack.name, title: intent.pack.title ?? intent.pack.name,
       about: intent.about ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
     },
-    parts, edits: intent.edits ?? [], built, preview: preview(), nodes,
+    parts, edits: intent.edits ?? [], built, dirty, preview: preview(), nodes,
     remotes: (intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
     issues: loaded.issues.errors,
   };
@@ -336,7 +343,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/fs/write' && req.method === 'POST') {
       const input = await body(req);
       const rel = String(input.path ?? '');
-      if (rel.replace(/^\.\//, '') === 'pack.yaml' || rel.replace(/^\.\//, '').startsWith('pack.yaml')) return fail(res, 400, 'fs-protected', 'pack.yaml 只能走 /api/intent/write');
+      if (isPackYaml(rel)) return fail(res, 400, 'fs-protected', 'pack.yaml 只能走 /api/intent/write');
       const abs = safeRel(rel);
       if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
       const existed = existsSync(abs);
@@ -357,7 +364,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/fs/mkdir' && req.method === 'POST') {
       const input = await body(req);
       const rel = String(input.path ?? '');
-      if (rel.replace(/^\.\//, '') === 'pack.yaml' || rel.replace(/^\.\//, '').startsWith('pack.yaml')) return fail(res, 400, 'fs-protected', '不能建这个路径');
+      if (isPackYaml(rel)) return fail(res, 400, 'fs-protected', '不能建这个路径');
       const abs = safeRel(rel);
       if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
       if (existsSync(abs) && !statSync(abs).isDirectory()) return fail(res, 409, 'fs-exists', `已有同名文件：${rel}`);

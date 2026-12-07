@@ -8,7 +8,7 @@ const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,          // {type:'part'|'plain', id?, path?}
-  text: '', draft: null, tab: 'edit', previewOn: false,
+  text: '', origin: '', draft: null, tab: 'edit', previewOn: false,
   dirty: false,
   expanded: new Set(),
   filter: '',
@@ -255,7 +255,7 @@ function mountEditor() {
   const host = document.querySelector('[data-editor]');
   if (!host || !window.PackHubEditor || !S.open) return;
   const key = editorKey();
-  if (cm && key === S.editorKey) return; // 同一文件同一视图，不重建，保住撤销历史
+  if (cm && key === S.editorKey && host.contains(cm.dom)) return; // 同一文件且宿主还在，不重建
   if (cm) { cm.destroy(); cm = null; }
   const isPlain = S.open.type === 'plain';
   const part = isPlain ? null : partOf(S.open.id);
@@ -342,9 +342,9 @@ function focusView() {
     </div>
     <div class="focus-body ${S.previewOn && canPreview ? 'split' : ''}">
       <div class="source"><div class="cm-host" data-editor></div></div>
-      ${S.previewOn && canPreview ? '<div class="preview" data-preview aria-label="预览"></div>' : ''}
+      ${canPreview ? `<div class="preview ${S.previewOn ? '' : 'hidden-preview'}" data-preview aria-label="预览"></div>` : ''}
     </div>
-    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? '叠加修改 · 原件不动' : '直接改文件'} · 自动保存 · Esc 返回</span></div>
+    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? '叠加修改 · 原件不动' : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
   </div>`;
 }
 
@@ -402,6 +402,7 @@ async function refresh(notice) {
   S.parts = data.parts || [];
   S.edits = data.edits || [];
   S.built = data.built;
+  S.dirty = !!data.dirty;
   S.preview = data.preview || { content: '', files: [] };
   S.issues = data.issues || [];
   if (S.expanded.size === 0) for (const n of S.nodes) if (n.type === 'dir') S.expanded.add(n.path);
@@ -420,7 +421,10 @@ async function openPart(id) {
   S.tab = 'edit';
   S.relation = false;
   const file = part.files && part.files[0];
-  S.text = file ? file.text : '';
+  const key = file ? file.path : '';
+  const edit = S.edits.find((e) => e.part === id && (key ? e.file === key : !e.file));
+  S.origin = file ? file.text : '';
+  S.text = edit && typeof edit.with === 'string' ? edit.with : S.origin;
   render();
   requestAnimationFrame(() => cm?.focus());
 }
@@ -431,6 +435,7 @@ async function openPlain(path) {
   destroyEditor();
   S.open = { type: 'plain', path };
   S.text = data.text;
+  S.origin = data.text;
   S.draft = null;
   S.relation = false;
   render();
@@ -441,7 +446,10 @@ async function leaveEditor() {
   const last = S.open && S.open.type === 'part' ? S.open.id : '';
   closePopover();
   clearTimeout(saveTimer);
-  if (S.draft !== null) await saveOpen(true); // 离开前把草稿落盘，不静默丢
+  if (S.draft !== null) {
+    const saved = await saveOpen(true);
+    if (!saved) { toast('保存失败，先别离开', true); return; } // 失败就留在编辑面，草稿不丢
+  }
   destroyEditor();
   S.open = null;
   S.draft = null;
@@ -481,7 +489,9 @@ function diffLines(before, after) {
 /* ---------- 保存 ---------- */
 let saveSeq = 0;
 async function saveOpen(silent) {
-  if (!S.open) return;
+  if (!S.open) return true;
+  const savedEl = document.querySelector('[data-saved]');
+  if (savedEl) { savedEl.textContent = '保存中…'; savedEl.classList.remove('failed'); }
   const target = S.open.type === 'part' ? `part:${S.open.id}` : `plain:${S.open.path}`;
   const seq = ++saveSeq;
   const part = S.open.type === 'part' ? partOf(S.open.id) : null;
@@ -489,25 +499,38 @@ async function saveOpen(silent) {
   const body = S.draft === null ? parsed.body : S.draft;
   const full = parsed.prefix + body;
   let result;
-  if (part && part.mode === 'overlay') {
-    const file = isDirPart(part) && part.files && part.files[0] ? part.files[0].path : undefined;
-    result = await api('/api/edit', { method: 'POST', body: JSON.stringify({ part: part.id, ...(file ? { file } : {}), with: full }) });
-  } else {
-    const path = part ? (part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2)) : S.open.path;
-    result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: full }) });
+  try {
+    if (part && part.mode === 'overlay') {
+      const file = isDirPart(part) && part.files && part.files[0] ? part.files[0].path : undefined;
+      result = await api('/api/edit', { method: 'POST', body: JSON.stringify({ part: part.id, ...(file ? { file } : {}), with: full }) });
+    } else {
+      const path = part
+        ? (isDirPart(part) && part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2))
+        : S.open.path;
+      result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: full }) });
+    }
+  } catch (err) {
+    if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
+    toast((err && err.message) || '保存失败', true);
+    return false;
   }
-  if (seq !== saveSeq) return; // 迟到的响应不覆盖更新的内容
-  if (!(result.status === 200 && result.data.ok)) { toast(result.data.issues?.[0]?.message || '保存失败', true); return; }
+  if (seq !== saveSeq) return true; // 迟到的响应不覆盖更新的内容
+  if (!(result.status === 200 && result.data.ok)) {
+    const message = result.data.issues?.[0]?.message || '保存失败';
+    if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
+    toast(message, true);
+    return false;
+  }
   const current = S.open ? (S.open.type === 'part' ? `part:${S.open.id}` : `plain:${S.open.path}`) : '';
-  if (current !== target) return; // 已经切到别的文件，不把旧内容写进新状态
+  if (current !== target) return true; // 已经切到别的文件，不把旧内容写进新状态
   S.text = full;
   if (S.draft === body) S.draft = null;
   S.dirty = true;
   if (S.open.type === 'part') { S.lastEdited = S.open.id; S.lastEditedAt = Date.now(); }
-  const saved = document.querySelector('[data-saved]');
-  if (saved) saved.textContent = S.draft === null ? '已保存' : '未保存';
-  if (silent) return;
+  if (savedEl) { savedEl.textContent = S.draft === null ? '已保存' : '未保存'; savedEl.classList.remove('failed'); }
+  if (silent) return true;
   await refresh('已保存');
+  return true;
 }
 
 let saveTimer = null;
@@ -561,7 +584,7 @@ function newFilePopover(kind, anchor) {
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
 
-  if (event.target.closest('[data-pack-root]')) { S.open = null; S.relation = false; render(); return; }
+  if (event.target.closest('[data-pack-root]')) { if (S.open) { await leaveEditor(); return; } S.relation = false; render(); return; }
   const treeNode = event.target.closest('[data-path]');
   if (treeNode) {
     const path = treeNode.dataset.path;
@@ -579,7 +602,7 @@ document.addEventListener('click', async (event) => {
   if (plain) { await openPlain(plain.dataset.plain); return; }
   if (event.target.closest('[data-save]')) { await saveOpen(); return; }
   if (event.target.closest('[data-tab]')) { S.tab = event.target.closest('[data-tab]').dataset.tab; render(); return; }
-  if (event.target.closest('[data-relation-toggle]')) { S.relation = !S.relation; render(); return; }
+  if (event.target.closest('[data-relation-toggle]')) { S.relation = !S.relation; renderRelation(); return; }
   if (event.target.closest('[data-relation-close]')) { S.relation = false; render(); return; }
   if (event.target.closest('[data-toggle-mode]')) {
     const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
@@ -624,7 +647,18 @@ document.addEventListener('click', async (event) => {
     if (kind === 'build') { shipPopover(fix); return; }
   }
   if (event.target.closest('[data-back]')) { await leaveEditor(); return; }
-  if (event.target.closest('[data-preview-toggle]')) { S.previewOn = !S.previewOn; render(); return; }
+  if (event.target.closest('[data-preview-toggle]')) {
+    S.previewOn = !S.previewOn;
+    const bodyEl = document.querySelector('.focus-body');
+    const previewEl = document.querySelector('[data-preview]');
+    bodyEl?.classList.toggle('split', S.previewOn);
+    previewEl?.classList.toggle('hidden-preview', !S.previewOn);
+    if (previewEl) previewEl.innerHTML = mdRender(S.draft === null ? docFromState() : S.draft);
+    const btn = event.target.closest('[data-preview-toggle]');
+    if (btn) btn.textContent = S.previewOn ? '只看源码' : '预览';
+    cm?.focus();
+    return;
+  }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
     const registry = ($('#ship-registry').value || '').trim();
@@ -681,7 +715,7 @@ document.addEventListener('keydown', async (event) => {
     return;
   }
   if (event.key === 'Escape') {
-    if (document.querySelector('.cm-search')) return; // 让编辑器自己关搜索面板
+    if (event.target.closest('.cm-editor') || document.querySelector('.cm-search')) return; // 编辑器内的 Esc 不退出
     closePopover();
     if (S.relation) { S.relation = false; render(); return; }
     if (S.open) { await leaveEditor(); return; }
