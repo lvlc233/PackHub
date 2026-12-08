@@ -391,6 +391,30 @@ function versionsPage() {
   return `<div class="page"><div class="hero"><h1>版本</h1><p class="tagline">发布即打一个版本；这里是记录，也能回到某一版。</p></div>
     <section class="section"><div class="section-head"><h2>记录</h2><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div><div id="versions" class="versions">读版本…</div></section></div>`;
 }
+async function openPacksSheet() {
+  const { data } = await api('/api/packs');
+  const packs = data.packs || [];
+  S.sheetOpen = true;
+  const sheet = document.querySelector('#sheet');
+  sheet.hidden = false;
+  document.querySelector('#sheet-panel').innerHTML = `<div class="packs-view">
+    <div class="packs-head"><h2>切换包</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
+    <div class="pack-list">${packs.map((p) => `<button type="button" class="pack-row ${p.dir === data.current ? 'on' : ''}" data-pack-open="${esc(p.dir)}">
+      <span class="pack-title">${esc(p.title || p.name || '（读不到）')}</span>
+      <span class="pack-meta">${p.exists ? `v${esc(p.version || '?')} · ${esc(p.name || '')}` : '目录不存在或不是包'}</span>
+      <span class="pack-dir mono">${esc(p.dir)}</span>
+    </button>`).join('') || '<div class="attr-hint">还没有打开过包。</div>'}</div>
+    <div class="packs-foot">
+      <div class="field"><span>打开目录</span><input class="input" id="pack-dir" placeholder="C:\\…\\my-pack" /></div>
+      <div class="row"><button class="btn btn-ghost" type="button" data-pack-open-dir>打开</button></div>
+      <div class="packs-sep">新建包</div>
+      <div class="field"><span>名字（owner/name）</span><input class="input" id="pack-name" placeholder="acme/my-pack" /></div>
+      <div class="field"><span>标题</span><input class="input" id="pack-title" /></div>
+      <div class="field"><span>一句话</span><input class="input" id="pack-about" /></div>
+      <div class="row"><button class="btn btn-primary" type="button" data-pack-create>创建</button></div>
+    </div>
+  </div>`;
+}
 function openImport() {
   S.sheetOpen = true;
   const sheet = document.querySelector('#sheet');
@@ -1188,6 +1212,41 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
+  if (event.target.closest('[data-packs]')) { await openPacksSheet(); return; }
+  const packRow = event.target.closest('[data-pack-open]');
+  if (packRow) {
+    const { data } = await api('/api/packs/open', { method: 'POST', body: JSON.stringify({ dir: packRow.dataset.packOpen }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '打不开这个包', true); return; }
+    closeImport();
+    S.open = null;
+    S.page = 'edit';
+    await refresh('已切换包');
+    return;
+  }
+  if (event.target.closest('[data-pack-open-dir]')) {
+    const dir = (document.querySelector('#pack-dir').value || '').trim();
+    if (!dir) return toast('先填目录');
+    const { data } = await api('/api/packs/open', { method: 'POST', body: JSON.stringify({ dir }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '打不开这个包', true); return; }
+    closeImport();
+    S.open = null;
+    S.page = 'edit';
+    await refresh('已打开');
+    return;
+  }
+  if (event.target.closest('[data-pack-create]')) {
+    const name = (document.querySelector('#pack-name').value || '').trim();
+    const title = (document.querySelector('#pack-title').value || '').trim();
+    const about = (document.querySelector('#pack-about').value || '').trim();
+    if (!name) return toast('先填包名', true);
+    const { data } = await api('/api/packs/create', { method: 'POST', body: JSON.stringify({ name, title, about }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '创建失败', true); return; }
+    closeImport();
+    S.open = null;
+    S.page = 'edit';
+    await refresh('已创建');
+    return;
+  }
   if (event.target.closest('[data-import-any]')) { S.importKind = ''; S.importQuery = ''; openImport(); return; }
   const libAdd = event.target.closest('[data-lib-add]');
   if (libAdd) {

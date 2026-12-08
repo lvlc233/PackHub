@@ -582,3 +582,18 @@ body.editing-mode .topbar-attr { display: none; }
 .sheet[hidden] { display: none; }
 .sheet-panel { width: min(900px, calc(100vw - 48px)); max-height: min(720px, calc(100vh - 64px)); overflow: auto; background: var(--raised); border-radius: 14px; box-shadow: 0 30px 80px -30px rgba(23, 24, 27, .45); }
 .sheet-panel .import-view { padding: 24px 28px; max-width: none; }
+
+/* 切换包 */
+.packs-btn { margin-left: 10px; border: 1px solid var(--hairline); background: var(--chrome); color: var(--ink-2); border-radius: 6px; font-size: 12px; padding: 3px 9px; cursor: pointer; }
+.packs-view { padding: 22px 28px 26px; display: grid; gap: 14px; }
+.packs-head { display: flex; align-items: center; justify-content: space-between; }
+.packs-head h2 { margin: 0; font-size: 18px; }
+.pack-list { display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.pack-row { display: grid; gap: 2px; text-align: left; border: 1px solid var(--hairline); background: var(--canvas); border-radius: 8px; padding: 8px 10px; cursor: pointer; font: inherit; }
+.pack-row:hover { border-color: var(--hairline-strong); }
+.pack-row.on { border-color: var(--ink-2); }
+.pack-title { font-size: 13px; color: var(--ink); }
+.pack-meta { font-size: 11px; color: var(--ink-3); }
+.pack-dir { font-size: 10px; color: var(--ink-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.packs-foot { display: grid; gap: 8px; border-top: 1px solid var(--hairline); padding-top: 12px; }
+.packs-sep { font-size: 11px; color: var(--ink-4); }

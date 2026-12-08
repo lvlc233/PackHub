@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   addPart,
@@ -18,6 +18,7 @@ import {
   ingest,
   inspectSource,
   loadIntentFile,
+  newPack,
   planIntent,
   removeEdit,
   shipPack,
@@ -28,9 +29,35 @@ import {
 
 const ROOT = process.cwd();
 const APP_DIR = join(ROOT, 'apps', 'packhub-workbench', 'app');
-const packDir = resolve(process.argv[2] ?? join(ROOT, 'tmp', 'workbench-pack'));
+let packDir = resolve(process.argv[2] ?? join(ROOT, 'tmp', 'workbench-pack'));
 const PORT = Number(process.env.WORKBENCH_PORT ?? 4520);
 const LIBRARY = resolve(process.env.PACKHUB_LIBRARY ?? join(ROOT, 'tmp', 'library'));
+const STUDIO_STATE = resolve(process.env.PACKHUB_STUDIO_STATE ?? join(homedir(), '.packhub', 'studio.json'));
+
+function readRecents(): string[] {
+  try {
+    const raw = JSON.parse(readFileSync(STUDIO_STATE, 'utf8')) as { recent?: unknown };
+    return Array.isArray(raw.recent) ? raw.recent.filter((d): d is string => typeof d === 'string') : [];
+  } catch { return []; }
+}
+function writeRecents(list: string[]): void {
+  mkdirSync(dirname(STUDIO_STATE), { recursive: true });
+  writeFileSync(STUDIO_STATE, `${JSON.stringify({ recent: list.slice(0, 10) }, null, 2)}\n`, 'utf8');
+}
+function rememberPack(dir: string): void {
+  const list = readRecents().filter((d) => d !== dir);
+  list.unshift(dir);
+  writeRecents(list);
+}
+rememberPack(packDir);
+function packInfo(dir: string): { dir: string; exists: boolean; name?: string; title?: string; version?: string } {
+  const file = join(dir, 'pack.yaml');
+  if (!existsSync(file)) return { dir, exists: false };
+  try {
+    const loaded = loadIntentFile(file);
+    return { dir, exists: true, name: loaded.intent.pack.name, title: loaded.intent.pack.title ?? loaded.intent.pack.name, version: loaded.intent.pack.version };
+  } catch { return { dir, exists: false }; }
+}
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -540,6 +567,41 @@ const server = createServer(async (req, res) => {
       } catch (err) {
         return fail(res, 500, 'fork-failed', `复制失败：${(err as Error).message}`);
       }
+      return;
+    }
+    if (url.pathname === '/api/packs' && req.method === 'GET') {
+      const recents = readRecents();
+      const packs = [packDir, ...recents.filter((d) => d !== packDir)].map(packInfo);
+      json(res, 200, { ok: true, current: packDir, packs });
+      return;
+    }
+    if (url.pathname === '/api/packs/open' && req.method === 'POST') {
+      const input = await body(req);
+      const dir = resolve(String(input.dir ?? ''));
+      if (!existsSync(join(dir, 'pack.yaml'))) return fail(res, 400, 'pack-missing', '这个目录里没有 pack.yaml');
+      packDir = dir;
+      rememberPack(dir);
+      json(res, 200, { ok: true, current: packDir });
+      return;
+    }
+    if (url.pathname === '/api/packs/create' && req.method === 'POST') {
+      const input = await body(req);
+      const name = String(input.name ?? '').trim();
+      if (!name.includes('/')) return fail(res, 400, 'usage', '包名要写成 owner/name');
+      const dir = resolve(String(input.dir ?? '') || join(ROOT, 'tmp', name.split('/').pop() ?? 'pack'));
+      const created = newPack({ name, dir });
+      if (!created.ok) return json(res, 422, { ok: false, issues: created.issues });
+      const title = String(input.title ?? '').trim();
+      const about = String(input.about ?? '').trim();
+      if (title || about) {
+        updateIntent(dir, (intent) => {
+          if (title) intent.pack.title = title;
+          if (about) intent.about = about;
+        });
+      }
+      packDir = dir;
+      rememberPack(dir);
+      json(res, 200, { ok: true, current: packDir });
       return;
     }
     if (url.pathname === '/api/state' && req.method === 'GET') { json(res, 200, state()); return; }
