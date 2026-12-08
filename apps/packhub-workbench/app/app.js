@@ -331,6 +331,10 @@ function mountEditor() {
     onCursor(line, column) {
       if (posEl) posEl.textContent = `行 ${line} · 列 ${column}`;
     },
+    onSave() {
+      clearTimeout(saveTimer);
+      saveOpen(true).then((ok) => { if (ok) toast('已保存'); });
+    },
   });
 }
 function destroyEditor() {

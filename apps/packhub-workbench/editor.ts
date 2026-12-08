@@ -28,6 +28,7 @@ export interface MountOptions {
   original?: string | null;
   onChange: (value: string) => void;
   onCursor?: (line: number, column: number) => void;
+  onSave?: () => void;
 }
 
 export function mount(parent: HTMLElement, options: MountOptions) {
@@ -42,7 +43,7 @@ export function mount(parent: HTMLElement, options: MountOptions) {
         highlightActiveLineGutter(),
         drawSelection(),
         history(),
-        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab, { key: 'Mod-s', run: () => { options.onSave?.(); return true; } }]),
         EditorView.lineWrapping,
         language(options.language),
         diff.of(diffExtension(options.original ?? null)),
