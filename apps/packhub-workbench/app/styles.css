@@ -12,9 +12,9 @@
   --hairline-strong: #c4bcae;
 
   --ink: #17181b;
-  --ink-2: #4d5057;
-  --ink-3: #82858c;
-  --ink-4: #b4b6bb;
+  --ink-2: #3f4249;
+  --ink-3: #6b6f77;
+  --ink-4: #9a9ea5;
 
   --action: #191a1d;
   --action-hover: #000;
@@ -367,3 +367,9 @@ body.editing-mode .sidebar:hover, body.editing-mode .sidebar:focus-within { opac
 .import-preview { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
 .import-preview .hit { padding: 6px 8px; background: var(--chrome); border-radius: 6px; }
 .import-preview .bad { color: var(--danger); }
+
+/* 技能目录内的文件条 */
+.file-strip { display: flex; gap: 4px; padding: 6px var(--s4); border-bottom: 1px solid var(--hairline); background: var(--chrome); overflow-x: auto; }
+.file-strip button { border: 0; background: transparent; color: var(--ink-3); font-family: var(--mono); font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.file-strip button:hover { color: var(--ink); }
+.file-strip button.on { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgba(23,24,27,.08); }

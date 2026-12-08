@@ -16,6 +16,7 @@ const S = {
   sideMode: 'structure',
   importPath: '',
   importKind: '',
+  activeFile: '',
   lastEdited: '',
   lastEditedAt: 0,
   saveFailed: false,
@@ -277,7 +278,7 @@ function mountEditor() {
   if (cm) { cm.destroy(); cm = null; }
   const isPlain = S.open.type === 'plain';
   const part = isPlain ? null : partOf(S.open.id);
-  const path = isPlain ? S.open.path : (isDirPart(part) && part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2));
+  const path = isPlain ? S.open.path : (isDirPart(part) && S.activeFile ? `${part.from.slice(2)}/${S.activeFile}` : part.from.slice(2));
   const doc = S.draft === null ? docFromState() : S.draft;
   const posEl = document.querySelector('[data-pos]');
   const previewEl = document.querySelector('[data-preview]');
@@ -340,13 +341,18 @@ function renderCanvas() {
 function focusView() {
   const isPlain = S.open.type === 'plain';
   const part = isPlain ? null : partOf(S.open.id);
-  const path = isPlain ? S.open.path : (isDirPart(part) && part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2));
-  const raw = isPlain ? S.text : (part.files && part.files[0] ? part.files[0].text : '');
+  const files = isPlain ? [] : (part.files || []);
+  const active = isPlain ? S.open.path : (S.activeFile || (files[0] ? files[0].path : ''));
+  const path = isPlain ? S.open.path : (isDirPart(part) && active ? `${part.from.slice(2)}/${active}` : part.from.slice(2));
+  const raw = isPlain ? S.text : (files.find((f) => f.path === active) ? files.find((f) => f.path === active).text : '');
   const parsed = isPlain ? { attrs: [], body: S.text } : frontmatter(raw);
   const draft = S.draft === null ? parsed.body : S.draft;
   const lang = langOf(path);
   const overlay = part ? part.mode === 'overlay' : false;
   const canPreview = lang === 'Markdown';
+  const strip = files.length > 1
+    ? `<div class="file-strip">${files.map((f) => `<button type="button" data-file-tab="${esc(f.path)}" class="${f.path === active ? 'on' : ''}">${esc(f.path)}</button>`).join('')}</div>`
+    : '';
   return `<div class="focus">
     <div class="focus-bar">
       <button class="back" type="button" data-back>← 包</button>
@@ -359,6 +365,7 @@ function focusView() {
         ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>' : ''}
       </div>
     </div>
+    ${strip}
     <div class="focus-body ${S.previewOn && canPreview ? 'split' : ''}">
       <div class="source"><div class="cm-host" data-editor></div></div>
       ${canPreview ? `<div class="preview ${S.previewOn ? '' : 'hidden-preview'}" data-preview aria-label="预览"></div>` : ''}
@@ -440,7 +447,8 @@ async function openPart(id) {
   S.tab = 'edit';
   S.relation = false;
   const file = part.files && part.files[0];
-  const key = file ? file.path : '';
+  S.activeFile = isDirPart(part) && file ? file.path : '';
+  const key = S.activeFile;
   const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
   S.origin = file ? file.text : '';
   S.text = edit && typeof edit.with === 'string' ? edit.with : S.origin;
@@ -524,11 +532,11 @@ async function saveOpen(silent) {
       // pack.yaml 只能走 intent 接口：先编译校验，失败不写盘
       result = await api('/api/intent/write', { method: 'POST', body: JSON.stringify({ text: full }) });
     } else if (part && part.mode === 'overlay') {
-      const file = isDirPart(part) && part.files && part.files[0] ? part.files[0].path : undefined;
+      const file = isDirPart(part) && S.activeFile ? S.activeFile : undefined;
       result = await api('/api/edit', { method: 'POST', body: JSON.stringify({ part: part.id, ...(file ? { file } : {}), with: full }) });
     } else {
       const path = part
-        ? (isDirPart(part) && part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2))
+        ? (isDirPart(part) && S.activeFile ? `${part.from.slice(2)}/${S.activeFile}` : part.from.slice(2))
         : S.open.path;
       result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: full }) });
     }
@@ -681,6 +689,22 @@ document.addEventListener('click', async (event) => {
     if (kind === 'about') { metaPopover('about', fix); return; }
     if (kind === 'parts') { newFilePopover('file', fix); return; }
     if (kind === 'build') { shipPopover(fix); return; }
+  }
+  const fileTab = event.target.closest('[data-file-tab]');
+  if (fileTab) {
+    const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
+    if (part) {
+      const nextPath = fileTab.dataset.fileTab;
+      const file = (part.files || []).find((f) => f.path === nextPath);
+      const edit = [...S.edits].reverse().find((e) => e.part === part.id && e.file === nextPath);
+      S.activeFile = nextPath;
+      S.text = edit && typeof edit.with === 'string' ? edit.with : (file ? file.text : '');
+      S.draft = null;
+      destroyEditor();
+      render();
+      requestAnimationFrame(() => cm?.focus());
+    }
+    return;
   }
   if (event.target.closest('[data-back]')) { await leaveEditor(); return; }
   if (event.target.closest('[data-discard]')) {
