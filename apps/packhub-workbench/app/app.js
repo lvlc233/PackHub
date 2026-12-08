@@ -37,6 +37,31 @@ const S = {
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const METRIC_KEY = 'packhub-metrics';
+function track(name, extra = {}) {
+  try {
+    const list = JSON.parse(localStorage.getItem(METRIC_KEY) || '[]');
+    list.push({ name, at: Date.now(), ...extra });
+    localStorage.setItem(METRIC_KEY, JSON.stringify(list.slice(-1000)));
+  } catch { /* 私密模式就不记 */ }
+}
+function metricsSummary() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(METRIC_KEY) || '[]'); } catch { list = []; }
+  const count = (n) => list.filter((e) => e.name === n).length;
+  const durations = list.filter((e) => e.name === 'publish_ok' && Number(e.ms)).map((e) => Number(e.ms)).sort((a, b) => a - b);
+  const median = durations.length ? durations[Math.floor(durations.length / 2)] : 0;
+  return {
+    opens: count('app_open'), packs: count('pack_open'), edits: count('edit_open'),
+    imports: count('import_ok'), saveFails: count('save_fail'),
+    publishes: count('publish_ok'), publishFails: count('publish_fail'),
+    restores: count('restore_ok'), forks: count('fork_ok'), medianPublishMs: median,
+  };
+}
+window.packhubMetrics = metricsSummary;
+track('app_open');
+
+
 function toast(message, error) {
   const el = $('#toast');
   el.textContent = message;
@@ -424,6 +449,20 @@ async function openPacksSheet() {
     </div>
   </div>`;
 }
+function openMetricsSheet() {
+  const m = metricsSummary();
+  const fmt = (ms) => (ms ? `${(ms / 1000).toFixed(1)}s` : '—');
+  S.sheetOpen = true;
+  const sheet = document.querySelector('#sheet');
+  sheet.hidden = false;
+  document.querySelector('#sheet-panel').innerHTML = `<div class="packs-view">
+    <div class="packs-head"><h2>指标</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
+    <div class="status-grid">
+      ${[['打开 Studio', m.opens], ['打开包', m.packs], ['进编辑', m.edits], ['导入', m.imports], ['保存失败', m.saveFails], ['发布成功', m.publishes], ['发布失败', m.publishFails], ['切回', m.restores], ['开副本', m.forks]].map(([k, v]) => `<div class="status-row"><span class="what">${k}</span><span class="val">${v}</span></div>`).join('')}
+      <div class="status-row"><span class="what">发布中位耗时</span><span class="val">${fmt(m.medianPublishMs)}</span></div>
+    </div>
+  </div>`;
+}
 function openImport() {
   S.sheetOpen = true;
   const sheet = document.querySelector('#sheet');
@@ -444,7 +483,7 @@ function homePage() {
     <div class="home-hero">
       <h1>Pack Studio</h1>
       <p class="tagline">把团队的规矩做成 agent 能装的包。</p>
-      <div class="home-actions"><button class="btn btn-primary" type="button" data-packs>打开 / 新建包</button></div>
+      <div class="home-actions"><button class="btn btn-primary" type="button" data-packs>打开 / 新建包</button><button class="btn btn-ghost" type="button" data-metrics>指标</button></div>
     </div>
     <div class="home-recent">
       <div class="home-recent-head"><h2>最近</h2><span class="section-note">${recent.length} 个</span></div>
@@ -558,134 +597,6 @@ return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-
     </div>
     <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? '叠加修改 · 原件不动' : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
   </div>`;
-}
-
-/* ---------- 关系 ---------- */
-function renderRelation() {
-  const panel = $('#relation');
-  const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
-  if (!S.relation) { panel.hidden = true; document.body.classList.remove('relation-open'); return; }
-  panel.hidden = false;
-  document.body.classList.add('relation-open');
-  const pack = S.pack;
-  const field = (label, key, value) => `<label class="attr-row"><span>${label}</span><input class="input" data-attr="${key}" value="${esc(value ?? '')}" /></label>`;
-  const needs = part ? (part.needs || []) : [];
-  const broken = needs.filter((id) => !partOf(id));
-  const others = part ? S.parts.filter((p) => p.id !== part.id) : [];
-  const packPanel = `
-    <section class="insp-section">
-      <h4>这个包</h4>
-      <div class="attr-line"><span>标题</span><b>${esc(pack.title)}</b></div>
-      <div class="attr-line"><span>标识</span><b class="mono">${esc(pack.name)}</b></div>
-      <div class="attr-line"><span>版本</span><b>${esc(pack.version)}</b></div>
-      <div class="attr-line"><span>可见性</span><b>${esc(pack.visibility)}</b></div>
-      <div class="attr-line"><span>资源</span><b>${S.parts.length}</b></div>
-    </section>
-    <section class="insp-section">
-      <h4>发布信息</h4>
-      <div class="attr-hint">版本、可见性、许可证、主页、关键词都在「发布」里填；标题和一句话直接在包页上改。</div>
-    </section>
-    <section class="insp-section">
-      <h4>版本</h4>
-      <div id="versions" class="versions">读版本…</div>
-    </section>
-    <div class="insp-footer"><button class="btn btn-ghost btn-small" type="button" data-open-yaml>打开 pack.yaml</button></div>`;
-  const resourcePanel = `
-    <section class="insp-section">
-      <h4>标识</h4>
-      <div class="attr-line"><span>id</span><b>${esc(part ? part.id : '')}</b></div>
-      <div class="attr-line"><span>类型</span><b>${esc(part ? ROLE[part.kind] || part.kind : '')}</b></div>
-      <div class="attr-line"><span>位置</span><b class="mono">${esc(part ? part.from : '')}</b></div>
-      <div class="attr-line"><span>保存</span><b>${part && part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
-    </section>
-    <section class="insp-section">
-      <h4>能力</h4>
-      <div class="attr-line"><span>给出</span><b>${part && (part.provides || []).length ? part.provides.join('、') : '—'}</b></div>
-    </section>
-    <section class="insp-section">
-      <h4>接线</h4>
-      <div class="rel-cols">
-        <div class="rel-col">
-          <h5>它给出</h5>
-          ${part && (part.provides || []).length ? part.provides.map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
-        </div>
-        <div class="rel-col">
-          <h5>它索取</h5>
-          ${needs.length ? needs.map((id) => `<div class="rel-item need ${partOf(id) ? '' : 'broken'}">${esc(id)}<button class="icon-btn" type="button" data-remove-need="${esc(id)}" aria-label="断开">×</button></div>`).join('') : '<div class="rel-empty">还没有接线</div>'}
-        </div>
-      </div>
-      ${broken.length ? `<div class="rel-broken">接不上：${broken.map(esc).join('、')}（这个包里没有它）</div>` : ''}
-      <div class="rel-add">
-        <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
-      </div>
-      <label class="attr-row inspector-toggle"><span>缺依赖时跳过</span><input type="checkbox" data-part-optional="${esc(part ? part.id : '')}" ${part && part.optional ? 'checked' : ''} /></label>
-      <div class="attr-hint">勾上后：这个资源缺依赖时跳过，不卡住整个包</div>
-    </section>`;
-  const head = document.querySelector('.relation-head span');
-  if (head) head.textContent = part ? '关系' : '包信息';
-  $('#relation-body').innerHTML = part ? resourcePanel : packPanel;
-  if (!part) loadVersions();
-}
-
-function cmpVersion(a, b) {
-  const pa = String(a).split('.').map(Number);
-  const pb = String(b).split('.').map(Number);
-  for (let i = 0; i < 3; i += 1) {
-    const x = pa[i] || 0;
-    const y = pb[i] || 0;
-    if (x !== y) return y - x;
-  }
-  return 0;
-}
-async function loadVersions() {
-  const box = document.querySelector('#versions');
-  if (!box) return;
-  const { data } = await api('/api/versions');
-  if (!data.ok) { box.textContent = '读不到版本'; return; }
-  const commitVersions = new Set((data.git || []).map((c) => c.version));
-  const items = [
-    ...(data.registry || []).map((v) => ({ type: 'published', version: v })),
-    ...(data.git || []).map((c) => ({ type: 'commit', version: c.version || '', hash: c.hash, short: c.short, date: c.date, subject: c.subject })),
-  ].sort((a, b) => cmpVersion(a.version, b.version) || (a.type === 'published' ? -1 : 1));
-  const rows = items.map((it) => {
-    if (it.type === 'published') {
-      return `<div class="ver-row"><div class="ver-main"><span class="mono">v${esc(it.version)}</span><span class="ver-sub">已发布</span></div></div>`;
-    }
-    const subject = it.subject.startsWith('snapshot before restore') ? '切回前快照' : it.subject;
-    return `<div class="ver-row">
-      <div class="ver-main"><span class="mono">${it.version ? `v${esc(it.version)} · ` : ''}${esc(it.short)}</span><span class="ver-sub">${esc(it.date)} · ${esc(subject)}</span></div>
-      <div class="ver-actions">
-        <button class="btn btn-ghost btn-small" type="button" data-version-view="${esc(it.hash)}">查看</button>
-        <button class="btn btn-primary btn-small" type="button" data-version-fork="${esc(it.hash)}">以它为起点</button>
-        <button class="btn btn-ghost btn-small" type="button" data-restore="${esc(it.hash)}" title="会先自动快照当前工作区">切回</button>
-      </div>
-    </div>`;
-  }).join('');
-  box.innerHTML = rows || `<div class="attr-hint">${data.tracked ? '这个包里还没有提交，也还没有发布版本。' : '这个包不在 git 仓库里，也还没有发布版本。'}</div>`;
-}
-
-async function openVersions(anchor) {
-  openPopover(`<h3>版本</h3><div id="versions" class="versions">读版本…</div>`, anchor);
-  await loadVersions();
-}
-
-/* ---------- 原件浮层 ---------- */
-function renderOrigin() {
-  const panel = $('#origin');
-  if (!S.originOpen || !S.open) { panel.hidden = true; return; }
-  const part = S.open.type === 'part' ? partOf(S.open.id) : null;
-  const path = !part
-    ? S.open.path
-    : (isDirPart(part) && S.activeFile ? `${part.from.slice(2)}/${S.activeFile}` : part.from.slice(2));
-  panel.hidden = false;
-  const current = S.draft === null ? S.text : S.draft;
-  const lines = diffLines(S.origin || '', current || '')
-    .filter(([sign]) => sign !== '+')
-    .map(([sign, text]) => `<span class="${sign === '-' ? 'changed' : ''}">${esc(text)}</span>`)
-    .join('\n');
-  panel.innerHTML = `<div class="origin-head"><span>原件 · 只读</span><span class="mono">${esc(path)}</span><button class="icon-btn" type="button" data-origin-close aria-label="关闭">×</button></div>
-    <div class="origin-legend">高亮 = 与你的版本不同</div>
-    <pre class="origin-body">${lines || esc(S.origin || '（原件为空）')}</pre>`;
 }
 
 /* ---------- 状态 ---------- */
@@ -1062,7 +973,6 @@ document.addEventListener('click', async (event) => {
   if (plain) { await openPlain(plain.dataset.plain); return; }
   if (event.target.closest('[data-save]')) { await saveOpen(); return; }
   if (event.target.closest('[data-tab]')) { S.tab = event.target.closest('[data-tab]').dataset.tab; render(); return; }
-  if (event.target.closest('[data-open-yaml]')) { S.relation = false; renderRelation(); await openPlain('pack.yaml'); return; }
   if (event.target.closest('[data-versions]')) { await openVersions(event.target.closest('[data-versions]')); return; }
   if (event.target.closest('[data-publish]')) { await shipPopover(event.target.closest('[data-publish]')); return; }
   if (event.target.closest('[data-origin]')) {
@@ -1138,20 +1048,8 @@ document.addEventListener('click', async (event) => {
     S.draft = null;
     S.relation = false;
     await refresh(`已切回 v${data.version ?? ''}`);
-    if (S.relation) renderRelation();
-    return;
+       return;
   }
-  if (event.target.closest('[data-relation-toggle]') || event.target.closest('[data-inspector]')) { S.originOpen = false; renderOrigin(); S.relation = !S.relation; renderRelation(); return; }
-  if (event.target.closest('[data-meta-save]')) {
-    const values = {};
-    document.querySelectorAll('[data-attr]').forEach((el) => { values[el.dataset.attr] = el.value; });
-    if (typeof values.keywords === 'string') values.keywords = values.keywords.split(',').map((k) => k.trim()).filter(Boolean);
-    const { data } = await api('/api/meta', { method: 'POST', body: JSON.stringify(values) });
-    await refresh(data.ok ? '属性已保存' : (data.issues?.[0]?.message || '保存失败'));
-    return;
-  }
-  if (event.target.closest('[data-relation-close]')) { S.relation = false;
-  S.originOpen = false; render(); return; }
   if (event.target.closest('[data-toggle-mode]')) {
     const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
     if (!part) return;
@@ -1283,8 +1181,6 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     await refresh();
     return;
   }
-  if (event.target.closest('[data-origin-toggle]')) { S.relation = false; renderRelation(); S.originOpen = !S.originOpen; renderOrigin(); return; }
-  if (event.target.closest('[data-origin-close]')) { S.originOpen = false; renderOrigin(); return; }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
     const version = ($('#ship-version').value || '').trim();
@@ -1304,12 +1200,12 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const recordError = data.record && data.record.error ? ` · 版本记录失败：${data.record.error}` : '';
     if (data.ok) closePopover();
     await refresh(data.ok ? `已发布 v${version}${install}${recordError}` : (data.issues?.[0]?.message || '发布失败'));
-    if (S.relation) renderRelation();
-    return;
+       return;
   }
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
   if (event.target.closest('[data-packs]')) { await openPacksSheet(); return; }
+  if (event.target.closest('[data-metrics]')) { openMetricsSheet(); return; }
   const packRow = event.target.closest('[data-pack-open]');
   if (packRow) {
     const { data } = await api('/api/packs/open', { method: 'POST', body: JSON.stringify({ dir: packRow.dataset.packOpen }) });
@@ -1325,6 +1221,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     if (!dir) return toast('先填目录');
     const { data } = await api('/api/packs/open', { method: 'POST', body: JSON.stringify({ dir }) });
     if (!data.ok) { toast(data.issues?.[0]?.message || '打不开这个包', true); return; }
+    track('pack_open', { dir });
     closeImport();
     S.open = null;
     S.page = 'edit';
@@ -1338,6 +1235,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     if (!name) return toast('先填包名', true);
     const { data } = await api('/api/packs/create', { method: 'POST', body: JSON.stringify({ name, title, about }) });
     if (!data.ok) { toast(data.issues?.[0]?.message || '创建失败', true); return; }
+    track('pack_open', { dir: data.current });
     closeImport();
     S.open = null;
     S.page = 'edit';
