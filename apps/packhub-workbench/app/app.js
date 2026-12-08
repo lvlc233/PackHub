@@ -8,7 +8,7 @@ const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,    // {type:'part'|'plain', id?, path?}
-  text: '', origin: '', draft: null, tab: 'edit', originOpen: false, saveError: '',
+  text: '', origin: '', draft: null, tab: 'edit', originOpen: false, saveError: '', lastFile: null,
   dirty: false,
   expanded: new Set(),
   filter: '',
@@ -487,8 +487,7 @@ function renderStatus() {
     const lang = langOf(path);
     const part = S.open.type === 'part' ? partOf(S.open.id) : null;
     const overlay = part ? part.mode === 'overlay' : false;
-    main.innerHTML = `<button class="back" type="button" data-back>← 包</button>
-      <span class="fpath">${esc(path)}</span>
+    main.innerHTML = `<span class="fpath">${esc(path)}</span>
       <span class="flang">${lang}</span>
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <span class="spacer"></span>
@@ -572,6 +571,7 @@ async function openPartFile(id, path) {
   const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
   S.origin = file ? file.text : '';
   S.text = edit && typeof edit.with === 'string' ? edit.with : S.origin;
+  S.lastFile = { type: 'part', id, activeFile: key };
   rememberOpen();
   S.expandedParts.add(id);
   setSideTab('files');
@@ -586,6 +586,7 @@ async function openPlain(path) {
   S.open = { type: 'plain', path };
   S.text = data.text;
   S.origin = data.text;
+  S.lastFile = { type: 'plain', path };
   S.selectedDir = '';
   rememberOpen();
   S.draft = null;
@@ -835,7 +836,14 @@ document.addEventListener('click', async (event) => {
   }
   const sideBtn = event.target.closest('[data-side]');
   if (sideBtn) {
-    setSideTab(sideBtn.dataset.side);
+    const tab = sideBtn.dataset.side;
+    if (tab === 'library' && S.open) { await leaveEditor(); setSideTab('library'); return; }
+    if (tab === 'files' && !S.open && S.lastFile) {
+      if (S.lastFile.type === 'part') await openPartFile(S.lastFile.id, S.lastFile.activeFile || '');
+      else await openPlain(S.lastFile.path);
+      return;
+    }
+    setSideTab(tab);
     return;
   }
   const treePath = event.target.closest('[data-path]');
