@@ -471,3 +471,6 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .diff-line.del pre { color: var(--danger); text-decoration: line-through; opacity: .75; }
 .diff-line.add { background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .diff-line.add pre { color: var(--ok); }
+
+.cm-diff-add { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.cm-diff-delmark { display: inline-block; margin: 0 6px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px; color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); vertical-align: 1px; }
