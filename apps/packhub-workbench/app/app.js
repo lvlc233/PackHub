@@ -414,15 +414,41 @@ function importView() {
   </div>`;
 }
 
+function libraryBoard() {
+  const q = String(S.importQuery || '').toLowerCase();
+  const items = (S.library || []).filter((i) => !q || i.id.toLowerCase().includes(q) || String(i.source || '').toLowerCase().includes(q));
+  if (!items.length) return '<div class="empty">资源库是空的。添加一个文件夹或文件。</div>';
+  const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
+  return groups.map(([kind, label]) => {
+    const list = items.filter((i) => i.kind === kind);
+    if (!list.length) return '';
+    return `<div class="lib-group"><div class="lib-head">${label} · ${list.length}</div>
+      ${list.map((i) => {
+        const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
+        return `<div class="lib-card">
+          <div class="lib-card-main">
+            <span class="lib-name">${esc(i.id)}</span>
+            <span class="lib-meta">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.map((u) => esc(u)).join('、')}` : '还没被任何包用'}</span>
+            <span class="lib-source mono" title="${esc(i.source || '')}">${esc(i.source || '资源库')}</span>
+          </div>
+          <div class="lib-card-actions">
+            <button class="btn btn-ghost btn-small" type="button" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '用进当前包'}</button>
+            <button class="btn btn-ghost btn-small" type="button" data-lib-remove="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">移除</button>
+          </div>
+        </div>`;
+      }).join('')}</div>`;
+  }).join('');
+}
+
 function libraryPage() {
   const entry = S.fromHome;
   return `<div class="page">
     <div class="hero">${entry ? '<div class="entry-back"><button class="btn btn-ghost btn-small" type="button" data-home>← 起点</button></div>' : ''}<h1>资源</h1><p class="tagline">${entry ? '这台机器上能拿到的资源。' : '包里的资源，和能拿到的资源。'}</p></div>
     ${entry ? '' : `<section class="section"><div class="section-head"><h2>包内资源</h2><span class="section-note">${S.parts.length} 个</span></div>
     <div class="resources">${resourceRows() || '<div class="empty">还没有资源。</div>'}</div></section>`}
-    <section class="section"><div class="section-head"><h2>资源库</h2><span class="section-note">${(S.library || []).length} 个</span></div>
-    <input id="import-search" class="input" type="search" placeholder="搜资源" value="${esc(S.importQuery)}" />
-    <div class="lib-list">${libraryGroups('', S.importQuery) || '<div class="attr-hint">资源库是空的，或没有匹配。</div>'}</div></section></div>`;
+    <section class="section"><div class="section-head"><h2>资源库</h2><button class="btn btn-ghost btn-small" type="button" data-lib-add-open>添加资源</button></div>
+    <input id="import-search" class="input" type="search" placeholder="搜资源或来源" value="${esc(S.importQuery)}" />
+    <div class="lib-board">${libraryBoard()}</div></section></div>`;
 }
 function versionsPage() {
   return `<div class="page"><div class="hero"><h1>版本</h1><p class="tagline">发布即打一个版本；这里是记录，也能回到某一版。</p></div>
@@ -1251,6 +1277,45 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     return;
   }
   if (event.target.closest('[data-import-any]')) { S.importKind = ''; S.importQuery = ''; openImport(); return; }
+  if (event.target.closest('[data-lib-add-open]')) {
+    S.sheetOpen = true;
+    const sheet = document.querySelector('#sheet');
+    sheet.hidden = false;
+    document.querySelector('#sheet-panel').innerHTML = `<div class="packs-view">
+      <div class="packs-head"><h2>添加资源</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
+      <div class="field"><span>目录或文件路径</span><input class="input" id="lib-add-path" placeholder="C:\\…\\my-skill" /></div>
+      <div class="attr-hint">会复制进资源库，不改原目录。</div>
+      <div class="row"><button class="btn btn-primary" type="button" data-lib-add-go>添加</button></div>
+    </div>`;
+    setTimeout(() => document.querySelector('#lib-add-path')?.focus(), 30);
+    return;
+  }
+  if (event.target.closest('[data-lib-add-go]')) {
+    const path = (document.querySelector('#lib-add-path').value || '').trim();
+    if (!path) return toast('先填路径', true);
+    const { data } = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ path }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '添加失败', true); return; }
+    closeImport();
+    await refresh('已加入资源库');
+    return;
+  }
+  const libRemove = event.target.closest('[data-lib-remove]');
+  if (libRemove) {
+    const id = libRemove.dataset.libRemove;
+    const kind = libRemove.dataset.libKind;
+    openPopover(`<h3>从资源库移除 ${esc(id)}？</h3>
+      <div class="attr-hint">只删资源库里的这一份，包里的不受影响。</div>
+      <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-lib-remove-go="${esc(id)}" data-lib-kind="${esc(kind)}">移除</button></div>`, libRemove);
+    return;
+  }
+  if (event.target.closest('[data-lib-remove-go]')) {
+    const el = event.target.closest('[data-lib-remove-go]');
+    const { data } = await api('/api/library/remove', { method: 'POST', body: JSON.stringify({ id: el.dataset.libRemoveGo, kind: el.dataset.libKind }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '移除失败', true); return; }
+    closePopover();
+    await refresh('已移除');
+    return;
+  }
   const libAdd = event.target.closest('[data-lib-add]');
   if (libAdd) {
     const id = libAdd.dataset.libAdd;

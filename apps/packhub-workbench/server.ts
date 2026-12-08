@@ -5,7 +5,7 @@
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
@@ -119,7 +119,7 @@ function toRel(abs: string): string {
 }
 
 // ---------- 资源库（用户自己的资源） ----------
-interface LibraryItem { kind: string; id: string; path: string; name: string; description: string }
+interface LibraryItem { kind: string; id: string; path: string; name: string; description: string; source?: string; addedAt?: string; usedBy?: string[] }
 
 function describeSource(abs: string): string {
   const candidates = [join(abs, 'SKILL.md'), join(abs, 'README.md'), abs];
@@ -147,6 +147,31 @@ function describeSource(abs: string): string {
   return '';
 }
 
+function libraryMetaFile(): string { return join(LIBRARY, '.packhub-library.json'); }
+function readLibraryMeta(): Record<string, { source?: string; addedAt?: string }> {
+  try { return JSON.parse(readFileSync(libraryMetaFile(), 'utf8')); } catch { return {}; }
+}
+function writeLibraryMeta(meta: Record<string, { source?: string; addedAt?: string }>): void {
+  mkdirSync(LIBRARY, { recursive: true });
+  writeFileSync(libraryMetaFile(), `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+}
+function libraryUsage(): Map<string, string[]> {
+  const usage = new Map<string, string[]>();
+  const packs = [packDir, ...readRecents()];
+  for (const dir of packs) {
+    try {
+      const loaded = loadIntentFile(join(dir, 'pack.yaml'));
+      const label = loaded.intent.pack.title ?? loaded.intent.pack.name;
+      for (const part of loaded.intent.parts ?? []) {
+        const key = `${part.kind}:${part.id}`;
+        const list = usage.get(key) ?? [];
+        if (!list.includes(label)) list.push(label);
+        usage.set(key, list);
+      }
+    } catch { /* 不是包就跳过 */ }
+  }
+  return usage;
+}
 function scanLibrary(): LibraryItem[] {
   const items: LibraryItem[] = [];
   if (!existsSync(LIBRARY)) return items;
@@ -174,7 +199,9 @@ function scanLibrary(): LibraryItem[] {
     }
   };
   walk(LIBRARY, 0);
-  return items;
+  const meta = readLibraryMeta();
+  const usage = libraryUsage();
+  return items.map((item) => ({ ...item, ...(meta[`${item.kind}:${item.id}`] ?? {}), usedBy: usage.get(`${item.kind}:${item.id}`) ?? [] }));
 }
 
 // ---------- 目录树与推导 ----------
@@ -555,6 +582,42 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   try {
     if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { ok: true, items: scanLibrary() }); return; }
+    if (url.pathname === '/api/library/add' && req.method === 'POST') {
+      const input = await body(req);
+      const source = resolve(String(input.path ?? ''));
+      if (!existsSync(source)) return fail(res, 400, 'library-source', '这个路径不存在');
+      const inspected = inspectSource(LIBRARY, source);
+      const proposal = inspected.proposal;
+      if (!proposal) return fail(res, 400, 'library-add', inspected.issues[0]?.message || '认不出这个资源');
+      const ext = statSync(source).isDirectory() ? '' : extname(source);
+      const rel = proposal.kind === 'skill' ? `skills/${proposal.id}`
+        : proposal.kind === 'command' ? `commands/${proposal.id}`
+          : proposal.kind === 'doc' ? `docs/${proposal.id}.md`
+            : `config/${proposal.id}${ext}`;
+      const dest = join(LIBRARY, rel);
+      if (existsSync(dest)) return fail(res, 409, 'library-exists', '资源库里已经有同名资源');
+      mkdirSync(dirname(dest), { recursive: true });
+      cpSync(source, dest, { recursive: true });
+      const meta = readLibraryMeta();
+      meta[`${proposal.kind}:${proposal.id}`] = { source, addedAt: new Date().toISOString() };
+      writeLibraryMeta(meta);
+      json(res, 200, { ok: true, item: { kind: proposal.kind, id: proposal.id, path: dest } });
+      return;
+    }
+    if (url.pathname === '/api/library/remove' && req.method === 'POST') {
+      const input = await body(req);
+      const kind = String(input.kind ?? '');
+      const id = String(input.id ?? '');
+      const item = scanLibrary().find((i) => i.id === id && i.kind === kind);
+      if (!item) return fail(res, 404, 'library-missing', '资源库里没有这个资源');
+      if (!item.path.startsWith(LIBRARY + sep) && item.path !== LIBRARY) return fail(res, 400, 'library-outside', '不在资源库里');
+      rmSync(item.path, { recursive: true, force: true });
+      const meta = readLibraryMeta();
+      delete meta[`${kind}:${id}`];
+      writeLibraryMeta(meta);
+      json(res, 200, { ok: true });
+      return;
+    }
     if (url.pathname === '/api/library/import' && req.method === 'POST') {
       const input = await body(req);
       const item = scanLibrary().find((i) => i.id === String(input.id ?? '') && i.kind === String(input.kind ?? ''));
