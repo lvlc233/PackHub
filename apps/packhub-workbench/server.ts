@@ -413,6 +413,24 @@ function registryVersions(): string[] {
   } catch { return []; }
 }
 
+function versionFiles(commit: string): string[] {
+  const info = gitInfo();
+  if (!info) return [];
+  try {
+    const args = info.rel === '.'
+      ? ['-C', info.cwd, 'ls-tree', '-r', '--name-only', commit]
+      : ['-C', info.cwd, 'ls-tree', '-r', '--name-only', commit, '--', info.rel];
+    const out = execFileSync('git', args, { encoding: 'utf8' }).trim();
+    return out.split('\n').filter(Boolean).map((p) => (info.rel === '.' ? p : p.slice(info.rel.length + 1)));
+  } catch { return []; }
+}
+function versionBlob(commit: string, path: string): Buffer {
+  const info = gitInfo();
+  if (!info) throw new Error('这个包不在 git 仓库里');
+  const full = info.rel === '.' ? path : `${info.rel}/${path}`;
+  return execFileSync('git', ['-C', info.cwd, 'show', `${commit}:${full}`]);
+}
+
 // ---------- 服务 ----------
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -443,6 +461,51 @@ const server = createServer(async (req, res) => {
         return fail(res, 400, 'restore-failed', `切回失败：${(err as Error).message}`);
       }
       json(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/version/tree' && req.method === 'GET') {
+      const commit = String(url.searchParams.get('commit') ?? '');
+      if (!/^[0-9a-f]{7,40}$/i.test(commit)) return fail(res, 400, 'usage', 'commit 不合法');
+      json(res, 200, { ok: true, files: versionFiles(commit) });
+      return;
+    }
+    if (url.pathname === '/api/version/file' && req.method === 'GET') {
+      const commit = String(url.searchParams.get('commit') ?? '');
+      const path = String(url.searchParams.get('path') ?? '');
+      if (!/^[0-9a-f]{7,40}$/i.test(commit) || !path || path.includes('..')) return fail(res, 400, 'usage', '参数不合法');
+      try {
+        const buf = versionBlob(commit, path);
+        if (buf.includes(0)) return fail(res, 415, 'binary', '二进制文件不能在这里看');
+        json(res, 200, { ok: true, text: buf.toString('utf8') });
+      } catch (err) {
+        return fail(res, 404, 'version-file', `读不到：${(err as Error).message}`);
+      }
+      return;
+    }
+    if (url.pathname === '/api/version/fork' && req.method === 'POST') {
+      const input = await body(req);
+      const commit = String(input.commit ?? '');
+      if (!/^[0-9a-f]{7,40}$/i.test(commit)) return fail(res, 400, 'usage', 'commit 不合法');
+      const files = versionFiles(commit);
+      if (!files.length) return fail(res, 400, 'version-files', '这一版没有可复制的文件');
+      const base = `${packDir}-from-${commit.slice(0, 7)}`;
+      let dest = base;
+      for (let i = 2; existsSync(dest); i += 1) dest = `${base}-${i}`;
+      try {
+        for (const file of files) {
+          const abs = join(dest, file);
+          mkdirSync(dirname(abs), { recursive: true });
+          writeFileSync(abs, versionBlob(commit, file));
+        }
+        const loaded = loadIntentFile(join(dest, 'pack.yaml'));
+        const current = loaded.intent.pack.version;
+        const next = current.replace(/(\d+)$/, (m) => String(Number(m) + 1));
+        const bumped = updateIntent(dest, (intent) => { intent.pack.version = next; });
+        if (!bumped.ok) return fail(res, 422, 'fork-version', bumped.issues[0]?.message ?? '版本号改写失败');
+        json(res, 200, { ok: true, dir: dest, version: next });
+      } catch (err) {
+        return fail(res, 500, 'fork-failed', `复制失败：${(err as Error).message}`);
+      }
       return;
     }
     if (url.pathname === '/api/state' && req.method === 'GET') { json(res, 200, state()); return; }

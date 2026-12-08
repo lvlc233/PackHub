@@ -477,7 +477,11 @@ async function loadVersions() {
   if (!data.ok) { box.textContent = '读不到版本'; return; }
   const gitRows = (data.git || []).map((c) => `<div class="ver-row">
     <div class="ver-main"><span class="mono">${esc(c.short)}</span><span class="ver-sub">${esc(c.date)} · ${esc(c.subject)}</span></div>
-    <button class="btn btn-ghost btn-small" type="button" data-restore="${esc(c.hash)}">切回</button>
+    <div class="ver-actions">
+      <button class="btn btn-ghost btn-small" type="button" data-version-view="${esc(c.hash)}">查看</button>
+      <button class="btn btn-ghost btn-small" type="button" data-version-fork="${esc(c.hash)}">以它为起点</button>
+      <button class="btn btn-ghost btn-small" type="button" data-restore="${esc(c.hash)}">切回</button>
+    </div>
   </div>`).join('');
   const regRows = (data.registry || []).map((v) => `<div class="ver-row"><div class="ver-main"><span class="mono">v${esc(v)}</span><span class="ver-sub">已发布</span></div></div>`).join('');
   box.innerHTML = `${gitRows || `<div class="attr-hint">${data.tracked ? '这个包里还没有提交。' : '这个包不在 git 仓库里；把它放进仓库后这里会出现版本历史。'}</div>`}
@@ -833,6 +837,42 @@ document.addEventListener('click', async (event) => {
   if (event.target.closest('[data-save]')) { await saveOpen(); return; }
   if (event.target.closest('[data-tab]')) { S.tab = event.target.closest('[data-tab]').dataset.tab; render(); return; }
   if (event.target.closest('[data-open-yaml]')) { S.relation = false; renderRelation(); await openPlain('pack.yaml'); return; }
+  const viewVersion = event.target.closest('[data-version-view]');
+  if (viewVersion) {
+    const hash = viewVersion.dataset.versionView;
+    const { data } = await api(`/api/version/tree?commit=${encodeURIComponent(hash)}`);
+    const files = data.ok ? data.files : [];
+    openPopover(`<h3>这一版的文件</h3>
+      <div class="ver-files">${files.length ? files.map((f) => `<button class="ver-file" type="button" data-version-file="${esc(f)}" data-commit="${esc(hash)}">${esc(f)}</button>`).join('') : '<div class="attr-hint">读不到文件</div>'}</div>`, viewVersion);
+    return;
+  }
+  const viewFile = event.target.closest('[data-version-file]');
+  if (viewFile) {
+    const hash = viewFile.dataset.commit;
+    const path = viewFile.dataset.versionFile;
+    const { data } = await api(`/api/version/file?commit=${encodeURIComponent(hash)}&path=${encodeURIComponent(path)}`);
+    if (!data.ok) { toast(data.issues?.[0]?.message || '读不到这个文件', true); return; }
+    openPopover(`<h3 class="mono">${esc(path)}</h3><pre class="ver-content">${esc(data.text)}</pre>
+      <div class="row"><button class="btn btn-ghost" type="button" data-version-view="${esc(hash)}">返回列表</button></div>`, document.querySelector('#versions') || viewFile);
+    return;
+  }
+  const forkVersion = event.target.closest('[data-version-fork]');
+  if (forkVersion) {
+    const hash = forkVersion.dataset.versionFork;
+    openPopover(`<h3>以这一版为起点？</h3>
+      <div class="field"><span>提交</span><div class="mono">${esc(hash.slice(0, 7))}</div></div>
+      <div class="attr-hint">会复制成一个新的工作目录，版本号 patch +1；当前工作区不动。</div>
+      <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-version-fork-go="${esc(hash)}">创建副本</button></div>`, forkVersion);
+    return;
+  }
+  if (event.target.closest('[data-version-fork-go]')) {
+    const hash = event.target.closest('[data-version-fork-go]').dataset.versionForkGo;
+    const { data } = await api('/api/version/fork', { method: 'POST', body: JSON.stringify({ commit: hash }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '创建副本失败', true); return; }
+    closePopover();
+    toast(`已创建 ${data.dir}（v${data.version}）· 用 pnpm workbench ${data.dir} 打开`);
+    return;
+  }
   const restore = event.target.closest('[data-restore]');
   if (restore) {
     const hash = restore.dataset.restore;
