@@ -621,3 +621,11 @@ body.home-mode .packs-btn { display: none; }
 .status-row:last-child { border-bottom: 0; }
 .status-row .val { margin-left: auto; color: var(--ink-2); }
 .status-row .what { color: var(--ink-3); }
+
+.host-title { font-size: 11px; color: var(--ink-4); margin: 10px 0 4px; }
+.host-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; }
+.host-row .host { min-width: 90px; color: var(--ink-2); }
+.host-target { border-radius: 999px; padding: 2px 8px; font-size: 11px; background: var(--chrome); color: var(--ink-3); }
+.host-target.ok { color: var(--ok); }
+.host-target.bad { color: var(--danger); }
+.host-target.warn { color: var(--ink-3); }

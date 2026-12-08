@@ -120,6 +120,11 @@ if (dir && open) walk(node.children, depth + 1);
   if (active) active.scrollIntoView({ block: 'nearest' });
 }
 
+function draftKey() {
+  if (!S.open || !S.pack) return '';
+  const id = S.open.type === 'part' ? S.open.id : S.open.path;
+  return `packhub-draft:${S.pack.name}:${id}`;
+}
 function fileKey() {
   if (!S.open) return '';
   return S.open.type === 'part' ? S.open.id + ':' + (S.activeFile || '') : 'plain:' + S.open.path;
@@ -487,13 +492,23 @@ async function loadStatus() {
     api('/api/versions'),
   ]);
   const issues = (check.data && check.data.issues) || [];
+  const hosts = (check.data && check.data.hosts) || [];
   const registry = (versions.data && versions.data.registry) || [];
   const rows = [
     { label: '内容检查', value: check.data && check.data.ok ? '通过' : `${issues.length} 个问题`, ok: !!(check.data && check.data.ok) },
     { label: '构建', value: S.built ? (S.dirty ? '有改动未构建' : `v${S.built.version}`) : '未构建', ok: !!S.built && !S.dirty },
     { label: '发布', value: registry.includes(S.pack.version) ? `v${S.pack.version} 已发布` : '还没发布', ok: registry.includes(S.pack.version) },
   ];
+  const hostRow = (h) => {
+    const targets = [['项目', h.project], ['独立环境', h.home]];
+    return `<div class="host-row"><span class="host">${esc(h.host)}</span>${targets.map(([label, r]) => {
+      const status = r ? r.status : '未验证';
+      const cls = status === '可安装' ? 'ok' : (status === '不可' || status === '不完整') ? 'bad' : 'warn';
+      return `<span class="host-target ${cls}" title="${esc(r && r.why ? r.why : '')}">${esc(label)} · ${esc(status)}</span>`;
+    }).join('')}</div>`;
+  };
   el.innerHTML = `${rows.map((r) => `<div class="status-row"><span class="dot ${r.ok ? 'ok' : 'warn'}"></span><span class="what">${esc(r.label)}</span><span class="val">${esc(r.value)}</span></div>`).join('')}
+    ${hosts.length ? `<div class="host-title">宿主</div>${hosts.map(hostRow).join('')}` : ''}
     ${issues.length ? `<div class="attr-hint">${issues.slice(0, 3).map((i) => esc(i.message)).join(' · ')}</div>` : ''}`;
 }
 
@@ -636,12 +651,13 @@ async function loadVersions() {
     if (it.type === 'published') {
       return `<div class="ver-row"><div class="ver-main"><span class="mono">v${esc(it.version)}</span><span class="ver-sub">已发布</span></div></div>`;
     }
+    const subject = it.subject.startsWith('snapshot before restore') ? '切回前快照' : it.subject;
     return `<div class="ver-row">
-      <div class="ver-main"><span class="mono">${it.version ? `v${esc(it.version)} · ` : ''}${esc(it.short)}</span><span class="ver-sub">${esc(it.date)} · ${esc(it.subject)}</span></div>
+      <div class="ver-main"><span class="mono">${it.version ? `v${esc(it.version)} · ` : ''}${esc(it.short)}</span><span class="ver-sub">${esc(it.date)} · ${esc(subject)}</span></div>
       <div class="ver-actions">
         <button class="btn btn-ghost btn-small" type="button" data-version-view="${esc(it.hash)}">查看</button>
-        <button class="btn btn-ghost btn-small" type="button" data-version-fork="${esc(it.hash)}">以它为起点</button>
-        <button class="btn btn-ghost btn-small" type="button" data-restore="${esc(it.hash)}">切回</button>
+        <button class="btn btn-primary btn-small" type="button" data-version-fork="${esc(it.hash)}">以它为起点</button>
+        <button class="btn btn-ghost btn-small" type="button" data-restore="${esc(it.hash)}" title="会先自动快照当前工作区">切回</button>
       </div>
     </div>`;
   }).join('');
@@ -697,7 +713,7 @@ function renderStatus() {
       <span class="flang">${lang}</span>
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <span class="spacer"></span>
-      ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
+      ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-retry>重试</button><button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.originOn ? 'on' : ''}" type="button" data-origin>${S.originOn ? '回到编辑' : '原件'}</button>` : ''}
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.compareOn ? 'on' : ''}" type="button" data-compare>${S.compareOn ? '回到编辑' : '对比'}</button>` : ''}
       ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}`;
@@ -787,6 +803,10 @@ async function openPartFile(id, path) {
   const stripBom = (value) => String(value ?? '').replace(/^\uFEFF/, '');
   S.origin = stripBom(file ? file.text : '');
   S.text = stripBom(edit && typeof edit.with === 'string' ? edit.with : S.origin);
+  try {
+    const savedDraft = localStorage.getItem(draftKey());
+    if (savedDraft !== null) { S.draft = savedDraft; toast('已恢复未保存的草稿'); }
+  } catch { /* 忽略 */ }
   S.lastFile = { type: 'part', id, activeFile: key };
   rememberOpen();
   S.expandedParts.add(id);
@@ -890,6 +910,7 @@ result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ pat
   } catch (err) {
     S.saveFailed = true;
     S.saveError = (err && err.message) || '保存失败';
+    try { localStorage.setItem(draftKey(), body); } catch { /* 私密模式就不存 */ }
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
     toast(S.saveError, true);
     render();
@@ -900,6 +921,7 @@ result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ pat
     const message = result.data.issues?.[0]?.message || '保存失败';
     S.saveFailed = true;
     S.saveError = message;
+    try { localStorage.setItem(draftKey(), body); } catch { /* 私密模式就不存 */ }
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
     toast(message, true);
     render();
@@ -909,6 +931,7 @@ result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ pat
   if (current !== target) return true; // 已经切到别的文件，不把旧内容写进新状态
   S.text = full;
   if (S.draft === body) S.draft = null;
+  try { localStorage.removeItem(draftKey()); } catch { /* 忽略 */ }
   // 本地同步：不刷新整页也能在切文件/切回来时看到刚存的内容。
   if (S.open.type === 'part') {
     const part = partOf(S.open.id);
@@ -1246,7 +1269,9 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const treeFile = event.target.closest('[data-open-file]');
   if (treeFile) { await openPartFile(treeFile.dataset.openFile, treeFile.dataset.filePath); return; }
   if (event.target.closest('[data-back]')) { await leaveEditor(); return; }
+  if (event.target.closest('[data-retry]')) { await saveOpen(true); return; }
   if (event.target.closest('[data-discard]')) {
+    try { localStorage.removeItem(draftKey()); } catch { /* 忽略 */ }
     destroyEditor();
     S.open = null;
     S.draft = null;
