@@ -335,7 +335,7 @@ function focusView() {
       <button class="back" type="button" data-back>← 包</button>
       <span class="fpath">${esc(path)}</span>
       <span class="flang">${lang}</span>
-      <span class="fsaved" data-saved>已保存</span>
+      <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <div class="fright">
         ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
         ${canPreview ? `<button class="btn btn-ghost btn-small" type="button" data-preview-toggle>${S.previewOn ? '只看源码' : '预览'}</button>` : ''}
@@ -519,6 +519,7 @@ async function saveOpen(silent) {
     S.saveFailed = true;
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
     toast((err && err.message) || '保存失败', true);
+    render();
     return false;
   }
   if (seq !== saveSeq) return true; // 迟到的响应不覆盖更新的内容
@@ -527,6 +528,7 @@ async function saveOpen(silent) {
     S.saveFailed = true;
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
     toast(message, true);
+    render();
     return false;
   }
   const current = S.open ? (S.open.type === 'part' ? `part:${S.open.id}` : `plain:${S.open.path}`) : '';
@@ -734,7 +736,7 @@ document.addEventListener('keydown', async (event) => {
   }
   if (event.key === 'Escape') {
     if (event.defaultPrevented || !event.target.isConnected) return; // 搜索面板已处理 / 节点已被摘掉
-    if (event.target.closest('.cm-editor') || document.querySelector('.cm-search')) return; // 编辑器内的 Esc 不退出
+    if (document.querySelector('.cm-search')) return; // 搜索面板的 Esc 交给编辑器
     closePopover();
     if (S.relation) { S.relation = false; render(); return; }
     if (S.open) { await leaveEditor(); return; }

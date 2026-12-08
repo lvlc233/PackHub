@@ -351,11 +351,13 @@ const server = createServer(async (req, res) => {
       if (isPackYaml(rel)) return fail(res, 400, 'fs-protected', 'pack.yaml 只能走 /api/intent/write');
       const abs = safeRel(rel);
       if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
-      const formatError = validateFormat(abs, String(input.text ?? ''));
+      const rawText = String(input.text ?? '');
+      const writeText = rawText === '' && extname(abs).toLowerCase() === '.json' ? '{}' : rawText;
+      const formatError = validateFormat(abs, writeText);
       if (formatError) return fail(res, 422, 'invalid-format', formatError);
       const existed = existsSync(abs);
       mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, String(input.text ?? ''), 'utf8');
+      writeFileSync(abs, writeText, 'utf8');
       const prov = readProv();
       if (!existed && !prov.created.includes(rel)) { prov.created.push(rel); saveProv(prov); }
       const { parts } = scanTree();
