@@ -8,7 +8,7 @@ const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,          // {type:'part'|'plain', id?, path?}
-  text: '', origin: '', draft: null, tab: 'edit', previewOn: false, diffOn: true,
+  text: '', origin: '', draft: null, tab: 'edit', diffOn: true,
   dirty: false,
   expanded: new Set(),
   filter: '',
@@ -293,7 +293,7 @@ let cm = null;
 function editorKey() {
   if (!S.open) return '';
   const id = S.open.type === 'part' ? S.open.id : S.open.path;
-  return `${S.open.type}:${id}:${S.previewOn ? 1 : 0}`;
+  return `${S.open.type}:${id}`;
 }
 function docFromState() {
   const isPlain = S.open.type === 'plain';
@@ -386,7 +386,6 @@ function focusView() {
   const draft = S.draft === null ? parsed.body : S.draft;
   const lang = langOf(path);
   const overlay = part ? part.mode === 'overlay' : false;
-  const canPreview = lang === 'Markdown';
   const strip = S.opened.length > 1
     ? `<div class="file-strip">${S.opened.map((key) => {
       const label = key.startsWith('plain:') ? key.slice(6) : (key.split(':').slice(1).join(':') || key.split(':')[0]);
@@ -396,20 +395,21 @@ function focusView() {
   return `<div class="focus">
     <div class="focus-bar">
       <button class="back" type="button" data-back>← 包</button>
+      ${overlay ? `<div class="seg" role="group" aria-label="视图">
+        <button type="button" data-diff-mode="diff" class="${S.diffOn ? 'on' : ''}">差异</button>
+        <button type="button" data-diff-mode="final" class="${S.diffOn ? '' : 'on'}">成品</button>
+      </div>` : ''}
       <span class="fpath">${esc(path)}</span>
       <span class="flang">${lang}</span>
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <div class="fright">
         ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
-        ${overlay ? `<button class="btn btn-ghost btn-small" type="button" data-diff-toggle>${S.diffOn ? '只看成品' : '看差异'}</button>` : ''}
-        ${canPreview ? `<button class="btn btn-ghost btn-small" type="button" data-preview-toggle>${S.previewOn ? '只看源码' : '预览'}</button>` : ''}
-        ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>' : ''}
+        ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}
       </div>
     </div>
     ${strip}
-    <div class="focus-body ${S.previewOn && canPreview ? 'split' : ''}">
+    <div class="focus-body">
       <div class="source"><div class="cm-host" data-editor></div></div>
-      ${canPreview ? `<div class="preview ${S.previewOn ? '' : 'hidden-preview'}" data-preview aria-label="预览"></div>` : ''}
     </div>
     <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? '叠加修改 · 原件不动' : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
   </div>`;
@@ -419,27 +419,50 @@ function focusView() {
 function renderRelation() {
   const panel = $('#relation');
   const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
-  if (!S.relation || !part) { panel.hidden = true; document.body.classList.remove('relation-open'); return; }
+  if (!S.relation) { panel.hidden = true; document.body.classList.remove('relation-open'); return; }
   panel.hidden = false;
   document.body.classList.add('relation-open');
-  const others = S.parts.filter((p) => p.id !== part.id);
-  const needs = part.needs || [];
+  const pack = S.pack;
+  const field = (label, key, value) => `<label class="attr-row"><span>${label}</span><input class="input" data-attr="${key}" value="${esc(value ?? '')}" /></label>`;
+  const needs = part ? (part.needs || []) : [];
   const broken = needs.filter((id) => !partOf(id));
+  const others = part ? S.parts.filter((p) => p.id !== part.id) : [];
   $('#relation-body').innerHTML = `
-    <div class="rel-cols">
-      <div class="rel-col">
-        <h4>它给出</h4>
-        ${(part.provides || []).length ? (part.provides || []).map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
+    <section class="attr-block">
+      <h4>包属性</h4>
+      ${field('名称', 'name', pack.name)}
+      ${field('标题', 'title', pack.title)}
+      ${field('一句话说明', 'about', pack.about)}
+      ${field('版本', 'version', pack.version)}
+      <label class="attr-row"><span>可见性</span><select class="input" data-attr="visibility">
+        <option value="public" ${pack.visibility === 'public' ? 'selected' : ''}>public</option>
+        <option value="private" ${pack.visibility === 'private' ? 'selected' : ''}>private</option>
+      </select></label>
+      <button class="btn btn-primary btn-small" type="button" data-meta-save>保存属性</button>
+    </section>
+    ${part ? `<section class="attr-block">
+      <h4>资源</h4>
+      <div class="attr-line"><span>id</span><b>${esc(part.id)}</b></div>
+      <div class="attr-line"><span>类型</span><b>${esc(ROLE[part.kind] || part.kind)}</b></div>
+      <div class="attr-line"><span>位置</span><b class="mono">${esc(part.from)}</b></div>
+      <div class="attr-line"><span>保存</span><b>${part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
+      <div class="attr-line"><span>给出</span><b>${(part.provides || []).join('、') || '—'}</b></div>
+      <h4>关系</h4>
+      <div class="rel-cols">
+        <div class="rel-col">
+          <h4>它给出</h4>
+          ${(part.provides || []).length ? (part.provides || []).map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
+        </div>
+        <div class="rel-col">
+          <h4>它索取</h4>
+          ${needs.length ? needs.map((id) => `<div class="rel-item need ${partOf(id) ? '' : 'broken'}">${esc(id)}<button class="icon-btn" type="button" data-remove-need="${esc(id)}" aria-label="断开">×</button></div>`).join('') : '<div class="rel-empty">还没有接线</div>'}
+        </div>
       </div>
-      <div class="rel-col">
-        <h4>它索取</h4>
-        ${needs.length ? needs.map((id) => `<div class="rel-item need ${partOf(id) ? '' : 'broken'}">${esc(id)}<button class="icon-btn" type="button" data-remove-need="${esc(id)}" aria-label="断开">×</button></div>`).join('') : '<div class="rel-empty">还没有接线</div>'}
+      ${broken.length ? `<div class="rel-broken">接不上：${broken.map(esc).join('、')}（这个包里没有它）</div>` : ''}
+      <div class="rel-add">
+        <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
       </div>
-    </div>
-    ${broken.length ? `<div class="rel-broken">接不上：${broken.map(esc).join('、')}（这个包里没有它）</div>` : ''}
-    <div class="rel-add">
-      <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
-    </div>`;
+    </section>` : ''}`;
 }
 
 /* ---------- 状态 ---------- */
@@ -541,7 +564,6 @@ async function leaveEditor() {
   S.open = null;
   S.draft = null;
   S.relation = false;
-  S.previewOn = false;
   setSideTab('library');
   await refresh();
   if (!last) return;
@@ -696,7 +718,14 @@ document.addEventListener('click', async (event) => {
   if (plain) { await openPlain(plain.dataset.plain); return; }
   if (event.target.closest('[data-save]')) { await saveOpen(); return; }
   if (event.target.closest('[data-tab]')) { S.tab = event.target.closest('[data-tab]').dataset.tab; render(); return; }
-  if (event.target.closest('[data-relation-toggle]')) { S.relation = !S.relation; renderRelation(); return; }
+  if (event.target.closest('[data-relation-toggle]') || event.target.closest('[data-inspector]')) { S.relation = !S.relation; renderRelation(); return; }
+  if (event.target.closest('[data-meta-save]')) {
+    const values = {};
+    document.querySelectorAll('[data-attr]').forEach((el) => { values[el.dataset.attr] = el.value; });
+    const { data } = await api('/api/meta', { method: 'POST', body: JSON.stringify(values) });
+    await refresh(data.ok ? '属性已保存' : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
   if (event.target.closest('[data-relation-close]')) { S.relation = false; render(); return; }
   if (event.target.closest('[data-toggle-mode]')) {
     const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
@@ -806,31 +835,15 @@ document.addEventListener('click', async (event) => {
     S.open = null;
     S.draft = null;
     S.saveFailed = false;
-    S.previewOn = false;
-    S.relation = false;
+      S.relation = false;
     setSideTab('library');
     await refresh();
     return;
   }
-  if (event.target.closest('[data-diff-toggle]')) {
-    S.diffOn = !S.diffOn;
-    destroyEditor();
-    render();
-    const btn = event.target.closest('[data-diff-toggle]');
-    if (btn) btn.textContent = S.diffOn ? '只看成品' : '看差异';
-    cm?.focus();
-    return;
-  }
-  if (event.target.closest('[data-preview-toggle]')) {
-    S.previewOn = !S.previewOn;
-    const bodyEl = document.querySelector('.focus-body');
-    const previewEl = document.querySelector('[data-preview]');
-    bodyEl?.classList.toggle('split', S.previewOn);
-    previewEl?.classList.toggle('hidden-preview', !S.previewOn);
-    if (previewEl) previewEl.innerHTML = mdRender(S.draft === null ? docFromState() : S.draft);
-    const btn = event.target.closest('[data-preview-toggle]');
-    if (btn) btn.textContent = S.previewOn ? '只看源码' : '预览';
-    cm?.focus();
+  if (event.target.closest('[data-diff-mode]')) {
+    const mode = event.target.closest('[data-diff-mode]').dataset.diffMode;
+    const next = mode === 'diff';
+    if (next !== S.diffOn) { S.diffOn = next; destroyEditor(); render(); }
     return;
   }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }

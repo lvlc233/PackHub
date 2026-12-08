@@ -473,9 +473,15 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const title = input.title === undefined ? undefined : String(input.title);
       const about = input.about === undefined ? undefined : String(input.about);
+      const name = input.name === undefined ? undefined : String(input.name);
+      const version = input.version === undefined ? undefined : String(input.version);
+      const visibility = input.visibility === undefined ? undefined : String(input.visibility);
       const result = updateIntent(packDir, (intent) => {
         if (title !== undefined) intent.pack.title = title;
         if (about !== undefined) intent.about = about;
+        if (name !== undefined) intent.pack.name = name;
+        if (version !== undefined) intent.pack.version = version;
+        if (visibility !== undefined) intent.pack.visibility = visibility as 'public' | 'private';
       });
       if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
       json(res, 200, { ok: true });

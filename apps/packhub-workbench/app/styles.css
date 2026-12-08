@@ -420,3 +420,17 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 
 .cm-mergeView .cm-mergeViewEditors { display: flex; }
 .cm-mergeView .cm-mergeViewEditor { flex: 1 1 0; min-width: 0; }
+
+/* 差异/成品 分段开关 */
+.seg { display: inline-flex; background: var(--chrome-2); border-radius: 7px; padding: 2px; margin-right: 4px; }
+.seg button { border: 0; background: transparent; color: var(--ink-3); font-size: 12px; padding: 3px 9px; border-radius: 5px; cursor: pointer; }
+.seg button.on { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgba(23,24,27,.08); }
+
+.topbar-attr { margin-left: auto; border: 1px solid var(--hairline); background: transparent; color: var(--ink-2); font-size: 12px; padding: 3px 10px; border-radius: 6px; cursor: pointer; }
+.topbar-attr:hover { background: var(--chrome-2); }
+.attr-block { display: grid; gap: 8px; padding: var(--s3) 0 var(--s4); border-bottom: 1px solid var(--hairline); }
+.attr-block:last-child { border-bottom: 0; }
+.attr-block h4 { margin: 0; font-size: 12px; color: var(--ink-3); font-weight: 600; }
+.attr-row { display: grid; gap: 4px; font-size: 12px; color: var(--ink-3); }
+.attr-line { display: flex; justify-content: space-between; gap: var(--s2); font-size: 12px; color: var(--ink-3); }
+.attr-line b { color: var(--ink-2); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
