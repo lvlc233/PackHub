@@ -312,7 +312,7 @@ function state() {
     ok: true,
     pack: {
       name: intent.pack.name, title: intent.pack.title ?? intent.pack.name,
-      about: intent.about ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
+      about: intent.about ?? intent.pack.description ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
     },
     parts, edits: intent.edits ?? [], built, dirty, preview: preview(), nodes,
     remotes: (intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
