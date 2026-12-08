@@ -416,9 +416,12 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .cm-mergeView { height: 100%; width: 100%; }
 .cm-mergeView .cm-editor { height: 100%; }
 .cm-mergeView .cm-mergeViewEditors { height: 100%; }
-.cm-mergeView .cm-mergeViewEditor + .cm-mergeViewEditor { border-left: 2px solid var(--hairline-strong); background: var(--chrome); }
+.cm-mergeView .cm-mergeViewEditor:first-child { border-left: 2px solid var(--hairline-strong); background: var(--chrome); }
 
-.cm-mergeView .cm-mergeViewEditors { display: flex; }
+.cm-mergeView .cm-mergeViewEditors { display: flex; flex-direction: row-reverse; }
+.diff-legend { display: flex; flex: none; border-bottom: 1px solid var(--hairline); background: var(--chrome); font-size: 11px; color: var(--ink-3); }
+.diff-legend span { flex: 1 1 0; padding: 4px var(--s4); }
+.diff-legend span + span { text-align: left; border-left: 2px solid var(--hairline-strong); }
 .cm-mergeView .cm-mergeViewEditor { flex: 1 1 0; min-width: 0; }
 
 /* 差异/成品 分段开关 */

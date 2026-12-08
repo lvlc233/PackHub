@@ -399,6 +399,7 @@ function focusView() {
         <button type="button" data-diff-mode="diff" class="${S.diffOn ? 'on' : ''}">差异</button>
         <button type="button" data-diff-mode="final" class="${S.diffOn ? '' : 'on'}">成品</button>
       </div>` : ''}
+      ${overlay && S.diffOn ? '<button class="btn btn-ghost btn-small" type="button" data-collapse-original>收起原件</button>' : ''}
       <span class="fpath">${esc(path)}</span>
       <span class="flang">${lang}</span>
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
@@ -408,10 +409,11 @@ function focusView() {
       </div>
     </div>
     ${strip}
+    ${overlay && S.diffOn ? '<div class="diff-legend"><span>当前 · 可改</span><span>原件 · 只读</span></div>' : ''}
     <div class="focus-body">
       <div class="source"><div class="cm-host" data-editor></div></div>
     </div>
-    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? '叠加修改 · 原件不动' : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
+    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? (S.diffOn ? '左边可改 · 右边原件只读' : '叠加修改 · 原件不动') : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
   </div>`;
 }
 
@@ -840,6 +842,7 @@ document.addEventListener('click', async (event) => {
     await refresh();
     return;
   }
+  if (event.target.closest('[data-collapse-original]')) { S.diffOn = false; destroyEditor(); render(); return; }
   if (event.target.closest('[data-diff-mode]')) {
     const mode = event.target.closest('[data-diff-mode]').dataset.diffMode;
     const next = mode === 'diff';
