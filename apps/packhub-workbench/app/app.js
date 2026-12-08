@@ -428,6 +428,10 @@ function renderRelation() {
       <h4>发布信息</h4>
       <div class="attr-hint">版本、可见性、许可证、主页、关键词都在「发布」里填；标题和一句话直接在包页上改。</div>
     </section>
+    <section class="insp-section">
+      <h4>版本</h4>
+      <div id="versions" class="versions">读版本…</div>
+    </section>
     <div class="insp-footer"><button class="btn btn-ghost btn-small" type="button" data-open-yaml>打开 pack.yaml</button></div>`;
   const resourcePanel = `
     <section class="insp-section">
@@ -463,6 +467,21 @@ function renderRelation() {
   const head = document.querySelector('.relation-head span');
   if (head) head.textContent = part ? '关系' : '包信息';
   $('#relation-body').innerHTML = part ? resourcePanel : packPanel;
+  if (!part) loadVersions();
+}
+
+async function loadVersions() {
+  const box = document.querySelector('#versions');
+  if (!box) return;
+  const { data } = await api('/api/versions');
+  if (!data.ok) { box.textContent = '读不到版本'; return; }
+  const gitRows = (data.git || []).map((c) => `<div class="ver-row">
+    <div class="ver-main"><span class="mono">${esc(c.short)}</span><span class="ver-sub">${esc(c.date)} · ${esc(c.subject)}</span></div>
+    <button class="btn btn-ghost btn-small" type="button" data-restore="${esc(c.hash)}">切回</button>
+  </div>`).join('');
+  const regRows = (data.registry || []).map((v) => `<div class="ver-row"><div class="ver-main"><span class="mono">v${esc(v)}</span><span class="ver-sub">已发布</span></div></div>`).join('');
+  box.innerHTML = `${gitRows || `<div class="attr-hint">${data.tracked ? '这个包里还没有提交。' : '这个包不在 git 仓库里；把它放进仓库后这里会出现版本历史。'}</div>`}
+    ${regRows ? `<div class="attr-hint">已发布</div>${regRows}` : ''}`;
 }
 
 /* ---------- 原件浮层 ---------- */
@@ -814,6 +833,27 @@ document.addEventListener('click', async (event) => {
   if (event.target.closest('[data-save]')) { await saveOpen(); return; }
   if (event.target.closest('[data-tab]')) { S.tab = event.target.closest('[data-tab]').dataset.tab; render(); return; }
   if (event.target.closest('[data-open-yaml]')) { S.relation = false; renderRelation(); await openPlain('pack.yaml'); return; }
+  const restore = event.target.closest('[data-restore]');
+  if (restore) {
+    const hash = restore.dataset.restore;
+    openPopover(`<h3>切回这一版？</h3>
+      <div class="field"><span>提交</span><div class="mono">${esc(hash.slice(0, 7))}</div></div>
+      <div class="attr-hint">会覆盖当前工作区的文件；未提交的改动会丢。切回后可以继续改，再发新版本。</div>
+      <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-restore-go="${esc(hash)}">确认切回</button></div>`, restore);
+    return;
+  }
+  if (event.target.closest('[data-restore-go]')) {
+    const hash = event.target.closest('[data-restore-go]').dataset.restoreGo;
+    const { data } = await api('/api/restore', { method: 'POST', body: JSON.stringify({ commit: hash }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '切回失败', true); return; }
+    closePopover();
+    destroyEditor();
+    S.open = null;
+    S.draft = null;
+    S.relation = false;
+    await refresh('已切回');
+    return;
+  }
   if (event.target.closest('[data-relation-toggle]') || event.target.closest('[data-inspector]')) { S.originOpen = false; renderOrigin(); S.relation = !S.relation; renderRelation(); return; }
   if (event.target.closest('[data-meta-save]')) {
     const values = {};

@@ -3,10 +3,11 @@
 // 运行：pnpm workbench <pack-dir>
 
 import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   addPart,
   build,
@@ -381,6 +382,37 @@ function state() {
   };
 }
 
+// ---------- 版本（git 是记录，registry 是不可变版本） ----------
+function gitInfo(): { cwd: string; rel: string } | null {
+  try {
+    const top = execFileSync('git', ['-C', packDir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const rel = relative(top, packDir).split(sep).join('/') || '.';
+    if (rel.startsWith('..')) return null;
+    return { cwd: top, rel };
+  } catch { return null; }
+}
+function gitLog(): { hash: string; short: string; date: string; subject: string }[] {
+  const info = gitInfo();
+  if (!info) return [];
+  try {
+    const out = execFileSync('git', ['-C', info.cwd, 'log', '--format=%H%x09%h%x09%ad%x09%s', '--date=short', '-n', '40', '--', info.rel], { encoding: 'utf8' });
+    return out.trim().split('\n').filter(Boolean).map((line) => {
+      const [hash = '', short = '', date = '', ...rest] = line.split('\t');
+      return { hash, short, date, subject: rest.join('\t') };
+    });
+  } catch { return []; }
+}
+function registryVersions(): string[] {
+  try {
+    const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+    const [owner = '', name = ''] = loaded.intent.pack.name.split('/');
+    if (!owner || !name) return [];
+    const dir = join(ROOT, 'tmp', 'workbench-registry', 'packs', owner, name);
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir).filter((v) => statSync(join(dir, v)).isDirectory()).sort().reverse();
+  } catch { return []; }
+}
+
 // ---------- 服务 ----------
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -392,6 +424,25 @@ const server = createServer(async (req, res) => {
       if (!item) return fail(res, 404, 'library-missing', '资源库里没有这个资源');
       const result = ingest({ dir: packDir, from: item.path, apply: true });
       json(res, result.ok ? 200 : 400, { ok: result.ok, applied: result.applied, issues: result.issues });
+      return;
+    }
+    if (url.pathname === '/api/versions' && req.method === 'GET') {
+      const info = gitInfo();
+      json(res, 200, { ok: true, tracked: !!info, git: gitLog(), registry: registryVersions() });
+      return;
+    }
+    if (url.pathname === '/api/restore' && req.method === 'POST') {
+      const input = await body(req);
+      const commit = String(input.commit ?? '');
+      if (!/^[0-9a-f]{7,40}$/i.test(commit)) return fail(res, 400, 'usage', 'commit 不合法');
+      const info = gitInfo();
+      if (!info) return fail(res, 400, 'no-git', '这个包不在 git 仓库里');
+      try {
+        execFileSync('git', ['-C', info.cwd, 'checkout', commit, '--', info.rel], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      } catch (err) {
+        return fail(res, 400, 'restore-failed', `切回失败：${(err as Error).message}`);
+      }
+      json(res, 200, { ok: true });
       return;
     }
     if (url.pathname === '/api/state' && req.method === 'GET') { json(res, 200, state()); return; }
