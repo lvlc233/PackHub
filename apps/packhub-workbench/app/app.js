@@ -1180,8 +1180,9 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     S.dirty = false;
     const { data } = await api('/api/ship', { method: 'POST', body: JSON.stringify({ registry }) });
     const install = data.index && data.index.install ? ` · ${data.index.install}` : '';
+    const recordError = data.record && data.record.error ? ` · 版本记录失败：${data.record.error}` : '';
     if (data.ok) closePopover();
-    await refresh(data.ok ? `已发布 v${version}${install}` : (data.issues?.[0]?.message || '发布失败'));
+    await refresh(data.ok ? `已发布 v${version}${install}${recordError}` : (data.issues?.[0]?.message || '发布失败'));
     if (S.relation) renderRelation();
     return;
   }

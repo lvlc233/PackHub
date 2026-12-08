@@ -375,6 +375,7 @@ function state() {
     pack: {
       name: intent.pack.name, title: intent.pack.title ?? intent.pack.name,
       about: intent.about ?? intent.pack.description ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
+      license: intent.pack.license ?? '', homepage: intent.pack.homepage ?? '', keywords: intent.pack.keywords ?? [],
     },
     parts, edits: intent.edits ?? [], built, dirty, preview: preview(), nodes,
     remotes: (intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
@@ -437,13 +438,13 @@ function versionBlob(commit: string, path: string): Buffer {
   return execFileSync('git', ['-C', info.cwd, 'show', `${commit}:${full}`]);
 }
 
-function recordRelease(version: string): { commit?: string; tag?: string } {
+function recordRelease(version: string): { commit?: string; tag?: string; error?: string } {
   try {
     let info = gitInfo();
     if (!info) {
       execFileSync('git', ['-C', packDir, 'init', '-q']);
       info = gitInfo();
-      if (!info) return {};
+      if (!info) return { error: '这个目录不是 git 仓库，发布记录没有落盘' };
     }
     const isRoot = info.rel === '.';
     const pathArgs = isRoot ? [] : ['--', info.rel];
@@ -460,7 +461,7 @@ function recordRelease(version: string): { commit?: string; tag?: string } {
       execFileSync('git', ['-C', info.cwd, 'tag', '-a', `v${version}`, '-m', `release v${version}`], { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch { /* tag 已存在就跳过 */ }
     return { commit, tag: `v${version}` };
-  } catch { return {}; }
+  } catch (err) { return { error: (err as Error).message }; }
 }
 
 // ---------- 服务 ----------
