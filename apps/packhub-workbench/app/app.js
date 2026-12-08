@@ -814,9 +814,8 @@ document.addEventListener('click', async (event) => {
   }
   if (event.target.closest('[data-diff-toggle]')) {
     S.diffOn = !S.diffOn;
-    const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
-    const original = part && part.mode === 'overlay' ? frontmatter(S.origin).body : null;
-    cm?.setDiff(S.diffOn ? original : null);
+    destroyEditor();
+    render();
     const btn = event.target.closest('[data-diff-toggle]');
     if (btn) btn.textContent = S.diffOn ? '只看成品' : '看差异';
     cm?.focus();
