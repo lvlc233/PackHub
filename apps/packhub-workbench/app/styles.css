@@ -395,3 +395,12 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 /* 资源行的编辑引导 */
 .row-action { margin-left: 10px; font-size: 12px; color: var(--ink-3); opacity: 0; transition: opacity .15s ease; white-space: nowrap; }
 .row:hover .row-action, .row:focus-visible .row-action { opacity: 1; }
+
+/* 打开的文件：标签与树标记 */
+.file-strip .tab { display: inline-flex; align-items: center; gap: 6px; }
+.file-strip .tab-x { opacity: .45; font-size: 12px; padding: 0 2px; }
+.file-strip .tab-x:hover { opacity: 1; color: var(--ink); }
+.open-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--focus); margin-left: auto; flex: none; }
+.tree-node.opened .label { color: var(--ink); }
+.badge { margin-left: 6px; font-size: 10px; line-height: 15px; padding: 0 6px; border-radius: 999px; background: var(--chrome-2); color: var(--ink-2); }
+.badge:empty { display: none; }

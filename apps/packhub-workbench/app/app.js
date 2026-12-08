@@ -17,6 +17,7 @@ const S = {
   library: [],
   sideTab: 'library',
   selectedDir: '',
+  opened: [],
   libraryError: false,
   importPath: '',
   importKind: '',
@@ -91,11 +92,17 @@ function renderPackTree() {
       const part = node.partId ? partOf(node.partId) : null;
       const selected = dir ? S.selectedDir === node.path : current === node.path;
       const ancestor = dir && current.startsWith(node.path + '/');
-      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
+      const rel = node.partId && part && isDirPart(part) && node.path.startsWith(part.from.slice(2) + '/')
+        ? node.path.slice(part.from.slice(2).length + 1)
+        : '';
+      const key = node.partId ? (node.type === 'file' ? `${node.partId}:${rel}` : '') : `plain:${node.path}`;
+      const opened = !!key && S.opened.includes(key);
+      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''} ${opened ? 'opened' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
         <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
         <span class="label">${esc(node.path.split('/').pop())}</span>
         ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
         ${node.partId && edited(node.partId) ? '<span class="dirty-dot" title="有叠加修改"></span>' : ''}
+        ${opened && !selected ? '<span class="open-dot" title="已打开"></span>' : ''}
       </div>`);
       if (dir && open) walk(node.children, depth + 1);
     }
@@ -104,6 +111,15 @@ function renderPackTree() {
   $('#tree').innerHTML = lines.join('') || '<div class="sg-empty">还没有文件</div>';
   const active = document.querySelector('#tree .tree-node.selected');
   if (active) active.scrollIntoView({ block: 'nearest' });
+}
+
+function fileKey() {
+  if (!S.open) return '';
+  return S.open.type === 'part' ? S.open.id + ':' + (S.activeFile || '') : 'plain:' + S.open.path;
+}
+function rememberOpen() {
+  const key = fileKey();
+  if (key && !S.opened.includes(key)) S.opened.push(key);
 }
 
 function setSideTab(tab) {
@@ -365,8 +381,11 @@ function focusView() {
   const lang = langOf(path);
   const overlay = part ? part.mode === 'overlay' : false;
   const canPreview = lang === 'Markdown';
-  const strip = files.length > 1
-    ? `<div class="file-strip">${files.map((f) => `<button type="button" data-file-tab="${esc(f.path)}" class="${f.path === active ? 'on' : ''}">${esc(f.path)}</button>`).join('')}</div>`
+  const strip = S.opened.length > 1
+    ? `<div class="file-strip">${S.opened.map((key) => {
+      const label = key.startsWith('plain:') ? key.slice(6) : (key.split(':').slice(1).join(':') || key.split(':')[0]);
+      return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-open-tab="${esc(key)}">${esc(label)}<span class="tab-x" data-close-tab="${esc(key)}" title="关闭">×</span></button>`;
+    }).join('')}</div>`
     : '';
   return `<div class="focus">
     <div class="focus-bar">
@@ -426,6 +445,8 @@ function render() {
   if (!S.pack) return;
   hideTip();
   document.body.classList.toggle('editing-mode', !!S.open);
+  const badge = document.querySelector('[data-open-count]');
+  if (badge) badge.textContent = S.opened.length ? String(S.opened.length) : '';
   renderTree();
   renderRemotes();
   renderCanvas();
@@ -478,6 +499,7 @@ async function openPartFile(id, path) {
   const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
   S.origin = file ? file.text : '';
   S.text = edit && typeof edit.with === 'string' ? edit.with : S.origin;
+  rememberOpen();
   S.expandedParts.add(id);
   setSideTab('files');
   render();
@@ -492,6 +514,7 @@ async function openPlain(path) {
   S.text = data.text;
   S.origin = data.text;
   S.selectedDir = '';
+  rememberOpen();
   S.draft = null;
   S.relation = false;
   setSideTab('files');
@@ -736,20 +759,28 @@ document.addEventListener('click', async (event) => {
     await openPlain(path);
     return;
   }
-  const fileTab = event.target.closest('[data-file-tab]');
-  if (fileTab) {
-    const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
-    if (part) {
-      const nextPath = fileTab.dataset.fileTab;
-      const file = (part.files || []).find((f) => f.path === nextPath);
-      const edit = [...S.edits].reverse().find((e) => e.part === part.id && e.file === nextPath);
-      S.activeFile = nextPath;
-      S.text = edit && typeof edit.with === 'string' ? edit.with : (file ? file.text : '');
-      S.draft = null;
-      destroyEditor();
-      render();
-      renderTree();
-      requestAnimationFrame(() => cm?.focus());
+  const closeTab = event.target.closest('[data-close-tab]');
+  if (closeTab) {
+    const key = closeTab.dataset.closeTab;
+    const wasActive = key === fileKey();
+    S.opened = S.opened.filter((k) => k !== key);
+    if (!wasActive) { render(); return; }
+    const next = S.opened[S.opened.length - 1];
+    if (!next) { await leaveEditor(); return; }
+    if (next.startsWith('plain:')) await openPlain(next.slice(6));
+    else {
+      const at = next.indexOf(':');
+      await openPartFile(next.slice(0, at), next.slice(at + 1));
+    }
+    return;
+  }
+  const openTab = event.target.closest('[data-open-tab]');
+  if (openTab) {
+    const key = openTab.dataset.openTab;
+    if (key.startsWith('plain:')) await openPlain(key.slice(6));
+    else {
+      const at = key.indexOf(':');
+      await openPartFile(key.slice(0, at), key.slice(at + 1));
     }
     return;
   }
