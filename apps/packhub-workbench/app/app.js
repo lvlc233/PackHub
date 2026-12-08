@@ -434,7 +434,7 @@ function closeImport() {
   if (panel) panel.innerHTML = '';
 }
 function homePage() {
-  const recent = S.packs || [];
+  const recent = (S.packs || []).filter((p) => p.exists);
   return `<div class="home">
     <div class="home-hero">
       <h1>Pack Studio</h1>

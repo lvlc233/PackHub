@@ -69,7 +69,7 @@ a { color: inherit; }
   background: var(--chrome);
   border-bottom: 1px solid var(--hairline);
 }
-.wordmark { display: flex; align-items: center; gap: var(--s2); font-weight: 600; letter-spacing: -.01em; }
+.wordmark { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; display: flex; align-items: center; gap: var(--s2); font-weight: 600; letter-spacing: -.01em; }
 .wordmark .mark { width: 14px; height: 14px; border-radius: 4px; background: var(--ink); position: relative; }
 .wordmark .mark::after {
   content: ""; position: absolute; inset: 3px;
@@ -311,7 +311,7 @@ body.relation-open .canvas-body { padding-right: calc(320px + var(--s7)); }
 body.editing-mode .sidebar { opacity: 1; }
 body.editing-mode .canvas-body { padding: 0; }
 body.editing-mode .topbar .doc .meta { opacity: .55; }
-body.editing-mode .topbar .wordmark { opacity: .8; }
+body.editing-mode .topbar .wordmark { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; display: flex; align-items: center; gap: 8px; opacity: .8; }
 .focus { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .focus-bar { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s4); height: 46px; border-bottom: 1px solid var(--hairline); background: var(--chrome); flex: none; }
 .focus-bar .back { border: 0; background: transparent; color: var(--ink-2); font-size: 13px; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
