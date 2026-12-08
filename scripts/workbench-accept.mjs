@@ -62,10 +62,10 @@ check('文件已写盘', result.status === 200 && result.data.text.includes('# F
 
 result = await call('POST', '/api/import', { paths: [join(root, 'test', 'fixtures', 'workbench', 'skill')] });
 check('导入上游技能', result.status === 200 && result.data.results[0].ok, JSON.stringify(result.data));
-const importedOriginal = readFileSync(join(packDir, 'resources', 'review', 'SKILL.md'), 'utf8');
+const importedOriginal = readFileSync(join(packDir, 'resources', 'skills', 'review', 'SKILL.md'), 'utf8');
 result = await call('POST', '/api/edit', { part: 'review', file: 'SKILL.md', with: '---\nname: review\n---\n# 改稿\n\n改过。\n' });
 check('叠加修改', result.status === 200 && result.data.ok, JSON.stringify(result.data));
-check('导入默认 overlay', readFileSync(join(packDir, 'resources', 'review', 'SKILL.md'), 'utf8') === importedOriginal);
+check('导入默认 overlay', readFileSync(join(packDir, 'resources', 'skills', 'review', 'SKILL.md'), 'utf8') === importedOriginal);
 result = await call('GET', '/api/state');
 check('edits 1 条', result.data.edits.some((e) => e.part === 'review'));
 

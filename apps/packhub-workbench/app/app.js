@@ -13,6 +13,9 @@ const S = {
   expanded: new Set(),
   filter: '',
   relation: false,
+  sideMode: 'structure',
+  importPath: '',
+  importKind: '',
   lastEdited: '',
   lastEditedAt: 0,
   saveFailed: false,
@@ -71,6 +74,20 @@ function openPath() {
 }
 
 function renderTree() {
+  if (S.sideMode === 'structure') {
+    const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
+    const rows = groups.map(([kind, label]) => {
+      const list = S.parts.filter((p) => p.kind === kind && p.from.startsWith('./'));
+      return `<div class="sg">
+        <div class="sg-head"><span>${label}</span><span class="count">${list.length}</span><button type="button" data-import-kind="${kind}" title="导入${label}">+</button></div>
+        ${list.map((p) => `<div class="sg-row" data-part="${esc(p.id)}" tabindex="0" role="button"><span class="name">${esc(p.id)}</span>${edited(p.id) ? '<span class="edited" title="有叠加修改"></span>' : ''}</div>`).join('') || '<div class="sg-empty">空</div>'}
+      </div>`;
+    }).join('');
+    const remotes = S.parts.filter((p) => !p.from.startsWith('./'));
+    const extra = remotes.length ? `<div class="sg"><div class="sg-head"><span>外部</span><span class="count">${remotes.length}</span></div>${remotes.map((p) => `<div class="sg-row" data-remote="${esc(p.id)}" tabindex="0" role="button"><span class="name">${esc(p.id)}</span><span class="muted">${esc(p.kind)}</span></div>`).join('')}</div>` : '';
+    $('#tree').innerHTML = `<div class="sg"><div class="sg-head"><span>这个包</span><span class="count">${S.parts.length}</span></div></div>${rows}${extra}`;
+    return;
+  }
   const roots = treeModel();
   const lines = [];
   const walk = (nodes, depth) => {
@@ -590,6 +607,15 @@ function newFilePopover(kind, anchor) {
   setTimeout(() => $('#new-path')?.focus(), 30);
 }
 
+function importPopover(kind, anchor) {
+  S.importKind = kind || '';
+  openPopover(`<h3>导入${kind ? ROLE[kind] || kind : '资源'}</h3>
+    <div class="field"><span>本机路径</span><input class="input" id="import-path" placeholder="C:\\… 或 resources/…" /></div>
+    <div id="import-preview" class="import-preview"></div>
+    <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-ghost" type="button" data-import-check>识别</button><button class="btn btn-primary" type="button" data-import-go disabled>导入</button></div>`, anchor);
+  setTimeout(() => $('#import-path')?.focus(), 30);
+}
+
 /* ---------- 事件 ---------- */
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
@@ -694,6 +720,49 @@ document.addEventListener('click', async (event) => {
   }
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
+  const sideTab = event.target.closest('[data-side]');
+  if (sideTab) {
+    S.sideMode = sideTab.dataset.side;
+    document.querySelectorAll('[data-side]').forEach((el) => el.classList.toggle('on', el.dataset.side === S.sideMode));
+    renderTree();
+    return;
+  }
+  if (event.target.closest('[data-import-any]')) { importPopover('', event.target.closest('[data-import-any]')); return; }
+  const importKind = event.target.closest('[data-import-kind]');
+  if (importKind) { importPopover(importKind.dataset.importKind, importKind); return; }
+  if (event.target.closest('[data-import-check]')) {
+    const path = ($('#import-path').value || '').trim();
+    if (!path) return toast('先填本机路径');
+    const { data } = await api('/api/inspect', { method: 'POST', body: JSON.stringify({ paths: [path] }) });
+    const hit = data.results && data.results[0];
+    if (!hit) return toast('识别失败', true);
+    const kindLabel = ROLE[hit.kind] || hit.kind;
+    const issues = (hit.issues || []).filter((i) => i.severity === 'error');
+    const bad = issues.length > 0 || (S.importKind && hit.kind !== S.importKind) || hit.conflict;
+    $('#import-preview').innerHTML = `<div class="hit ${bad ? 'bad' : ''}">
+      <div>${esc(kindLabel)} · ${esc(hit.id || '?')}</div>
+      <div class="mono">${esc(hit.from || '')}</div>
+      ${hit.conflict ? '<div>落点已存在：会替换或失败</div>' : ''}
+      ${S.importKind && hit.kind !== S.importKind ? `<div>这是 ${esc(hit.kind)}，不是 ${esc(S.importKind)}</div>` : ''}
+      ${issues.map((i) => `<div>${esc(i.message)}</div>`).join('')}
+    </div>`;
+    S.importPath = path;
+    const go = document.querySelector('[data-import-go]');
+    if (go) go.disabled = bad;
+    return;
+  }
+  if (event.target.closest('[data-import-go]')) {
+    if (!S.importPath) return;
+    const { data } = await api('/api/import', { method: 'POST', body: JSON.stringify({ paths: [S.importPath] }) });
+    const first = data.results && data.results[0];
+    closePopover();
+    await refresh(data.ok ? `已导入 ${first.applied.join('、')}` : (first?.issues?.[0]?.message || '导入失败'));
+    const id = first && first.applied && first.applied[0];
+    if (data.ok && id) await openPart(id);
+    return;
+  }
+  const remoteRow = event.target.closest('[data-remote]');
+  if (remoteRow) { await openPart(remoteRow.dataset.remote); return; }
   if (event.target.closest('[data-popover-close]')) { closePopover(); return; }
   if (event.target.closest('[data-new-go]')) {
     const path = ($('#new-path').value || '').trim();

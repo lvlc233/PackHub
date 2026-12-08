@@ -91,7 +91,7 @@ describe('资源导入：落库与扫描', () => {
     expect(result.applied).toHaveLength(1);
     const yaml = readFileSync(join(dir, 'pack.yaml'), 'utf8');
     expect(yaml).toContain('guide');
-    expect(existsSync(join(dir, 'resources', 'guide.md'))).toBe(true);
+    expect(existsSync(join(dir, 'resources', 'docs', 'guide.md'))).toBe(true);
   });
 
   it('dry-run 不写盘', () => {

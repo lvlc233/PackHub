@@ -15,12 +15,17 @@
 
     <aside class="sidebar">
       <div class="searchline">
-        <input id="tree-filter" class="input" type="search" placeholder="过滤文件" aria-label="过滤文件" />
+        <input id="tree-filter" class="input" type="search" placeholder="过滤" aria-label="过滤" />
         <button class="icon-btn" type="button" data-new-file aria-label="新建文件" title="新建文件">+</button>
       </div>
-      <nav id="tree" class="tree" aria-label="文件树"></nav>
+      <div class="side-tabs">
+        <button type="button" data-side="structure" class="on">结构</button>
+        <button type="button" data-side="files">文件</button>
+      </div>
+      <nav id="tree" class="tree" aria-label="包结构"></nav>
       <div class="sidebar-foot">
         <div id="remotes" class="remotes"></div>
+        <button class="import-btn" type="button" data-import-any>导入资源</button>
         <button class="newdir" type="button" data-new-dir>新建目录</button>
       </div>
     </aside>

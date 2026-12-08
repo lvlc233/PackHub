@@ -64,7 +64,7 @@ describe('B8 本地 mcp.json / 单文件命令在识别阶段拒绝', () => {
     expect(yaml).toContain('notes');
     expect(yaml).not.toContain('mcp-local');
     expect(yaml).not.toContain('solo');
-    expect(existsSync(join(dir, 'resources', 'notes.md'))).toBe(true);
+    expect(existsSync(join(dir, 'resources', 'docs', 'notes.md'))).toBe(true);
     expect(existsSync(join(dir, 'resources', 'mcp-local.json'))).toBe(false);
     expect(existsSync(join(dir, 'resources', 'solo.mjs'))).toBe(false);
   });

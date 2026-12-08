@@ -15,6 +15,7 @@ import {
   editPart,
   hashText,
   ingest,
+  inspectSource,
   loadIntentFile,
   planIntent,
   removeEdit,
@@ -450,6 +451,18 @@ const server = createServer(async (req, res) => {
       prov.mode[part] = mode;
       saveProv(prov);
       json(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/inspect' && req.method === 'POST') {
+      const input = await body(req);
+      const paths = Array.isArray(input.paths) ? input.paths.map(String) : [];
+      const results = paths.map((path) => {
+        const inspected = inspectSource(packDir, path);
+        const proposal = inspected.proposal;
+        const conflict = proposal ? existsSync(resolve(packDir, proposal.from.slice(2))) : false;
+        return { path, kind: proposal?.kind, id: proposal?.id, from: proposal?.from, notes: proposal?.notes ?? [], issues: inspected.issues, conflict };
+      });
+      json(res, 200, { ok: true, results });
       return;
     }
     if (url.pathname === '/api/import' && req.method === 'POST') {

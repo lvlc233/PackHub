@@ -174,13 +174,20 @@ export function detectKind(path: string): PartKind | undefined {
 }
 
 /** 把一个包外路径复制进 resources/，返回相对包目录的 from。 */
-function targetOf(dir: string, source: string, id: string): { from: string; copied: boolean } {
+function targetOf(dir: string, source: string, id: string, kind: string): { from: string; copied: boolean } {
   if (isInside(source, dir)) {
     const rel = relative(dir, source).split(sep).join('/');
     return { from: `./${rel}`, copied: false };
   }
   const ext = statSync(source).isDirectory() ? '' : extname(source);
-  return { from: `./resources/${id}${ext}`, copied: true };
+  const rel = kind === 'skill'
+    ? `resources/skills/${id}`
+    : kind === 'command'
+      ? `resources/commands/${id}`
+      : kind === 'doc'
+        ? `resources/docs/${id}.md`
+        : `resources/config/${id}${ext}`;
+  return { from: `./${rel}`, copied: true };
 }
 
 /** apply 时把包外资源复制进 resources/。 */
@@ -262,7 +269,7 @@ export function inspectSource(dir: string, source: string): { proposal?: IngestP
     notes.push('配置部件按文件原样带进包');
   }
 
-  const target = targetOf(packDir, abs, id);
+  const target = targetOf(packDir, abs, id, kind);
   const from = target.from;
   if (target.copied) notes.push(`会复制到 ${from}`);
   const part: IntentPart = { id, kind, from, ...(role ? { role } : {}), ...(transport ? { transport } : {}), ...(args ? { args } : {}), ...(commands ? { commands } : {}) };
