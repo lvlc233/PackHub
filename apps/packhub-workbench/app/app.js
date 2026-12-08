@@ -419,6 +419,7 @@ function renderStatus() {
 
 function render() {
   if (!S.pack) return;
+  hideTip();
   document.body.classList.toggle('editing-mode', !!S.open);
   renderTree();
   renderRemotes();
@@ -903,6 +904,7 @@ document.addEventListener('dblclick', async (event) => {
 });
 
 /* 资源说明：悬停时给作者看这个资源是什么 */
+function hideTip() { const tip = $('#tip'); if (tip) tip.hidden = true; }
 function showTip(anchor, title, kind, description) {
   if (!description) return;
   const tip = $('#tip');
@@ -927,10 +929,9 @@ document.addEventListener('mouseover', (event) => {
   }
 });
 document.addEventListener('mouseout', (event) => {
-  if (event.target.closest('[data-lib-kind]') || event.target.closest('[data-part]')) {
-    $('#tip').hidden = true;
-  }
+  if (event.target.closest('[data-lib-kind]') || event.target.closest('[data-part]')) hideTip();
 });
+document.addEventListener('click', () => hideTip(), true);
 document.addEventListener('scroll', () => { const tip = $('#tip'); if (tip) tip.hidden = true; }, true);
 
 document.addEventListener('input', (event) => {
