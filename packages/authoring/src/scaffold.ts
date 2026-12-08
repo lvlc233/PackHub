@@ -24,8 +24,8 @@ pack:
   name: ${name}
   version: "0.1.0"
   title: 未命名整合包
-  description: 一句话说清这个 Pack 替使用者完成了哪些整合工作。
   visibility: private
+about: 一句话说清这个 Pack 替使用者完成了哪些整合工作。
 parts: []
 `;
 

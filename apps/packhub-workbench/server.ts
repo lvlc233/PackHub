@@ -422,7 +422,7 @@ const server = createServer(async (req, res) => {
       if (isPackYaml(rel)) return fail(res, 400, 'fs-protected', 'pack.yaml 只能走 /api/intent/write');
       const abs = safeRel(rel);
       if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
-      const rawText = String(input.text ?? '');
+      const rawText = String(input.text ?? '').replace(/^\\uFEFF/, '');
       const writeText = rawText === '' && extname(abs).toLowerCase() === '.json' ? '{}' : rawText;
       const formatError = validateFormat(abs, writeText);
       if (formatError) return fail(res, 422, 'invalid-format', formatError);
@@ -585,6 +585,7 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/api/edit' && req.method === 'POST') {
       const input = await body(req);
+      if (typeof input.with === 'string') input.with = input.with.replace(/^\\uFEFF/, '');
       if (typeof input.with === 'string') {
         const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
         const part = (loaded.intent.parts ?? []).find((p) => p.id === input.part);

@@ -102,7 +102,7 @@ lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : 
   <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
   <span class="label">${esc(node.path.split('/').pop())}</span>
   ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
-  ${modified ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : ''}
+  ${modified ? (dir ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : '<span class="mod-dot" title="这个文件有叠加修改"></span>') : ''}
 </div>`);
 if (dir && open) walk(node.children, depth + 1);
     }
@@ -135,9 +135,12 @@ function renderTree() {
   const section = ([kind, label]) => {
     const list = (S.library || []).filter((i) => i.kind === kind);
     return `<div class="sg"><div class="sg-head"><span>${label}</span><span class="count">${list.length}</span></div>
-${list.map((i) => `<div class="sg-row lib" draggable="true" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" tabindex="0" role="button" title="拖到中间，或双击添加">
-  <span class="name">${esc(i.id)}</span><span class="muted">${esc(i.kind)}</span>
-</div>`).join('')}
+${list.map((i) => {
+  const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
+  return `<div class="sg-row lib ${inPack ? 'in-pack' : ''}" draggable="${inPack ? 'false' : 'true'}" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" data-in-pack="${inPack ? '1' : ''}" tabindex="0" role="button" title="${inPack ? '已在包内，点击打开' : '拖到中间，或双击添加'}">
+  <span class="name">${esc(i.id)}</span><span class="muted">${inPack ? '已在包内' : esc(i.kind)}</span>
+</div>`;
+}).join('')}
     </div>`;
   };
   $('#tree').innerHTML = groups.map(section).join('');
@@ -440,15 +443,16 @@ function renderRelation() {
       <div class="attr-line"><span>类型</span><b>${esc(part ? ROLE[part.kind] || part.kind : '')}</b></div>
       <div class="attr-line"><span>位置</span><b class="mono">${esc(part ? part.from : '')}</b></div>
       <div class="attr-line"><span>保存</span><b>${part && part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
+      <label class="attr-row inspector-toggle"><span>可选资源</span><input type="checkbox" data-part-optional="${esc(part ? part.id : '')}" ${part && part.optional ? 'checked' : ''} /></label>
+      <div class="attr-hint">勾上后：缺依赖时可跳过，不卡住整个包</div>
     </section>
-    <section class="insp-section">
+    ${part && part.kind === 'doc' ? `<section class="insp-section">
       <h4>可编辑</h4>
-      ${part && part.kind === 'doc' ? `<label class="attr-row"><span>角色</span><select class="input" data-part-role="${esc(part.id)}">
+      <label class="attr-row"><span>角色</span><select class="input" data-part-role="${esc(part.id)}">
         <option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>knowledge</option>
         <option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>prompt</option>
-      </select></label>` : ''}
-      <label class="attr-row inspector-toggle"><span>可选依赖</span><input type="checkbox" data-part-optional="${esc(part ? part.id : '')}" ${part && part.optional ? 'checked' : ''} /></label>
-    </section>
+      </select></label>
+    </section>` : ''}
     <section class="insp-section">
       <h4>能力</h4>
       <div class="attr-line"><span>给出</span><b>${part && (part.provides || []).length ? part.provides.join('、') : '—'}</b></div>
@@ -484,7 +488,14 @@ function renderOrigin() {
     ? S.open.path
     : (isDirPart(part) && S.activeFile ? `${part.from.slice(2)}/${S.activeFile}` : part.from.slice(2));
   panel.hidden = false;
-  panel.innerHTML = `<div class="origin-head"><span>原件 · 只读</span><span class="mono">${esc(path)}</span><button class="icon-btn" type="button" data-origin-close aria-label="关闭">×</button></div><pre class="origin-body">${esc(S.origin || '（原件为空）')}</pre>`;
+  const current = S.draft === null ? S.text : S.draft;
+  const lines = diffLines(S.origin || '', current || '')
+    .filter(([sign]) => sign !== '+')
+    .map(([sign, text]) => `<span class="${sign === '-' ? 'changed' : ''}">${esc(text)}</span>`)
+    .join('\n');
+  panel.innerHTML = `<div class="origin-head"><span>原件 · 只读</span><span class="mono">${esc(path)}</span><button class="icon-btn" type="button" data-origin-close aria-label="关闭">×</button></div>
+    <div class="origin-legend">高亮 = 与你的版本不同</div>
+    <pre class="origin-body">${lines || esc(S.origin || '（原件为空）')}</pre>`;
 }
 
 /* ---------- 状态 ---------- */
@@ -590,8 +601,9 @@ async function openPartFile(id, path) {
   S.activeFile = isDirPart(part) && file ? file.path : '';
   const key = S.activeFile;
   const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
-  S.origin = file ? file.text : '';
-  S.text = edit && typeof edit.with === 'string' ? edit.with : S.origin;
+  const stripBom = (value) => String(value ?? '').replace(/^\uFEFF/, '');
+  S.origin = stripBom(file ? file.text : '');
+  S.text = stripBom(edit && typeof edit.with === 'string' ? edit.with : S.origin);
   S.lastFile = { type: 'part', id, activeFile: key };
   rememberOpen();
   S.expandedParts.add(id);
@@ -605,8 +617,9 @@ async function openPlain(path) {
   if (!(await guardDirty())) return;
   destroyEditor();
   S.open = { type: 'plain', path };
-  S.text = data.text;
-  S.origin = data.text;
+  const plainText = String(data.text ?? '').replace(/^\uFEFF/, '');
+  S.text = plainText;
+  S.origin = plainText;
   S.lastFile = { type: 'plain', path };
   S.selectedDir = '';
   rememberOpen();
@@ -675,7 +688,7 @@ async function saveOpen(silent) {
   const part = S.open.type === 'part' ? partOf(S.open.id) : null;
   const parsed = S.open.type === 'part' ? frontmatter(S.text) : { prefix: '', body: S.text };
   const body = S.draft === null ? parsed.body : S.draft;
-  const full = parsed.prefix + body;
+  const full = (parsed.prefix + body).replace(/^\uFEFF/, '');
   let result;
   try {
     if (S.open.type === 'plain' && S.open.path === 'pack.yaml') {
@@ -794,6 +807,8 @@ function importPopover(kind, anchor) {
 /* ---------- 事件 ---------- */
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
+  const libRow = event.target.closest('[data-lib-kind]');
+  if (libRow && libRow.dataset.inPack) { await openPart(libRow.dataset.libId); return; }
 
   if (event.target.closest('[data-pack-root]')) { if (S.open) { await leaveEditor(); return; } S.relation = false;
   S.originOpen = false; render(); return; }
@@ -803,7 +818,7 @@ document.addEventListener('click', async (event) => {
   if (plain) { await openPlain(plain.dataset.plain); return; }
   if (event.target.closest('[data-save]')) { await saveOpen(); return; }
   if (event.target.closest('[data-tab]')) { S.tab = event.target.closest('[data-tab]').dataset.tab; render(); return; }
-  if (event.target.closest('[data-relation-toggle]') || event.target.closest('[data-inspector]')) { S.relation = !S.relation; renderRelation(); return; }
+  if (event.target.closest('[data-relation-toggle]') || event.target.closest('[data-inspector]')) { S.originOpen = false; renderOrigin(); S.relation = !S.relation; renderRelation(); return; }
   if (event.target.closest('[data-meta-save]')) {
     const values = {};
     document.querySelectorAll('[data-attr]').forEach((el) => { values[el.dataset.attr] = el.value; });
@@ -943,7 +958,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     await refresh();
     return;
   }
-  if (event.target.closest('[data-origin-toggle]')) { S.originOpen = !S.originOpen; renderOrigin(); return; }
+  if (event.target.closest('[data-origin-toggle]')) { S.relation = false; renderRelation(); S.originOpen = !S.originOpen; renderOrigin(); return; }
   if (event.target.closest('[data-origin-close]')) { S.originOpen = false; renderOrigin(); return; }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
@@ -1020,6 +1035,7 @@ ${issues.map((i) => `<div>${esc(i.message)}</div>`).join('')}
 document.addEventListener('dragstart', (event) => {
   const item = event.target.closest('[data-lib-kind]');
   if (!item) return;
+  if (item.dataset.inPack) { event.preventDefault(); return; }
   event.dataTransfer.setData('text/plain', JSON.stringify({ kind: item.dataset.libKind, id: item.dataset.libId }));
   event.dataTransfer.effectAllowed = 'copy';
   item.classList.add('dragging');
@@ -1053,6 +1069,7 @@ document.addEventListener('drop', async (event) => {
 document.addEventListener('dblclick', async (event) => {
   const item = event.target.closest('[data-lib-kind]');
   if (!item) return;
+  if (item.dataset.inPack) { await openPart(item.dataset.libId); return; }
   const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind: item.dataset.libKind, id: item.dataset.libId }) });
   const applied = data.applied && data.applied[0];
   await refresh(data.ok ? `已加入 ${applied || item.dataset.libId}` : (data.issues?.[0]?.message || '加入失败'));
