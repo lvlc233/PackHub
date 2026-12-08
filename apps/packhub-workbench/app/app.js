@@ -97,12 +97,14 @@ function renderPackTree() {
         : '';
       const key = node.partId ? (node.type === 'file' ? `${node.partId}:${rel}` : '') : `plain:${node.path}`;
       const opened = !!key && S.opened.includes(key);
+      const modified = node.partId
+        ? (dir ? edited(node.partId) : S.edits.some((e) => e.part === node.partId && (e.file ?? (part.files && part.files[0] ? part.files[0].path : '')) === rel))
+        : false;
       lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''} ${opened ? 'opened' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
         <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
         <span class="label">${esc(node.path.split('/').pop())}</span>
         ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
-        ${node.partId && edited(node.partId) ? '<span class="dirty-dot" title="有叠加修改"></span>' : ''}
-        ${opened && !selected ? '<span class="open-dot" title="已打开"></span>' : ''}
+        ${modified ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : ''}
       </div>`);
       if (dir && open) walk(node.children, depth + 1);
     }
@@ -183,7 +185,7 @@ function resourceRows() {
     return `<div class="row ${updated ? 'updated' : ''}" data-part="${esc(part.id)}" tabindex="0" role="button" title="点开编辑 ${esc(part.id)}">
       <span class="caret">›</span><span class="name">${esc(part.id)}</span><span class="kind">${ROLE[part.kind] || part.kind}</span>
       ${updated ? '<span class="updated-tag">已更新</span>' : ''}
-      ${edited(part.id) ? '<span class="edited" title="有叠加修改"></span>' : ''}
+      ${edited(part.id) ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : ''}
       <span class="tokens">${(part.provides || []).slice(0, 2).map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</span>
       <span class="row-action">编辑 ›</span>
     </div>`;

@@ -121,7 +121,10 @@ a { color: inherit; }
 .tree-node .twist.open { transform: rotate(90deg); }
 .tree-node .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-node .role { font-size: 11px; color: var(--ink-3); }
-.tree-node .dirty-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
+.tree-node .dirty-dot { display: none; }
+.tree-node.opened::before { content: ""; position: absolute; left: -2px; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--hairline-strong); }
+.tree-node.opened .label { color: var(--ink); }
+.mod-tag { font-size: 10px; line-height: 15px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); flex: none; }
 .tree-root { display: flex; align-items: center; gap: var(--s2); padding: 7px 8px; margin-bottom: var(--s1); border-radius: 7px; cursor: pointer; font-weight: 600; }
 .tree-root:hover { background: var(--chrome-2); }
 .tree-root.selected { background: var(--select); }
@@ -178,7 +181,7 @@ body.relation-open .canvas-body { padding-right: calc(320px + var(--s7)); }
 .row .name { font-weight: 550; }
 .row .kind { font-size: 12px; color: var(--ink-3); }
 .row .tokens { margin-left: auto; display: flex; gap: 6px; }
-.row .edited { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.row .edited { display: none; }
 
 .inline { margin: 0 var(--s4) var(--s3); background: var(--raised); border: 1px solid var(--hairline); border-radius: var(--radius); overflow: hidden; }
 .attrs { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--hairline); background: var(--chrome); }
@@ -400,7 +403,7 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .file-strip .tab { display: inline-flex; align-items: center; gap: 6px; }
 .file-strip .tab-x { opacity: .45; font-size: 12px; padding: 0 2px; }
 .file-strip .tab-x:hover { opacity: 1; color: var(--ink); }
-.open-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--focus); margin-left: auto; flex: none; }
+.open-dot { display: none; }
 .tree-node.opened .label { color: var(--ink); }
 .badge { margin-left: 6px; font-size: 10px; line-height: 15px; padding: 0 6px; border-radius: 999px; background: var(--chrome-2); color: var(--ink-2); }
 .badge:empty { display: none; }
