@@ -470,22 +470,39 @@ function renderRelation() {
   if (!part) loadVersions();
 }
 
+function cmpVersion(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i += 1) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x !== y) return y - x;
+  }
+  return 0;
+}
 async function loadVersions() {
   const box = document.querySelector('#versions');
   if (!box) return;
   const { data } = await api('/api/versions');
   if (!data.ok) { box.textContent = '读不到版本'; return; }
-  const gitRows = (data.git || []).map((c) => `<div class="ver-row">
-    <div class="ver-main"><span class="mono">${c.version ? `v${esc(c.version)} · ` : ''}${esc(c.short)}</span><span class="ver-sub">${esc(c.date)} · ${esc(c.subject)}</span></div>
-    <div class="ver-actions">
-      <button class="btn btn-ghost btn-small" type="button" data-version-view="${esc(c.hash)}">查看</button>
-      <button class="btn btn-ghost btn-small" type="button" data-version-fork="${esc(c.hash)}">以它为起点</button>
-      <button class="btn btn-ghost btn-small" type="button" data-restore="${esc(c.hash)}">切回</button>
-    </div>
-  </div>`).join('');
-  const regRows = (data.registry || []).map((v) => `<div class="ver-row"><div class="ver-main"><span class="mono">v${esc(v)}</span><span class="ver-sub">已发布</span></div></div>`).join('');
-  box.innerHTML = `${gitRows || `<div class="attr-hint">${data.tracked ? '这个包里还没有提交。' : '这个包不在 git 仓库里；把它放进仓库后这里会出现版本历史。'}</div>`}
-    ${regRows ? `<div class="attr-hint">已发布</div>${regRows}` : ''}`;
+  const items = [
+    ...(data.registry || []).map((v) => ({ type: 'published', version: v })),
+    ...(data.git || []).map((c) => ({ type: 'commit', version: c.version || '', hash: c.hash, short: c.short, date: c.date, subject: c.subject })),
+  ].sort((a, b) => cmpVersion(a.version, b.version) || (a.type === 'published' ? -1 : 1));
+  const rows = items.map((it) => {
+    if (it.type === 'published') {
+      return `<div class="ver-row"><div class="ver-main"><span class="mono">v${esc(it.version)}</span><span class="ver-sub">已发布</span></div></div>`;
+    }
+    return `<div class="ver-row">
+      <div class="ver-main"><span class="mono">${it.version ? `v${esc(it.version)} · ` : ''}${esc(it.short)}</span><span class="ver-sub">${esc(it.date)} · ${esc(it.subject)}</span></div>
+      <div class="ver-actions">
+        <button class="btn btn-ghost btn-small" type="button" data-version-view="${esc(it.hash)}">查看</button>
+        <button class="btn btn-ghost btn-small" type="button" data-version-fork="${esc(it.hash)}">以它为起点</button>
+        <button class="btn btn-ghost btn-small" type="button" data-restore="${esc(it.hash)}">切回</button>
+      </div>
+    </div>`;
+  }).join('');
+  box.innerHTML = rows || `<div class="attr-hint">${data.tracked ? '这个包里还没有提交，也还没有发布版本。' : '这个包不在 git 仓库里，也还没有发布版本。'}</div>`;
 }
 
 /* ---------- 原件浮层 ---------- */
