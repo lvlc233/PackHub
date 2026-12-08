@@ -413,43 +413,62 @@ function renderRelation() {
   const broken = needs.filter((id) => !partOf(id));
   const others = part ? S.parts.filter((p) => p.id !== part.id) : [];
   const packPanel = `
-    <section class="attr-block">
-<h4>包属性</h4>
-${field('名称', 'name', pack.name)}
-${field('标题', 'title', pack.title)}
-${field('一句话说明', 'about', pack.about)}
-${field('版本', 'version', pack.version)}
-<label class="attr-row"><span>可见性</span><select class="input" data-attr="visibility">
-  <option value="public" ${pack.visibility === 'public' ? 'selected' : ''}>public</option>
-  <option value="private" ${pack.visibility === 'private' ? 'selected' : ''}>private</option>
-</select></label>
-<button class="btn btn-primary btn-small attr-save" type="button" data-meta-save>保存属性</button>
-    </section>`;
-  const resourcePanel = `
-    <section class="attr-block">
-<h4>资源</h4>
-<div class="attr-line"><span>id</span><b>${esc(part ? part.id : '')}</b></div>
-<div class="attr-line"><span>类型</span><b>${esc(part ? ROLE[part.kind] || part.kind : '')}</b></div>
-<div class="attr-line"><span>位置</span><b class="mono">${esc(part ? part.from : '')}</b></div>
-<div class="attr-line"><span>保存</span><b>${part && part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
-<div class="attr-line"><span>给出</span><b>${part && (part.provides || []).length ? part.provides.join('、') : '—'}</b></div>
+    <section class="insp-section">
+      <h4>基础</h4>
+      ${field('名称', 'name', pack.name)}
+      ${field('标题', 'title', pack.title)}
+      <label class="attr-row"><span>一句话说明</span><textarea class="input" data-attr="about" rows="3">${esc(pack.about ?? '')}</textarea></label>
+      ${field('版本', 'version', pack.version)}
+      <label class="attr-row"><span>可见性</span><select class="input" data-attr="visibility">
+        <option value="public" ${pack.visibility === 'public' ? 'selected' : ''}>public</option>
+        <option value="unlisted" ${pack.visibility === 'unlisted' ? 'selected' : ''}>unlisted</option>
+        <option value="internal" ${pack.visibility === 'internal' ? 'selected' : ''}>internal</option>
+        <option value="private" ${pack.visibility === 'private' ? 'selected' : ''}>private</option>
+      </select></label>
     </section>
-    <section class="attr-block">
-<h4>关系</h4>
-<div class="rel-cols">
-  <div class="rel-col">
-    <h4>它给出</h4>
-    ${part && (part.provides || []).length ? part.provides.map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
-  </div>
-  <div class="rel-col">
-    <h4>它索取</h4>
-    ${needs.length ? needs.map((id) => `<div class="rel-item need ${partOf(id) ? '' : 'broken'}">${esc(id)}<button class="icon-btn" type="button" data-remove-need="${esc(id)}" aria-label="断开">×</button></div>`).join('') : '<div class="rel-empty">还没有接线</div>'}
-  </div>
-</div>
-${broken.length ? `<div class="rel-broken">接不上：${broken.map(esc).join('、')}（这个包里没有它）</div>` : ''}
-<div class="rel-add">
-  <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
-</div>
+    <section class="insp-section">
+      <h4>发布</h4>
+      ${field('许可证', 'license', pack.license)}
+      ${field('主页', 'homepage', pack.homepage)}
+      ${field('关键词', 'keywords', (pack.keywords || []).join(', '))}
+    </section>
+    <div class="insp-footer"><button class="btn btn-primary btn-small" type="button" data-meta-save>保存属性</button></div>`;
+  const resourcePanel = `
+    <section class="insp-section">
+      <h4>标识</h4>
+      <div class="attr-line"><span>id</span><b>${esc(part ? part.id : '')}</b></div>
+      <div class="attr-line"><span>类型</span><b>${esc(part ? ROLE[part.kind] || part.kind : '')}</b></div>
+      <div class="attr-line"><span>位置</span><b class="mono">${esc(part ? part.from : '')}</b></div>
+      <div class="attr-line"><span>保存</span><b>${part && part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
+    </section>
+    <section class="insp-section">
+      <h4>可编辑</h4>
+      ${part && part.kind === 'doc' ? `<label class="attr-row"><span>角色</span><select class="input" data-part-role="${esc(part.id)}">
+        <option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>knowledge</option>
+        <option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>prompt</option>
+      </select></label>` : ''}
+      <label class="attr-row inspector-toggle"><span>可选依赖</span><input type="checkbox" data-part-optional="${esc(part ? part.id : '')}" ${part && part.optional ? 'checked' : ''} /></label>
+    </section>
+    <section class="insp-section">
+      <h4>能力</h4>
+      <div class="attr-line"><span>给出</span><b>${part && (part.provides || []).length ? part.provides.join('、') : '—'}</b></div>
+    </section>
+    <section class="insp-section">
+      <h4>接线</h4>
+      <div class="rel-cols">
+        <div class="rel-col">
+          <h5>它给出</h5>
+          ${part && (part.provides || []).length ? part.provides.map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
+        </div>
+        <div class="rel-col">
+          <h5>它索取</h5>
+          ${needs.length ? needs.map((id) => `<div class="rel-item need ${partOf(id) ? '' : 'broken'}">${esc(id)}<button class="icon-btn" type="button" data-remove-need="${esc(id)}" aria-label="断开">×</button></div>`).join('') : '<div class="rel-empty">还没有接线</div>'}
+        </div>
+      </div>
+      ${broken.length ? `<div class="rel-broken">接不上：${broken.map(esc).join('、')}（这个包里没有它）</div>` : ''}
+      <div class="rel-add">
+        <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
+      </div>
     </section>`;
   const head = document.querySelector('.relation-head span');
   if (head) head.textContent = part ? '资源属性' : '包属性';
@@ -788,6 +807,7 @@ document.addEventListener('click', async (event) => {
   if (event.target.closest('[data-meta-save]')) {
     const values = {};
     document.querySelectorAll('[data-attr]').forEach((el) => { values[el.dataset.attr] = el.value; });
+    if (typeof values.keywords === 'string') values.keywords = values.keywords.split(',').map((k) => k.trim()).filter(Boolean);
     const { data } = await api('/api/meta', { method: 'POST', body: JSON.stringify(values) });
     await refresh(data.ok ? '属性已保存' : (data.issues?.[0]?.message || '保存失败'));
     return;
@@ -1076,6 +1096,18 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', async (event) => {
   const target = event.target;
+  const roleEl = target.closest('[data-part-role]');
+  if (roleEl) {
+    const { data } = await api('/api/part', { method: 'POST', body: JSON.stringify({ id: roleEl.dataset.partRole, role: roleEl.value }) });
+    await refresh(data.ok ? '已保存' : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
+  const optionalEl = target.closest('[data-part-optional]');
+  if (optionalEl) {
+    const { data } = await api('/api/part', { method: 'POST', body: JSON.stringify({ id: optionalEl.dataset.partOptional, optional: target.checked }) });
+    await refresh(data.ok ? '已保存' : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
   if (target.id !== 'need-pick' || !target.value) return;
   const part = partOf(S.open.id);
   const needs = [...(part.needs || []), target.value];

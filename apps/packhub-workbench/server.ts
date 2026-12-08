@@ -469,6 +469,23 @@ const server = createServer(async (req, res) => {
       }
       return;
     }
+    if (url.pathname === '/api/part' && req.method === 'POST') {
+      const input = await body(req);
+      const id = String(input.id ?? '');
+      const role = input.role === undefined ? undefined : String(input.role);
+      const optional = input.optional === undefined ? undefined : Boolean(input.optional);
+      const exists = loadIntentFile(join(packDir, 'pack.yaml')).intent.parts?.some((p) => p.id === id);
+      if (!exists) return fail(res, 404, 'part-missing', '没有这个资源');
+      const result = updateIntent(packDir, (intent) => {
+        const part = intent.parts?.find((p) => p.id === id);
+        if (!part) return;
+        if (role !== undefined) part.role = role as 'knowledge' | 'prompt';
+        if (optional !== undefined) part.optional = optional;
+      });
+      if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
+      json(res, 200, { ok: true });
+      return;
+    }
     if (url.pathname === '/api/meta' && req.method === 'POST') {
       const input = await body(req);
       const title = input.title === undefined ? undefined : String(input.title);
@@ -476,12 +493,18 @@ const server = createServer(async (req, res) => {
       const name = input.name === undefined ? undefined : String(input.name);
       const version = input.version === undefined ? undefined : String(input.version);
       const visibility = input.visibility === undefined ? undefined : String(input.visibility);
+      const license = input.license === undefined ? undefined : String(input.license);
+      const homepage = input.homepage === undefined ? undefined : String(input.homepage);
+      const keywords = Array.isArray(input.keywords) ? input.keywords.map(String) : undefined;
       const result = updateIntent(packDir, (intent) => {
         if (title !== undefined) intent.pack.title = title;
         if (about !== undefined) intent.about = about;
         if (name !== undefined) intent.pack.name = name;
         if (version !== undefined) intent.pack.version = version;
-        if (visibility !== undefined) intent.pack.visibility = visibility as 'public' | 'private';
+        if (visibility !== undefined) intent.pack.visibility = visibility as 'public' | 'unlisted' | 'internal' | 'private';
+        if (license !== undefined) intent.pack.license = license;
+        if (homepage !== undefined) intent.pack.homepage = homepage;
+        if (keywords !== undefined) intent.pack.keywords = keywords.filter((k) => k.trim() !== '');
       });
       if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
       json(res, 200, { ok: true });
