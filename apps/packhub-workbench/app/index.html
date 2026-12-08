@@ -11,14 +11,9 @@
     <header class="topbar">
       <div class="wordmark"><span class="mark" aria-hidden="true"></span>PackHub</div>
       <div class="doc" id="topbar-main"><strong id="pack-title">未命名包</strong><span id="pack-meta" class="meta"></span></div>
-      <button class="topbar-attr" type="button" data-inspector>信息</button>
     </header>
 
     <aside class="sidebar">
-      <div class="side-tabs">
-        <button type="button" data-side="library" class="on">资源库</button>
-        <button type="button" data-side="files">包文件<span class="badge" data-open-count></span></button>
-      </div>
       <div class="searchline">
         <input id="tree-filter" class="input" type="search" placeholder="过滤" aria-label="过滤" />
         <button class="icon-btn" type="button" data-new-file aria-label="新建文件" title="新建文件">+</button>
@@ -34,15 +29,6 @@
     <main class="canvas">
       <div id="canvas-body" class="canvas-body"></div>
     </main>
-
-    <aside id="origin" class="origin" hidden></aside>
-  <aside id="relation" class="relation" hidden>
-      <div class="relation-head">
-        <span>属性</span>
-        <button class="icon-btn" type="button" data-relation-close aria-label="关闭">×</button>
-      </div>
-      <div id="relation-body" class="relation-body"></div>
-    </aside>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

@@ -394,7 +394,7 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .tip p { margin: 6px 0 0; font-size: 12px; line-height: 1.55; color: var(--ink-2); }
 
 /* 资源行的编辑引导 */
-.row-action { margin-left: 10px; font-size: 12px; color: var(--ink-3); opacity: 0; transition: opacity .15s ease; white-space: nowrap; }
+.row-action { margin-left: auto; font-size: 12px; color: var(--ink-3); opacity: 0; transition: opacity .15s ease; white-space: nowrap; }
 .row:hover .row-action, .row:focus-visible .row-action { opacity: 1; }
 
 /* 打开的文件：标签与树标记 */
@@ -540,3 +540,15 @@ body.editing-mode .topbar-attr { display: none; }
 .ver-file { border: 0; background: transparent; text-align: left; font: inherit; font-size: 12px; color: var(--ink-2); padding: 4px 6px; border-radius: 5px; cursor: pointer; }
 .ver-file:hover { background: var(--chrome-2); }
 .ver-content { margin: 0; max-height: 300px; overflow: auto; font-size: 12px; line-height: 1.55; white-space: pre-wrap; background: var(--canvas); border: 1px solid var(--hairline); border-radius: 6px; padding: 8px; }
+
+/* 版本 chip 与对比 */
+.ver-chip { border: 1px solid var(--hairline); background: var(--chrome); color: var(--ink-2); border-radius: 999px; font-size: 12px; padding: 3px 9px; cursor: pointer; }
+.ver-chip:hover { color: var(--ink); border-color: var(--hairline-strong); }
+.btn.on { background: var(--chrome-2); }
+.needs { font-size: 12px; color: var(--ink-3); margin-left: 10px; }
+.compare { display: flex; flex-direction: column; height: 100%; }
+.compare-head { display: flex; gap: 12px; align-items: baseline; padding: 14px 32px; border-bottom: 1px solid var(--hairline); font-size: 12px; color: var(--ink-3); }
+.compare-body { flex: 1; margin: 0; overflow: auto; padding: 16px 32px; font-family: var(--mono); font-size: 12px; line-height: 1.7; white-space: pre-wrap; }
+.diff-line { display: block; }
+.diff-line.add { background: rgba(38, 112, 74, .10); }
+.diff-line.del { background: rgba(161, 61, 47, .10); }

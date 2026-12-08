@@ -21,6 +21,7 @@ const S = {
   libraryError: false,
   importPath: '',
   importKind: '',
+  compareOn: false,
   activeFile: '',
   lastEdited: '',
   lastEditedAt: 0,
@@ -102,7 +103,7 @@ lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : 
   <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
   <span class="label">${esc(node.path.split('/').pop())}</span>
   ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
-  ${modified ? (dir ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : '<span class="mod-dot" title="这个文件有叠加修改"></span>') : ''}
+  ${modified ? '<span class="mod-dot" title="有本地改动"></span>' : ''}
 </div>`);
 if (dir && open) walk(node.children, depth + 1);
     }
@@ -124,26 +125,11 @@ function rememberOpen() {
 
 function setSideTab(tab) {
   S.sideTab = tab;
-  document.querySelectorAll('[data-side]').forEach((el) => el.classList.toggle('on', el.dataset.side === tab));
   renderTree();
 }
 
 function renderTree() {
-  if (S.sideTab === 'files') { renderPackTree(); return; }
-  if (S.libraryError) { $('#tree').innerHTML = '<div class="sg-empty">资源库读不到：重启 pnpm workbench 再刷新</div>'; return; }
-  const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
-  const section = ([kind, label]) => {
-    const list = (S.library || []).filter((i) => i.kind === kind);
-    return `<div class="sg"><div class="sg-head"><span>${label}</span><span class="count">${list.length}</span></div>
-${list.map((i) => {
-  const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
-  return `<div class="sg-row lib ${inPack ? 'in-pack' : ''}" draggable="${inPack ? 'false' : 'true'}" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" data-in-pack="${inPack ? '1' : ''}" tabindex="0" role="button" title="${inPack ? '已在包内，点击打开' : '拖到中间，或双击添加'}">
-  <span class="name">${esc(i.id)}</span><span class="muted">${inPack ? '已在包内' : esc(i.kind)}</span>
-</div>`;
-}).join('')}
-    </div>`;
-  };
-  $('#tree').innerHTML = groups.map(section).join('');
+  renderPackTree();
 }
 
 function renderRemotes() {
@@ -182,12 +168,10 @@ function readiness() {
 
 function resourceRows() {
   return S.parts.map((part) => {
-    const updated = S.lastEdited === part.id && Date.now() - S.lastEditedAt < 4000;
-    return `<div class="row ${updated ? 'updated' : ''}" data-part="${esc(part.id)}" tabindex="0" role="button" title="点开编辑 ${esc(part.id)}">
+    const needs = part.needs || [];
+    return `<div class="row" data-part="${esc(part.id)}" tabindex="0" role="button" title="点开编辑 ${esc(part.id)}">
 <span class="caret">›</span><span class="name">${esc(part.id)}</span><span class="kind">${ROLE[part.kind] || part.kind}</span>
-${updated ? '<span class="updated-tag">已更新</span>' : ''}
-${edited(part.id) ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : ''}
-<span class="tokens">${(part.provides || []).slice(0, 2).map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</span>
+${needs.length ? `<span class="needs">需要 ${needs.map((id) => esc(id)).join('、')}</span>` : ''}
 <span class="row-action">编辑 ›</span>
     </div>`;
   }).join('');
@@ -305,6 +289,7 @@ function docFromState() {
   return frontmatter(raw).body;
 }
 function mountEditor() {
+  if (S.compareOn) return;
   const host = document.querySelector('[data-editor]');
   if (!host || !window.PackHubEditor || !S.open) return;
   const key = editorKey();
@@ -353,25 +338,35 @@ function productPage() {
 }
 
 function renderCanvas() {
-  if (S.open) { $('#canvas-body').innerHTML = focusView(); return; }
+  if (S.open) { $('#canvas-body').innerHTML = S.compareOn ? compareView() : focusView(); return; }
   $('#canvas-body').innerHTML = `<div class="page">
     <div class="hero">
 <h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
 <p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
-<div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">v${esc(S.pack.version)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span></div>
+<div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">v${esc(S.pack.version)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div>
     </div>
-    <section class="section">
-<div class="section-head"><h2>发布前检查</h2><span class="section-note">不启动宿主，只看能不能发</span></div>
-${readiness()}
-    </section>
     <section class="section" data-drop="pack">
-<div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑（改动自动保存）；也可以从左边拖进来</span></div>
-<div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。把左边的资源拖到这里。</div>'}</div>
+<div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑；新的从「导入资源」拿</span></div>
+<div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。从「导入资源」拿一个。</div>'}</div>
     </section>
     ${plainFiles().length ? `<section class="section">
 <div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
 <div class="resources">${plainFiles().map((n) => `<div class="row" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>`).join('')}</div>
     </section>` : ''}
+  </div>`;
+}
+
+function compareView() {
+  const part = S.open.type === 'part' ? partOf(S.open.id) : null;
+  const origin = S.origin || '';
+  const current = S.draft === null ? S.text : S.draft;
+  const rows = diffLines(origin, current).map(([sign, text]) => {
+    const cls = sign === '+' ? 'add' : sign === '-' ? 'del' : '';
+    return `<span class="diff-line ${cls}">${sign === ' ' ? ' ' : sign} ${esc(text)}</span>`;
+  }).join('\n');
+  return `<div class="compare">
+    <div class="compare-head"><span>对比 · 原件 → 你的版本</span>${part ? `<span class="mono">${esc(editingPath())}</span>` : ''}</div>
+    <pre class="compare-body">${rows || '没有差异'}</pre>
   </div>`;
 }
 
@@ -506,6 +501,11 @@ async function loadVersions() {
   box.innerHTML = rows || `<div class="attr-hint">${data.tracked ? '这个包里还没有提交，也还没有发布版本。' : '这个包不在 git 仓库里，也还没有发布版本。'}</div>`;
 }
 
+async function openVersions(anchor) {
+  openPopover(`<h3>版本</h3><div id="versions" class="versions">读版本…</div>`, anchor);
+  await loadVersions();
+}
+
 /* ---------- 原件浮层 ---------- */
 function renderOrigin() {
   const panel = $('#origin');
@@ -551,11 +551,12 @@ function renderStatus() {
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <span class="spacer"></span>
       ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
-      ${overlay ? '<button class="btn btn-ghost btn-small" type="button" data-origin-toggle>原件</button>' : ''}
-      ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}
-      ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>' : ''}`;
+      ${overlay ? `<button class="btn btn-ghost btn-small ${S.compareOn ? 'on' : ''}" type="button" data-compare>${S.compareOn ? '回到编辑' : '对比'}</button>` : ''}
+      ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}`;
   } else {
-    main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong><span id="pack-meta" class="meta">${esc(S.pack.name)} · ${esc(S.pack.visibility)}</span>`;
+    main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong>
+      <button class="ver-chip" type="button" data-versions title="版本记录">v${esc(S.pack.version)}</button>
+      <span class="meta">${esc(S.pack.name)} · ${esc(S.pack.visibility)}</span>`;
   }
 }
 
@@ -568,8 +569,6 @@ function render() {
   renderTree();
   renderRemotes();
   renderCanvas();
-  renderRelation();
-  renderOrigin();
   renderStatus();
   mountEditor();
 }
@@ -819,7 +818,7 @@ async function shipPopover(anchor) {
   const suggested = published.includes(current) ? current.replace(/(\d+)$/, (m) => String(Number(m) + 1)) : current;
   const hint = suggested !== current ? `<div class="attr-hint">v${esc(current)} 已经发布过，这里先填 v${esc(suggested)}。</div>` : '';
   openPopover(`<h3>发布 ${esc(S.pack.title || S.pack.name)}</h3>
-    <div class="field"><span>版本</span><input class="input" id="ship-version" value="${esc(suggested)}" />${hint}</div>
+    <div class="field"><span>版本</span><div class="mono">v${esc(suggested)}</div><input type="hidden" id="ship-version" value="${esc(suggested)}" />${hint}</div>
     <div class="field"><span>可见性</span><select class="input" id="ship-visibility">
       ${['public', 'unlisted', 'internal', 'private'].map((v) => `<option value="${v}" ${S.pack.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}
     </select></div>
@@ -828,9 +827,7 @@ async function shipPopover(anchor) {
       <div class="field"><span>主页</span><input class="input" id="ship-homepage" value="${esc(S.pack.homepage ?? '')}" /></div>
       <div class="field"><span>关键词（逗号）</span><input class="input" id="ship-keywords" value="${esc((S.pack.keywords || []).join(', '))}" /></div>
     </details>
-    <div class="field"><span>registry 目录</span><input class="input" id="ship-registry" value="tmp/workbench-registry" /></div>
-    <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-ship-go>构建并发布</button></div>`, anchor);
-  setTimeout(() => $('#ship-version')?.focus(), 30);
+    <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-ship-go>发布 v${esc(suggested)}</button></div>`, anchor);
 }
 function newFilePopover(kind, anchor) {
   openPopover(`<h3>${kind === 'dir' ? '新建目录' : '新建文件'}</h3>
@@ -863,6 +860,16 @@ document.addEventListener('click', async (event) => {
   if (event.target.closest('[data-save]')) { await saveOpen(); return; }
   if (event.target.closest('[data-tab]')) { S.tab = event.target.closest('[data-tab]').dataset.tab; render(); return; }
   if (event.target.closest('[data-open-yaml]')) { S.relation = false; renderRelation(); await openPlain('pack.yaml'); return; }
+  if (event.target.closest('[data-versions]')) { await openVersions(event.target.closest('[data-versions]')); return; }
+  if (event.target.closest('[data-publish]')) { await shipPopover(event.target.closest('[data-publish]')); return; }
+  if (event.target.closest('[data-compare]')) {
+    S.compareOn = !S.compareOn;
+    if (S.compareOn) destroyEditor();
+    renderCanvas();
+    renderStatus();
+    if (!S.compareOn) requestAnimationFrame(() => cm?.focus());
+    return;
+  }
   const viewVersion = event.target.closest('[data-version-view]');
   if (viewVersion) {
     const hash = viewVersion.dataset.versionView;
@@ -1070,9 +1077,8 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const license = ($('#ship-license').value || '').trim();
     const homepage = ($('#ship-homepage').value || '').trim();
     const keywords = ($('#ship-keywords').value || '').split(',').map((k) => k.trim()).filter(Boolean);
-    const registry = ($('#ship-registry').value || '').trim();
+    const registry = 'tmp/workbench-registry';
     if (!version) return toast('版本不能空', true);
-    if (!registry) return toast('registry 目录不能空', true);
     const meta = await api('/api/meta', { method: 'POST', body: JSON.stringify({ version, visibility, license, homepage, keywords }) });
     if (!(meta.status === 200 && meta.data.ok)) { toast(meta.data.issues?.[0]?.message || '发布信息保存失败', true); return; }
     const built = await api('/api/build', { method: 'POST', body: '{}' });
