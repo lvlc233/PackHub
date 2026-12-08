@@ -502,9 +502,9 @@ const server = createServer(async (req, res) => {
         if (name !== undefined) intent.pack.name = name;
         if (version !== undefined) intent.pack.version = version;
         if (visibility !== undefined) intent.pack.visibility = visibility as 'public' | 'unlisted' | 'internal' | 'private';
-        if (license !== undefined) intent.pack.license = license;
-        if (homepage !== undefined) intent.pack.homepage = homepage;
-        if (keywords !== undefined) intent.pack.keywords = keywords.filter((k) => k.trim() !== '');
+        if (license !== undefined) { if (license === '') delete intent.pack.license; else intent.pack.license = license; }
+        if (homepage !== undefined) { if (homepage === '') delete intent.pack.homepage; else intent.pack.homepage = homepage; }
+        if (keywords !== undefined) { const list = keywords.filter((k) => k.trim() !== ''); if (list.length) intent.pack.keywords = list; else delete intent.pack.keywords; }
       });
       if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
       json(res, 200, { ok: true });

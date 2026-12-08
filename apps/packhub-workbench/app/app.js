@@ -417,25 +417,18 @@ function renderRelation() {
   const others = part ? S.parts.filter((p) => p.id !== part.id) : [];
   const packPanel = `
     <section class="insp-section">
-      <h4>基础</h4>
-      ${field('名称', 'name', pack.name)}
-      ${field('标题', 'title', pack.title)}
-      <label class="attr-row"><span>一句话说明</span><textarea class="input" data-attr="about" rows="3">${esc(pack.about ?? '')}</textarea></label>
-      ${field('版本', 'version', pack.version)}
-      <label class="attr-row"><span>可见性</span><select class="input" data-attr="visibility">
-        <option value="public" ${pack.visibility === 'public' ? 'selected' : ''}>public</option>
-        <option value="unlisted" ${pack.visibility === 'unlisted' ? 'selected' : ''}>unlisted</option>
-        <option value="internal" ${pack.visibility === 'internal' ? 'selected' : ''}>internal</option>
-        <option value="private" ${pack.visibility === 'private' ? 'selected' : ''}>private</option>
-      </select></label>
+      <h4>这个包</h4>
+      <div class="attr-line"><span>标题</span><b>${esc(pack.title)}</b></div>
+      <div class="attr-line"><span>标识</span><b class="mono">${esc(pack.name)}</b></div>
+      <div class="attr-line"><span>版本</span><b>${esc(pack.version)}</b></div>
+      <div class="attr-line"><span>可见性</span><b>${esc(pack.visibility)}</b></div>
+      <div class="attr-line"><span>资源</span><b>${S.parts.length}</b></div>
     </section>
     <section class="insp-section">
-      <h4>发布</h4>
-      ${field('许可证', 'license', pack.license)}
-      ${field('主页', 'homepage', pack.homepage)}
-      ${field('关键词', 'keywords', (pack.keywords || []).join(', '))}
+      <h4>发布信息</h4>
+      <div class="attr-hint">版本、可见性、许可证、主页、关键词都在「发布」里填；标题和一句话直接在包页上改。</div>
     </section>
-    <div class="insp-footer"><button class="btn btn-primary btn-small" type="button" data-meta-save>保存属性</button></div>`;
+    <div class="insp-footer"><button class="btn btn-ghost btn-small" type="button" data-open-yaml>打开 pack.yaml</button></div>`;
   const resourcePanel = `
     <section class="insp-section">
       <h4>标识</h4>
@@ -443,16 +436,7 @@ function renderRelation() {
       <div class="attr-line"><span>类型</span><b>${esc(part ? ROLE[part.kind] || part.kind : '')}</b></div>
       <div class="attr-line"><span>位置</span><b class="mono">${esc(part ? part.from : '')}</b></div>
       <div class="attr-line"><span>保存</span><b>${part && part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
-      <label class="attr-row inspector-toggle"><span>可选资源</span><input type="checkbox" data-part-optional="${esc(part ? part.id : '')}" ${part && part.optional ? 'checked' : ''} /></label>
-      <div class="attr-hint">勾上后：缺依赖时可跳过，不卡住整个包</div>
     </section>
-    ${part && part.kind === 'doc' ? `<section class="insp-section">
-      <h4>可编辑</h4>
-      <label class="attr-row"><span>角色</span><select class="input" data-part-role="${esc(part.id)}">
-        <option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>knowledge</option>
-        <option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>prompt</option>
-      </select></label>
-    </section>` : ''}
     <section class="insp-section">
       <h4>能力</h4>
       <div class="attr-line"><span>给出</span><b>${part && (part.provides || []).length ? part.provides.join('、') : '—'}</b></div>
@@ -473,9 +457,11 @@ function renderRelation() {
       <div class="rel-add">
         <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
       </div>
+      <label class="attr-row inspector-toggle"><span>缺依赖时跳过</span><input type="checkbox" data-part-optional="${esc(part ? part.id : '')}" ${part && part.optional ? 'checked' : ''} /></label>
+      <div class="attr-hint">勾上后：这个资源缺依赖时跳过，不卡住整个包</div>
     </section>`;
   const head = document.querySelector('.relation-head span');
-  if (head) head.textContent = part ? '资源属性' : '包属性';
+  if (head) head.textContent = part ? '关系' : '包信息';
   $('#relation-body').innerHTML = part ? resourcePanel : packPanel;
 }
 
@@ -525,7 +511,8 @@ function renderStatus() {
       <span class="spacer"></span>
       ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
       ${overlay ? '<button class="btn btn-ghost btn-small" type="button" data-origin-toggle>原件</button>' : ''}
-      ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}`;
+      ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}
+      ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>' : ''}`;
   } else {
     main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong><span id="pack-meta" class="meta">${esc(S.pack.name)} · ${esc(S.pack.visibility)}</span>`;
   }
@@ -783,10 +770,18 @@ ${isTitle ? `<input class="input" id="meta-value" value="${esc(value)}" />` : `<
 }
 function shipPopover(anchor) {
   openPopover(`<h3>发布 ${esc(S.pack.title || S.pack.name)}</h3>
-    <div class="field"><span>版本</span><div class="mono">${esc(S.pack.version)}</div></div>
+    <div class="field"><span>版本</span><input class="input" id="ship-version" value="${esc(S.pack.version)}" /></div>
+    <div class="field"><span>可见性</span><select class="input" id="ship-visibility">
+      ${['public', 'unlisted', 'internal', 'private'].map((v) => `<option value="${v}" ${S.pack.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}
+    </select></div>
+    <details class="ship-more"><summary>发布信息（可选）</summary>
+      <div class="field"><span>许可证</span><input class="input" id="ship-license" value="${esc(S.pack.license ?? '')}" /></div>
+      <div class="field"><span>主页</span><input class="input" id="ship-homepage" value="${esc(S.pack.homepage ?? '')}" /></div>
+      <div class="field"><span>关键词（逗号）</span><input class="input" id="ship-keywords" value="${esc((S.pack.keywords || []).join(', '))}" /></div>
+    </details>
     <div class="field"><span>registry 目录</span><input class="input" id="ship-registry" value="tmp/workbench-registry" /></div>
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-ship-go>构建并发布</button></div>`, anchor);
-  setTimeout(() => $('#ship-registry')?.focus(), 30);
+  setTimeout(() => $('#ship-version')?.focus(), 30);
 }
 function newFilePopover(kind, anchor) {
   openPopover(`<h3>${kind === 'dir' ? '新建目录' : '新建文件'}</h3>
@@ -818,6 +813,7 @@ document.addEventListener('click', async (event) => {
   if (plain) { await openPlain(plain.dataset.plain); return; }
   if (event.target.closest('[data-save]')) { await saveOpen(); return; }
   if (event.target.closest('[data-tab]')) { S.tab = event.target.closest('[data-tab]').dataset.tab; render(); return; }
+  if (event.target.closest('[data-open-yaml]')) { S.relation = false; renderRelation(); await openPlain('pack.yaml'); return; }
   if (event.target.closest('[data-relation-toggle]') || event.target.closest('[data-inspector]')) { S.originOpen = false; renderOrigin(); S.relation = !S.relation; renderRelation(); return; }
   if (event.target.closest('[data-meta-save]')) {
     const values = {};
@@ -962,15 +958,23 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-origin-close]')) { S.originOpen = false; renderOrigin(); return; }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
+    const version = ($('#ship-version').value || '').trim();
+    const visibility = $('#ship-visibility').value;
+    const license = ($('#ship-license').value || '').trim();
+    const homepage = ($('#ship-homepage').value || '').trim();
+    const keywords = ($('#ship-keywords').value || '').split(',').map((k) => k.trim()).filter(Boolean);
     const registry = ($('#ship-registry').value || '').trim();
-    if (!registry) return;
-    closePopover();
+    if (!version) return toast('版本不能空', true);
+    if (!registry) return toast('registry 目录不能空', true);
+    const meta = await api('/api/meta', { method: 'POST', body: JSON.stringify({ version, visibility, license, homepage, keywords }) });
+    if (!(meta.status === 200 && meta.data.ok)) { toast(meta.data.issues?.[0]?.message || '发布信息保存失败', true); return; }
     const built = await api('/api/build', { method: 'POST', body: '{}' });
     if (!(built.status === 200 && built.data.ok)) { toast(built.data.issues?.[0]?.message || '构建失败', true); return; }
     S.dirty = false;
     const { data } = await api('/api/ship', { method: 'POST', body: JSON.stringify({ registry }) });
     const install = data.index && data.index.install ? ` · ${data.index.install}` : '';
-    await refresh(data.ok ? `已发布 v${S.pack.version}${install}` : (data.issues?.[0]?.message || '发布失败'));
+    if (data.ok) closePopover();
+    await refresh(data.ok ? `已发布 v${version}${install}` : (data.issues?.[0]?.message || '发布失败'));
     return;
   }
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }

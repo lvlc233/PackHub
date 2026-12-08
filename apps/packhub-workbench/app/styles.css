@@ -520,3 +520,10 @@ body.editing-mode .topbar-attr { display: none; }
 .mod-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
 .origin-body .changed { background: rgba(161, 61, 47, .12); display: block; }
 .origin-legend { font-size: 11px; color: var(--ink-3); padding: 6px 16px; border-bottom: 1px solid var(--hairline); }
+
+/* 角色在编辑顶栏；发布信息在发布 sheet */
+.role-select { height: 26px; border: 1px solid var(--hairline); border-radius: 6px; background: var(--chrome); font-size: 12px; color: var(--ink-2); padding: 0 6px; }
+.ship-more { border: 1px solid var(--hairline); border-radius: 8px; padding: 8px 10px; }
+.ship-more summary { cursor: pointer; font-size: 12px; color: var(--ink-3); }
+.ship-more[open] { display: grid; gap: 8px; }
+.ship-more[open] summary { margin-bottom: 2px; }
