@@ -390,3 +390,7 @@ body.editing-mode .sidebar:hover, body.editing-mode .sidebar:focus-within { opac
 .tip b { font-size: 13px; }
 .tip .kind { margin-left: 8px; font-size: 11px; color: var(--ink-3); }
 .tip p { margin: 6px 0 0; font-size: 12px; line-height: 1.55; color: var(--ink-2); }
+
+/* 资源行的编辑引导 */
+.row-action { margin-left: 10px; font-size: 12px; color: var(--ink-3); opacity: 0; transition: opacity .15s ease; white-space: nowrap; }
+.row:hover .row-action, .row:focus-visible .row-action { opacity: 1; }

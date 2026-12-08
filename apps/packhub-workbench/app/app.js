@@ -101,6 +101,12 @@ function renderPackTree() {
   $('#tree').innerHTML = lines.join('') || '<div class="sg-empty">还没有文件</div>';
 }
 
+function setSideTab(tab) {
+  S.sideTab = tab;
+  document.querySelectorAll('[data-side]').forEach((el) => el.classList.toggle('on', el.dataset.side === tab));
+  renderTree();
+}
+
 function renderTree() {
   if (S.sideTab === 'files') { renderPackTree(); return; }
   if (S.libraryError) { $('#tree').innerHTML = '<div class="sg-empty">资源库读不到：重启 pnpm workbench 再刷新</div>'; return; }
@@ -153,11 +159,12 @@ function readiness() {
 function resourceRows() {
   return S.parts.map((part) => {
     const updated = S.lastEdited === part.id && Date.now() - S.lastEditedAt < 4000;
-    return `<div class="row ${updated ? 'updated' : ''}" data-part="${esc(part.id)}" tabindex="0" role="button">
+    return `<div class="row ${updated ? 'updated' : ''}" data-part="${esc(part.id)}" tabindex="0" role="button" title="点开编辑 ${esc(part.id)}">
       <span class="caret">›</span><span class="name">${esc(part.id)}</span><span class="kind">${ROLE[part.kind] || part.kind}</span>
       ${updated ? '<span class="updated-tag">已更新</span>' : ''}
       ${edited(part.id) ? '<span class="edited" title="有叠加修改"></span>' : ''}
       <span class="tokens">${(part.provides || []).slice(0, 2).map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</span>
+      <span class="row-action">编辑 ›</span>
     </div>`;
   }).join('');
 }
@@ -330,7 +337,7 @@ function renderCanvas() {
       ${readiness()}
     </section>
     <section class="section" data-drop="pack">
-      <div class="section-head"><h2>资源</h2><span class="section-note">从左边拖进来，或点一行开始编辑</span></div>
+      <div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑（改动自动保存）；也可以从左边拖进来</span></div>
       <div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。把左边的资源拖到这里。</div>'}</div>
     </section>
     ${plainFiles().length ? `<section class="section">
@@ -465,6 +472,7 @@ async function openPartFile(id, path) {
   S.origin = file ? file.text : '';
   S.text = edit && typeof edit.with === 'string' ? edit.with : S.origin;
   S.expandedParts.add(id);
+  setSideTab('files');
   render();
   requestAnimationFrame(() => cm?.focus());
 }
@@ -478,6 +486,7 @@ async function openPlain(path) {
   S.origin = data.text;
   S.draft = null;
   S.relation = false;
+  setSideTab('files');
   render();
   requestAnimationFrame(() => cm?.focus());
 }
@@ -495,6 +504,7 @@ async function leaveEditor() {
   S.draft = null;
   S.relation = false;
   S.previewOn = false;
+  setSideTab('library');
   await refresh();
   if (!last) return;
   S.lastEdited = last;
@@ -705,9 +715,7 @@ document.addEventListener('click', async (event) => {
   }
   const sideBtn = event.target.closest('[data-side]');
   if (sideBtn) {
-    S.sideTab = sideBtn.dataset.side;
-    document.querySelectorAll('[data-side]').forEach((el) => el.classList.toggle('on', el.dataset.side === S.sideTab));
-    renderTree();
+    setSideTab(sideBtn.dataset.side);
     return;
   }
   const treePath = event.target.closest('[data-path]');
@@ -764,6 +772,7 @@ document.addEventListener('click', async (event) => {
     S.saveFailed = false;
     S.previewOn = false;
     S.relation = false;
+    setSideTab('library');
     await refresh();
     return;
   }
