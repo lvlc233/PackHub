@@ -1,5 +1,5 @@
 // 工作台编辑器入口：CodeMirror 6（开源成熟编辑器），只做主题与集成。
-import { EditorView, Decoration, ViewPlugin, WidgetType, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, keymap } from '@codemirror/view';
+import { EditorView, Decoration, ViewPlugin, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, keymap } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import type { Range } from '@codemirror/state';
 import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -42,28 +42,15 @@ function lineDiff(a: string[], b: string[]) {
   return { dels, adds };
 }
 
-class DeletedMark extends WidgetType {
-  constructor(readonly count: number) { super(); }
-  eq(other: DeletedMark) { return other.count === this.count; }
-  toDOM() {
-    const el = document.createElement('span');
-    el.className = 'cm-diff-delmark';
-    el.textContent = `− ${this.count} 行`;
-    el.title = '这里删掉了原文的行';
-    return el;
-  }
-}
-
 function buildDecorations(view: EditorView, original: string) {
   const originalLines = original.split('\n');
   const currentLines = view.state.doc.toString().split('\n');
   const { dels, adds } = lineDiff(originalLines, currentLines);
   const decos: Range<Decoration>[] = [];
   for (const [lineIndex, removed] of dels) {
-    const meaningful = removed.filter((line) => line.trim() !== '');
-    if (meaningful.length === 0) continue; // 只删了空行，不打扰
-    const pos = lineIndex < currentLines.length ? view.state.doc.line(lineIndex + 1).from : view.state.doc.length;
-    decos.push(Decoration.widget({ widget: new DeletedMark(meaningful.length), side: -1 }).range(pos));
+    if (removed.every((line) => line.trim() === '')) continue; // 只删了空行，不打扰
+    const index = Math.min(lineIndex, currentLines.length - 1);
+    if (index >= 0) decos.push(Decoration.line({ class: 'cm-diff-removed' }).range(view.state.doc.line(index + 1).from));
   }
   for (const index of adds) {
     if (index < currentLines.length) {
