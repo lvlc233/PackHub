@@ -23,6 +23,7 @@ const S = {
   importKind: '',
   importing: false,
   page: 'home',
+  fromHome: false,
   packs: [],
   sheetOpen: false,
   importQuery: '',
@@ -414,9 +415,11 @@ function importView() {
 }
 
 function libraryPage() {
-  return `<div class="page"><div class="hero"><h1>资源</h1><p class="tagline">包里的资源，和能拿到的资源。</p></div>
-    <section class="section"><div class="section-head"><h2>包内资源</h2><span class="section-note">${S.parts.length} 个</span></div>
-    <div class="resources">${resourceRows() || '<div class="empty">还没有资源。</div>'}</div></section>
+  const entry = S.fromHome;
+  return `<div class="page">
+    <div class="hero">${entry ? '<div class="entry-back"><button class="btn btn-ghost btn-small" type="button" data-home>← 起点</button></div>' : ''}<h1>资源</h1><p class="tagline">${entry ? '这台机器上能拿到的资源。' : '包里的资源，和能拿到的资源。'}</p></div>
+    ${entry ? '' : `<section class="section"><div class="section-head"><h2>包内资源</h2><span class="section-note">${S.parts.length} 个</span></div>
+    <div class="resources">${resourceRows() || '<div class="empty">还没有资源。</div>'}</div></section>`}
     <section class="section"><div class="section-head"><h2>资源库</h2><span class="section-note">${(S.library || []).length} 个</span></div>
     <input id="import-search" class="input" type="search" placeholder="搜资源" value="${esc(S.importQuery)}" />
     <div class="lib-list">${libraryGroups('', S.importQuery) || '<div class="attr-hint">资源库是空的，或没有匹配。</div>'}</div></section></div>`;
@@ -483,7 +486,7 @@ function homePage() {
     <div class="home-hero">
       <h1>Pack Studio</h1>
       <p class="tagline">把团队的规矩做成 agent 能装的包。</p>
-      <div class="home-actions"><button class="btn btn-primary" type="button" data-packs>打开 / 新建包</button><button class="btn btn-ghost" type="button" data-metrics>指标</button></div>
+      <div class="home-actions"><button class="btn btn-primary" type="button" data-packs>打开 / 新建包</button><button class="btn btn-ghost" type="button" data-home-library>资源库</button><button class="btn btn-ghost" type="button" data-metrics>指标</button></div>
     </div>
     <div class="home-recent">
       <div class="home-recent-head"><h2>最近</h2><span class="section-note">${recent.length} 个</span></div>
@@ -628,7 +631,7 @@ function renderStatus() {
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.originOn ? 'on' : ''}" type="button" data-origin>${S.originOn ? '回到编辑' : '原件'}</button>` : ''}
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.compareOn ? 'on' : ''}" type="button" data-compare>${S.compareOn ? '回到编辑' : '对比'}</button>` : ''}
       ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}`;
-  } else if (S.page === 'home') {
+  } else if (S.page === 'home' || (S.page === 'library' && S.fromHome)) {
     main.innerHTML = '<strong id="pack-title">Pack Studio</strong>';
   } else {
     main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong>
@@ -641,7 +644,7 @@ function render() {
   if (!S.pack) return;
   hideTip();
   document.body.classList.toggle('editing-mode', !!S.open);
-  document.body.classList.toggle('home-mode', S.page === 'home' && !S.open);
+  document.body.classList.toggle('home-mode', (S.page === 'home' || (S.page === 'library' && S.fromHome)) && !S.open);
   const badge = document.querySelector('[data-open-count]');
   if (badge) badge.textContent = S.opened.length ? String(S.opened.length) : '';
   renderTree();
@@ -952,11 +955,13 @@ function importPopover(kind, anchor) {
 /* ---------- 事件 ---------- */
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
-  if (event.target.closest('[data-home]')) { if (S.open) await leaveEditor(); S.page = 'home'; render(); return; }
+  if (event.target.closest('[data-home]')) { if (S.open) await leaveEditor(); S.page = 'home'; S.fromHome = false; render(); return; }
+  if (event.target.closest('[data-home-library]')) { if (S.open) await leaveEditor(); S.page = 'library'; S.fromHome = true; render(); return; }
   const pageBtn = event.target.closest('[data-page]');
   if (pageBtn) {
     if (S.open) await leaveEditor();
     S.page = pageBtn.dataset.page;
+    S.fromHome = false;
     document.querySelectorAll('[data-page]').forEach((el) => el.classList.toggle('on', el.dataset.page === S.page));
     render();
     return;
@@ -1213,6 +1218,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     closeImport();
     S.open = null;
     S.page = 'edit';
+    S.fromHome = false;
     await refresh('已切换包');
     return;
   }
@@ -1225,6 +1231,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     closeImport();
     S.open = null;
     S.page = 'edit';
+    S.fromHome = false;
     await refresh('已打开');
     return;
   }
@@ -1239,6 +1246,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     closeImport();
     S.open = null;
     S.page = 'edit';
+    S.fromHome = false;
     await refresh('已创建');
     return;
   }

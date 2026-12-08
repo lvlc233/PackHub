@@ -599,6 +599,9 @@ body.editing-mode .topbar-attr { display: none; }
 .packs-sep { font-size: 11px; color: var(--ink-4); }
 
 /* 起点：Studio Home */
+.entry-back { margin-bottom: 10px; justify-self: start; text-align: left; }
+.entry-back .btn { padding-left: 0; }
+
 body.home-mode .sidebar { display: none; }
 body.home-mode .app { grid-template-columns: 1fr; grid-template-rows: 56px minmax(0, 1fr); grid-template-areas: "top" "canvas"; }
 body.home-mode .pages { display: none; }
