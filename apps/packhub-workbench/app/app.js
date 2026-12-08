@@ -8,7 +8,7 @@ const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,    // {type:'part'|'plain', id?, path?}
-  text: '', origin: '', draft: null, tab: 'edit', viewMode: 'diff', originOpen: false, saveError: '',
+  text: '', origin: '', draft: null, tab: 'edit', originOpen: false, saveError: '',
   dirty: false,
   expanded: new Set(),
   filter: '',
@@ -315,12 +315,8 @@ function mountEditor() {
   const previewEl = document.querySelector('[data-preview]');
   if (previewEl) previewEl.innerHTML = mdRender(doc);
   S.editorKey = key;
-  const original = !isPlain && part && part.mode === 'overlay' && S.viewMode === 'diff'
-    ? frontmatter(S.origin).body.replace(/\r\n/g, '\n')
-    : null;
   cm = window.PackHubEditor.mount(host, {
     doc,
-    ...(original != null ? { diff: { original } } : {}),
     language: langOf(path),
     onChange(value) {
 S.draft = value;
@@ -402,10 +398,6 @@ return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <div class="fright">
         ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
-        ${overlay ? `<div class="seg" role="group" aria-label="编辑视图">
-          <button type="button" data-view-mode="diff" class="${S.viewMode === 'diff' ? 'on' : ''}">对比</button>
-          <button type="button" data-view-mode="final" class="${S.viewMode === 'final' ? 'on' : ''}">成品</button>
-        </div>` : ''}
         ${overlay ? '<button class="btn btn-ghost btn-small" type="button" data-origin-toggle>原件</button>' : ''}
         ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}
       </div>
@@ -415,7 +407,7 @@ return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-
     <div class="focus-body">
       <div class="source"><div class="cm-host" data-editor></div></div>
     </div>
-    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? (S.viewMode === 'diff' ? '对比模式 · 可直接改' : '成品模式') : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
+    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? '叠加修改 · 原件不动' : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
   </div>`;
 }
 
@@ -883,11 +875,6 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   S.originOpen = false;
     setSideTab('library');
     await refresh();
-    return;
-  }
-  if (event.target.closest('[data-view-mode]')) {
-    const next = event.target.closest('[data-view-mode]').dataset.viewMode;
-    if (next !== S.viewMode) { S.viewMode = next; destroyEditor(); render(); }
     return;
   }
   if (event.target.closest('[data-origin-toggle]')) { S.originOpen = !S.originOpen; renderOrigin(); return; }
