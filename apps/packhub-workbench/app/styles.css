@@ -437,3 +437,5 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .attr-row { display: grid; gap: 4px; font-size: 12px; color: var(--ink-3); }
 .attr-line { display: flex; justify-content: space-between; gap: var(--s2); font-size: 12px; color: var(--ink-3); }
 .attr-line b { color: var(--ink-2); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.save-error { padding: 8px var(--s4); background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); font-size: 12px; line-height: 1.5; white-space: pre-wrap; border-bottom: 1px solid color-mix(in srgb, var(--danger) 25%, transparent); max-height: 120px; overflow: auto; }

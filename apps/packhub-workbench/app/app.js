@@ -8,7 +8,7 @@ const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,          // {type:'part'|'plain', id?, path?}
-  text: '', origin: '', draft: null, tab: 'edit', diffOn: false,
+  text: '', origin: '', draft: null, tab: 'edit', diffOn: false, saveError: '',
   dirty: false,
   expanded: new Set(),
   filter: '',
@@ -408,6 +408,7 @@ function focusView() {
         ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}
       </div>
     </div>
+    ${S.saveError ? `<div class="save-error">保存失败：${esc(S.saveError)}</div>` : ''}
     ${strip}
     ${overlay && S.diffOn ? '<div class="diff-legend"><span>当前 · 可改</span><span>原件 · 只读</span></div>' : ''}
     <div class="focus-body">
@@ -515,10 +516,22 @@ async function openPart(id) {
   const first = part.files && part.files[0];
   await openPartFile(id, isDirPart(part) && first ? first.path : '');
 }
+async function guardDirty() {
+  if (!S.open || S.draft === null) return true;
+  clearTimeout(saveTimer);
+  if (await saveOpen(true)) return true;
+  const leave = window.confirm(`保存失败：${S.saveError || '未知错误'}\n\n放弃这次改动并继续？`);
+  if (!leave) { toast('保存失败，先修好或点「放弃改动」', true); return false; }
+  S.draft = null;
+  S.saveError = '';
+  S.saveFailed = false;
+  return true;
+}
+
 async function openPartFile(id, path) {
   const part = partOf(id);
   if (!part) return;
-  if (S.open && S.draft !== null) { clearTimeout(saveTimer); if (!(await saveOpen(true))) { toast('保存失败，先别离开', true); return; } }
+  if (!(await guardDirty())) return;
   destroyEditor();
   S.selectedDir = '';
   const file = (part.files || []).find((f) => f.path === path) || (part.files || [])[0];
@@ -540,7 +553,7 @@ async function openPartFile(id, path) {
 async function openPlain(path) {
   const { status, data } = await api(`/api/file?path=${encodeURIComponent(path)}`);
   if (status !== 200 || !data.ok) { toast(data.issues?.[0]?.message || '打不开文件', true); return; }
-  if (S.open && S.draft !== null) { clearTimeout(saveTimer); if (!(await saveOpen(true))) { toast('保存失败，先别离开', true); return; } }
+  if (!(await guardDirty())) return;
   destroyEditor();
   S.open = { type: 'plain', path };
   S.text = data.text;
@@ -560,7 +573,7 @@ async function leaveEditor() {
   clearTimeout(saveTimer);
   if (S.draft !== null) {
     const saved = await saveOpen(true);
-    if (!saved) { toast('保存失败：先修好，或点「放弃改动」离开', true); render(); return; } // 失败留在编辑面，草稿不丢
+    if (!saved) { render(); return; } // 失败留在编辑面，草稿不丢，等用户修或放弃
   }
   destroyEditor();
   S.open = null;
@@ -627,8 +640,9 @@ async function saveOpen(silent) {
     }
   } catch (err) {
     S.saveFailed = true;
+    S.saveError = (err && err.message) || '保存失败';
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
-    toast((err && err.message) || '保存失败', true);
+    toast(S.saveError, true);
     render();
     return false;
   }
@@ -636,6 +650,7 @@ async function saveOpen(silent) {
   if (!(result.status === 200 && result.data.ok)) {
     const message = result.data.issues?.[0]?.message || '保存失败';
     S.saveFailed = true;
+    S.saveError = message;
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
     toast(message, true);
     render();
@@ -647,6 +662,7 @@ async function saveOpen(silent) {
   if (S.draft === body) S.draft = null;
   S.dirty = true;
   if (S.open.type === 'part') { S.lastEdited = S.open.id; S.lastEditedAt = Date.now(); }
+  S.saveError = '';
   if (savedEl) { savedEl.textContent = S.draft === null ? '已保存' : '未保存'; savedEl.classList.remove('failed'); }
   if (silent) return true;
   await refresh('已保存');
@@ -837,7 +853,8 @@ document.addEventListener('click', async (event) => {
     S.open = null;
     S.draft = null;
     S.saveFailed = false;
-      S.relation = false;
+    S.saveError = '';
+    S.relation = false;
     setSideTab('library');
     await refresh();
     return;

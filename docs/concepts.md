@@ -1,11 +1,3 @@
----
-kind: concept
-summary: 术语与边界（Pack / 资源 / 计划 / 宿主 / 命名 home（managed / attached）/ 项目 / 隔离 / 可视化启动器）
-verified: 2026-12-05
-decay: 365
-review: 环境模型或安装流程改动后
----
-
 # PackHub 概念
 
 ### Pack（整合包）
