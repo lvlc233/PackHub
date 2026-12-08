@@ -615,3 +615,9 @@ body.home-mode .packs-btn { display: none; }
 .home-pack-title { font-size: 15px; color: var(--ink); }
 .home-pack-meta { font-size: 12px; color: var(--ink-3); }
 .home-pack-dir { font-size: 10px; color: var(--ink-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.status-grid { display: grid; gap: 2px; }
+.status-row { display: flex; align-items: center; gap: 10px; padding: 7px 2px; font-size: 13px; border-bottom: 1px solid var(--hairline); }
+.status-row:last-child { border-bottom: 0; }
+.status-row .val { margin-left: auto; color: var(--ink-2); }
+.status-row .what { color: var(--ink-3); }

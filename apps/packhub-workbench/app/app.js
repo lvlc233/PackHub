@@ -27,6 +27,7 @@ const S = {
   sheetOpen: false,
   importQuery: '',
   compareOn: false,
+  originOn: false,
   activeFile: '',
   lastEdited: '',
   lastEditedAt: 0,
@@ -450,7 +451,7 @@ function homePage() {
 }
 
 function renderCanvas() {
-  if (S.open) { $('#canvas-body').innerHTML = S.compareOn ? compareView() : focusView(); return; }
+  if (S.open) { $('#canvas-body').innerHTML = S.originOn ? originView() : (S.compareOn ? compareView() : focusView()); return; }
   if (S.page === 'home') { $('#canvas-body').innerHTML = homePage(); return; }
   if (S.page === 'library') { $('#canvas-body').innerHTML = libraryPage(); return; }
   if (S.page === 'versions') { $('#canvas-body').innerHTML = versionsPage(); loadVersions(); return; }
@@ -460,6 +461,10 @@ function renderCanvas() {
 <p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
 <div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">v${esc(S.pack.version)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div>
     </div>
+    <section class="section">
+<div class="section-head"><h2>状态</h2><span class="section-note">能不能发，按真实检查</span></div>
+<div class="status-grid" id="status-body">检查中…</div>
+    </section>
     <section class="section" data-drop="pack">
 <div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑；新的从「导入资源」拿</span></div>
 <div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。从「导入资源」拿一个。</div>'}</div>
@@ -469,8 +474,33 @@ function renderCanvas() {
 <div class="resources">${plainFiles().map((n) => `<div class="row" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>`).join('')}</div>
     </section>` : ''}
   </div>`;
+  requestAnimationFrame(loadStatus);
 }
 
+async function loadStatus() {
+  const el = document.querySelector('#status-body');
+  if (!el) return;
+  const [check, versions] = await Promise.all([
+    api('/api/check', { method: 'POST', body: '{}' }),
+    api('/api/versions'),
+  ]);
+  const issues = (check.data && check.data.issues) || [];
+  const registry = (versions.data && versions.data.registry) || [];
+  const rows = [
+    { label: '内容检查', value: check.data && check.data.ok ? '通过' : `${issues.length} 个问题`, ok: !!(check.data && check.data.ok) },
+    { label: '构建', value: S.built ? (S.dirty ? '有改动未构建' : `v${S.built.version}`) : '未构建', ok: !!S.built && !S.dirty },
+    { label: '发布', value: registry.includes(S.pack.version) ? `v${S.pack.version} 已发布` : '还没发布', ok: registry.includes(S.pack.version) },
+  ];
+  el.innerHTML = `${rows.map((r) => `<div class="status-row"><span class="dot ${r.ok ? 'ok' : 'warn'}"></span><span class="what">${esc(r.label)}</span><span class="val">${esc(r.value)}</span></div>`).join('')}
+    ${issues.length ? `<div class="attr-hint">${issues.slice(0, 3).map((i) => esc(i.message)).join(' · ')}</div>` : ''}`;
+}
+
+function originView() {
+  return `<div class="compare">
+    <div class="compare-head"><span>原件 · 只读</span><span class="mono">${esc(editingPath())}</span></div>
+    <pre class="compare-body">${esc(S.origin || '（原件为空）')}</pre>
+  </div>`;
+}
 function compareView() {
   const part = S.open.type === 'part' ? partOf(S.open.id) : null;
   const origin = S.origin || '';
@@ -666,6 +696,7 @@ function renderStatus() {
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <span class="spacer"></span>
       ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
+      ${overlay ? `<button class="btn btn-ghost btn-small ${S.originOn ? 'on' : ''}" type="button" data-origin>${S.originOn ? '回到编辑' : '原件'}</button>` : ''}
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.compareOn ? 'on' : ''}" type="button" data-compare>${S.compareOn ? '回到编辑' : '对比'}</button>` : ''}
       ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}`;
   } else if (S.page === 'home') {
@@ -746,6 +777,8 @@ async function openPartFile(id, path) {
   S.tab = 'edit';
   S.relation = false;
   S.originOpen = false;
+  S.originOn = false;
+  S.compareOn = false;
   S.activeFile = isDirPart(part) && file ? file.path : '';
   const key = S.activeFile;
   const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
@@ -1007,8 +1040,18 @@ document.addEventListener('click', async (event) => {
   if (event.target.closest('[data-open-yaml]')) { S.relation = false; renderRelation(); await openPlain('pack.yaml'); return; }
   if (event.target.closest('[data-versions]')) { await openVersions(event.target.closest('[data-versions]')); return; }
   if (event.target.closest('[data-publish]')) { await shipPopover(event.target.closest('[data-publish]')); return; }
+  if (event.target.closest('[data-origin]')) {
+    S.originOn = !S.originOn;
+    S.compareOn = false;
+    if (S.originOn) destroyEditor();
+    renderCanvas();
+    renderStatus();
+    if (!S.originOn) requestAnimationFrame(() => cm?.focus());
+    return;
+  }
   if (event.target.closest('[data-compare]')) {
     S.compareOn = !S.compareOn;
+    S.originOn = false;
     if (S.compareOn) destroyEditor();
     renderCanvas();
     renderStatus();
