@@ -152,7 +152,7 @@ function renderRemotes() {
 
 /* ---------- 包页 ---------- */
 function frontmatter(text) {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+  const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
   if (!m) return { prefix: '', attrs: [], body: text };
   const attrs = m[1].split(/\r?\n/).filter((line) => /^[A-Za-z0-9_-]+:\s/.test(line)).map((line) => {
     const at = line.indexOf(':');
