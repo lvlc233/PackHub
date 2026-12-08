@@ -430,7 +430,7 @@ function renderRelation() {
   const needs = part ? (part.needs || []) : [];
   const broken = needs.filter((id) => !partOf(id));
   const others = part ? S.parts.filter((p) => p.id !== part.id) : [];
-  $('#relation-body').innerHTML = `
+  const packPanel = `
     <section class="attr-block">
       <h4>包属性</h4>
       ${field('名称', 'name', pack.name)}
@@ -441,20 +441,23 @@ function renderRelation() {
         <option value="public" ${pack.visibility === 'public' ? 'selected' : ''}>public</option>
         <option value="private" ${pack.visibility === 'private' ? 'selected' : ''}>private</option>
       </select></label>
-      <button class="btn btn-primary btn-small" type="button" data-meta-save>保存属性</button>
-    </section>
-    ${part ? `<section class="attr-block">
+      <button class="btn btn-primary btn-small attr-save" type="button" data-meta-save>保存属性</button>
+    </section>`;
+  const resourcePanel = `
+    <section class="attr-block">
       <h4>资源</h4>
-      <div class="attr-line"><span>id</span><b>${esc(part.id)}</b></div>
-      <div class="attr-line"><span>类型</span><b>${esc(ROLE[part.kind] || part.kind)}</b></div>
-      <div class="attr-line"><span>位置</span><b class="mono">${esc(part.from)}</b></div>
-      <div class="attr-line"><span>保存</span><b>${part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
-      <div class="attr-line"><span>给出</span><b>${(part.provides || []).join('、') || '—'}</b></div>
+      <div class="attr-line"><span>id</span><b>${esc(part ? part.id : '')}</b></div>
+      <div class="attr-line"><span>类型</span><b>${esc(part ? ROLE[part.kind] || part.kind : '')}</b></div>
+      <div class="attr-line"><span>位置</span><b class="mono">${esc(part ? part.from : '')}</b></div>
+      <div class="attr-line"><span>保存</span><b>${part && part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
+      <div class="attr-line"><span>给出</span><b>${part && (part.provides || []).length ? part.provides.join('、') : '—'}</b></div>
+    </section>
+    <section class="attr-block">
       <h4>关系</h4>
       <div class="rel-cols">
         <div class="rel-col">
           <h4>它给出</h4>
-          ${(part.provides || []).length ? (part.provides || []).map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
+          ${part && (part.provides || []).length ? part.provides.map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
         </div>
         <div class="rel-col">
           <h4>它索取</h4>
@@ -465,7 +468,10 @@ function renderRelation() {
       <div class="rel-add">
         <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
       </div>
-    </section>` : ''}`;
+    </section>`;
+  const head = document.querySelector('.relation-head span');
+  if (head) head.textContent = part ? '资源属性' : '包属性';
+  $('#relation-body').innerHTML = part ? resourcePanel : packPanel;
 }
 
 /* ---------- 状态 ---------- */

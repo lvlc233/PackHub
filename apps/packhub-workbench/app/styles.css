@@ -439,3 +439,7 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .attr-line b { color: var(--ink-2); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .save-error { padding: 8px var(--s4); background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); font-size: 12px; line-height: 1.5; white-space: pre-wrap; border-bottom: 1px solid color-mix(in srgb, var(--danger) 25%, transparent); max-height: 120px; overflow: auto; }
+
+.attr-row .input { height: 30px; font-size: 13px; background: var(--raised); }
+.attr-save { justify-self: start; padding: 5px 14px; }
+.attr-block { padding: var(--s3) 0 var(--s4); }
