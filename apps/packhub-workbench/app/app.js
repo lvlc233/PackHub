@@ -838,7 +838,20 @@ function newFilePopover(kind, anchor) {
 
 function importPopover(kind, anchor) {
   S.importKind = kind || '';
+  const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
+  const libHtml = groups.map(([k, label]) => {
+    const list = (S.library || []).filter((i) => i.kind === k && (!kind || k === kind));
+    if (!list.length) return '';
+    return `<div class="lib-group"><div class="lib-head">${label}</div>
+      ${list.map((i) => {
+        const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
+        return `<button type="button" class="lib-item ${inPack ? 'in-pack' : ''}" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>
+          <span class="lib-name">${esc(i.id)}</span><span class="lib-act">${inPack ? '已在包内' : '加入'}</span>
+        </button>`;
+      }).join('')}</div>`;
+  }).join('');
   openPopover(`<h3>导入${kind ? ROLE[kind] || kind : '资源'}</h3>
+    ${libHtml ? `<div class="lib-list">${libHtml}</div><div class="lib-sep">或从本机路径</div>` : '<div class="attr-hint">资源库是空的；直接填本机路径。</div>'}
     <div class="field"><span>本机路径</span><input class="input" id="import-path" placeholder="C:\\… 或 resources/…" /></div>
     <div id="import-preview" class="import-preview"></div>
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-ghost" type="button" data-import-check>识别</button><button class="btn btn-primary" type="button" data-import-go disabled>导入</button></div>`, anchor);
@@ -1094,6 +1107,18 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
   if (event.target.closest('[data-import-any]')) { importPopover('', event.target.closest('[data-import-any]')); return; }
+  const libAdd = event.target.closest('[data-lib-add]');
+  if (libAdd) {
+    const id = libAdd.dataset.libAdd;
+    const kind = libAdd.dataset.libKind;
+    if (libAdd.dataset.inPack) { closePopover(); await openPart(id); return; }
+    const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind, id }) });
+    const applied = data.applied && data.applied[0];
+    closePopover();
+    await refresh(data.ok ? `已加入 ${applied || id}` : (data.issues?.[0]?.message || '加入失败'));
+    if (data.ok && applied) await openPart(applied);
+    return;
+  }
   const importKind = event.target.closest('[data-import-kind]');
   if (importKind) { importPopover(importKind.dataset.importKind, importKind); return; }
   if (event.target.closest('[data-import-check]')) {

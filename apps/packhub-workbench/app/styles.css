@@ -552,3 +552,12 @@ body.editing-mode .topbar-attr { display: none; }
 .diff-line { display: block; }
 .diff-line.add { background: rgba(38, 112, 74, .10); }
 .diff-line.del { background: rgba(161, 61, 47, .10); }
+
+/* 导入浮层里的资源库 */
+.lib-list { display: grid; gap: 8px; max-height: 240px; overflow: auto; }
+.lib-head { font-size: 11px; letter-spacing: .05em; color: var(--ink-4); margin-bottom: 2px; }
+.lib-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; border: 1px solid var(--hairline); background: var(--canvas); border-radius: 7px; padding: 6px 9px; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+.lib-item:hover { border-color: var(--hairline-strong); }
+.lib-item.in-pack { color: var(--ink-3); }
+.lib-act { font-size: 11px; color: var(--ink-4); }
+.lib-sep { font-size: 11px; color: var(--ink-4); padding: 2px 0; }
