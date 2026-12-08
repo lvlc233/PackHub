@@ -448,3 +448,10 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .legend-collapse { border: 1px solid var(--hairline-strong); background: transparent; color: var(--ink-3); font-size: 11px; padding: 1px 8px; border-radius: 999px; cursor: pointer; }
 .legend-collapse:hover { color: var(--ink); border-color: var(--ink-3); }
 .cm-mergeView .cm-mergeViewEditor:first-child { background: var(--raised); }
+
+/* 原件浮层 */
+.origin { position: fixed; top: 116px; right: 24px; bottom: 72px; width: min(460px, 42vw); background: var(--raised); border: 1px solid var(--hairline); border-radius: 12px; box-shadow: 0 30px 70px -36px rgba(23,24,27,.45); display: flex; flex-direction: column; z-index: 45; }
+.origin[hidden] { display: none; }
+.origin-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--hairline); font-size: 12px; color: var(--ink-3); }
+.origin-head .mono { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.origin-body { margin: 0; padding: 14px 16px; overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; }

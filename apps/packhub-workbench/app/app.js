@@ -8,7 +8,7 @@ const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,    // {type:'part'|'plain', id?, path?}
-  text: '', origin: '', draft: null, tab: 'edit', diffOn: false, saveError: '',
+  text: '', origin: '', draft: null, tab: 'edit', originOpen: false, saveError: '',
   dirty: false,
   expanded: new Set(),
   filter: '',
@@ -315,10 +315,8 @@ function mountEditor() {
   const previewEl = document.querySelector('[data-preview]');
   if (previewEl) previewEl.innerHTML = mdRender(doc);
   S.editorKey = key;
-  const original = !isPlain && part && part.mode === 'overlay' && S.diffOn ? frontmatter(S.origin).body : null;
   cm = window.PackHubEditor.mount(host, {
     doc,
-    original,
     language: langOf(path),
     onChange(value) {
 S.draft = value;
@@ -394,26 +392,22 @@ return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-
     : '';
   return `<div class="focus">
     <div class="focus-bar">
-<button class="back" type="button" data-back>← 包</button>
-${overlay ? `<div class="seg" role="group" aria-label="视图">
-  <button type="button" data-diff-mode="diff" class="${S.diffOn ? 'on' : ''}">差异</button>
-  <button type="button" data-diff-mode="final" class="${S.diffOn ? '' : 'on'}">成品</button>
-</div>` : ''}
-<span class="fpath">${esc(path)}</span>
-<span class="flang">${lang}</span>
-<span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
-<div class="fright">
-  ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
-  ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}
-</div>
+      <button class="back" type="button" data-back>← 包</button>
+      <span class="fpath">${esc(path)}</span>
+      <span class="flang">${lang}</span>
+      <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
+      <div class="fright">
+        ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
+        ${overlay ? '<button class="btn btn-ghost btn-small" type="button" data-origin-toggle>原件</button>' : ''}
+        ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}
+      </div>
     </div>
     ${S.saveError ? `<div class="save-error">保存失败：${esc(S.saveError)}</div>` : ''}
     ${strip}
-    ${overlay && S.diffOn ? '<div class="diff-legend"><span>当前 · 可改</span><span class="diff-legend-right">原件 · 只读 <button class="legend-collapse" type="button" data-collapse-original>收起</button></span></div>' : ''}
     <div class="focus-body">
-<div class="source"><div class="cm-host" data-editor></div></div>
+      <div class="source"><div class="cm-host" data-editor></div></div>
     </div>
-    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? (S.diffOn ? '左边可改 · 右边原件只读' : '叠加修改 · 原件不动') : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
+    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? '叠加修改 · 原件不动' : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
   </div>`;
 }
 
@@ -473,6 +467,18 @@ ${broken.length ? `<div class="rel-broken">接不上：${broken.map(esc).join('�
   $('#relation-body').innerHTML = part ? resourcePanel : packPanel;
 }
 
+/* ---------- 原件浮层 ---------- */
+function renderOrigin() {
+  const panel = $('#origin');
+  if (!S.originOpen || !S.open) { panel.hidden = true; return; }
+  const part = S.open.type === 'part' ? partOf(S.open.id) : null;
+  const path = !part
+    ? S.open.path
+    : (isDirPart(part) && S.activeFile ? `${part.from.slice(2)}/${S.activeFile}` : part.from.slice(2));
+  panel.hidden = false;
+  panel.innerHTML = `<div class="origin-head"><span>原件 · 只读</span><span class="mono">${esc(path)}</span><button class="icon-btn" type="button" data-origin-close aria-label="关闭">×</button></div><pre class="origin-body">${esc(S.origin || '（原件为空）')}</pre>`;
+}
+
 /* ---------- 状态 ---------- */
 function renderStatus() {
   $('#pack-title').textContent = S.pack.title || S.pack.name;
@@ -489,6 +495,7 @@ function render() {
   renderRemotes();
   renderCanvas();
   renderRelation();
+  renderOrigin();
   renderStatus();
   mountEditor();
 }
@@ -544,6 +551,7 @@ async function openPartFile(id, path) {
   S.draft = null;
   S.tab = 'edit';
   S.relation = false;
+  S.originOpen = false;
   S.activeFile = isDirPart(part) && file ? file.path : '';
   const key = S.activeFile;
   const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
@@ -567,6 +575,7 @@ async function openPlain(path) {
   rememberOpen();
   S.draft = null;
   S.relation = false;
+  S.originOpen = false;
   setSideTab('files');
   render();
   requestAnimationFrame(() => cm?.focus());
@@ -584,6 +593,7 @@ async function leaveEditor() {
   S.open = null;
   S.draft = null;
   S.relation = false;
+  S.originOpen = false;
   setSideTab('library');
   await refresh();
   if (!last) return;
@@ -734,7 +744,8 @@ function importPopover(kind, anchor) {
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
 
-  if (event.target.closest('[data-pack-root]')) { if (S.open) { await leaveEditor(); return; } S.relation = false; render(); return; }
+  if (event.target.closest('[data-pack-root]')) { if (S.open) { await leaveEditor(); return; } S.relation = false;
+  S.originOpen = false; render(); return; }
   const row = event.target.closest('[data-part]');
   if (row) { await openPart(row.dataset.part); return; }
   const plain = event.target.closest('[data-plain]');
@@ -749,7 +760,8 @@ document.addEventListener('click', async (event) => {
     await refresh(data.ok ? '属性已保存' : (data.issues?.[0]?.message || '保存失败'));
     return;
   }
-  if (event.target.closest('[data-relation-close]')) { S.relation = false; render(); return; }
+  if (event.target.closest('[data-relation-close]')) { S.relation = false;
+  S.originOpen = false; render(); return; }
   if (event.target.closest('[data-toggle-mode]')) {
     const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
     if (!part) return;
@@ -860,17 +872,13 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     S.saveFailed = false;
     S.saveError = '';
     S.relation = false;
+  S.originOpen = false;
     setSideTab('library');
     await refresh();
     return;
   }
-  if (event.target.closest('[data-collapse-original]')) { S.diffOn = false; destroyEditor(); render(); return; }
-  if (event.target.closest('[data-diff-mode]')) {
-    const mode = event.target.closest('[data-diff-mode]').dataset.diffMode;
-    const next = mode === 'diff';
-    if (next !== S.diffOn) { S.diffOn = next; destroyEditor(); render(); }
-    return;
-  }
+  if (event.target.closest('[data-origin-toggle]')) { S.originOpen = !S.originOpen; renderOrigin(); return; }
+  if (event.target.closest('[data-origin-close]')) { S.originOpen = false; renderOrigin(); return; }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
     const registry = ($('#ship-registry').value || '').trim();
@@ -1039,7 +1047,8 @@ document.addEventListener('keydown', async (event) => {
     if (event.defaultPrevented || !event.target.isConnected) return; // 搜索面板已处理 / 节点已被摘掉
     if (document.querySelector('.cm-search')) return; // 搜索面板的 Esc 交给编辑器
     closePopover();
-    if (S.relation) { S.relation = false; render(); return; }
+    if (S.relation) { S.relation = false;
+  S.originOpen = false; render(); return; }
     if (S.open) { await leaveEditor(); return; }
   }
   if (event.key === 'Enter' && event.target.matches('[data-part],[data-plain],[data-pack-root]')) event.target.click();
