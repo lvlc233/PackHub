@@ -5,7 +5,7 @@
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
@@ -388,11 +388,27 @@ function state() {
   }));
   let built: { version: string; at: string } | null = null;
   let dirty = false;
+  const latestMtime = (() => {
+    let max = 0;
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir)) {
+        if (entry === 'build' || entry === '.git' || entry === 'node_modules') continue;
+        const abs = join(dir, entry);
+        const st = statSync(abs);
+        if (st.isDirectory()) walk(abs);
+        else max = Math.max(max, st.mtimeMs);
+      }
+    };
+    try { walk(packDir); } catch { /* 目录读不到就不比 */ }
+    return max;
+  })();
   const stamp = join(packDir, 'build', 'stamp.json');
   if (existsSync(stamp)) {
     try {
       const value = JSON.parse(readFileSync(stamp, 'utf8')) as { version?: string; at?: string; intentHash?: string };
       built = { version: String(value.version ?? ''), at: String(value.at ?? '') };
+      const builtAt = Date.parse(String(value.at ?? ''));
+      if (Number.isFinite(builtAt) && latestMtime > builtAt + 1000) dirty = true;
       if (value.intentHash) dirty = value.intentHash !== hashText(readFileSync(join(packDir, 'pack.yaml'), 'utf8'));
     } catch { built = null; }
   }
@@ -465,6 +481,49 @@ function versionBlob(commit: string, path: string): Buffer {
   return execFileSync('git', ['-C', info.cwd, 'show', `${commit}:${full}`]);
 }
 
+function snapshotWorkingTree(): string | null {
+  const info = gitInfo();
+  if (!info) return null;
+  try {
+    const isRoot = info.rel === '.';
+    const pathArgs = isRoot ? [] : ['--', info.rel];
+    execFileSync('git', ['-C', info.cwd, 'add', ...(isRoot ? ['-A'] : ['--', info.rel])]);
+    const status = execFileSync('git', ['-C', info.cwd, 'status', '--porcelain', ...pathArgs], { encoding: 'utf8' }).trim();
+    if (status) {
+      execFileSync('git', [
+        '-C', info.cwd, '-c', 'user.name=PackHub', '-c', 'user.email=packhub@local',
+        'commit', '-m', `snapshot before restore ${new Date().toISOString()}`, ...pathArgs,
+      ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    }
+    return execFileSync('git', ['-C', info.cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch { return null; }
+}
+
+function mirrorToCommit(commit: string): void {
+  const files = versionFiles(commit);
+  if (!files.length) throw new Error('这一版没有文件');
+  const keep = new Set(files.map((f) => resolve(packDir, f)));
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir)) {
+      if (entry === '.git' || entry === 'build' || entry === 'node_modules') continue;
+      const abs = join(dir, entry);
+      const st = statSync(abs);
+      if (st.isDirectory()) {
+        walk(abs);
+        try { if (readdirSync(abs).length === 0) rmdirSync(abs); } catch { /* 目录可能刚被删 */ }
+      } else if (!keep.has(abs)) {
+        unlinkSync(abs);
+      }
+    }
+  };
+  walk(packDir);
+  for (const file of files) {
+    const abs = join(packDir, file);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, versionBlob(commit, file));
+  }
+}
+
 function recordRelease(version: string): { commit?: string; tag?: string; error?: string } {
   try {
     let info = gitInfo();
@@ -515,13 +574,14 @@ const server = createServer(async (req, res) => {
       if (!/^[0-9a-f]{7,40}$/i.test(commit)) return fail(res, 400, 'usage', 'commit 不合法');
       const info = gitInfo();
       if (!info) return fail(res, 400, 'no-git', '这个包不在 git 仓库里');
+      const snapshot = snapshotWorkingTree();
       try {
-        execFileSync('git', ['-C', info.cwd, 'checkout', commit, '--', info.rel], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+        mirrorToCommit(commit);
       } catch (err) {
         return fail(res, 400, 'restore-failed', `切回失败：${(err as Error).message}`);
       }
       const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
-      json(res, 200, { ok: true, version: loaded.intent.pack.version });
+      json(res, 200, { ok: true, version: loaded.intent.pack.version, snapshot });
       return;
     }
     if (url.pathname === '/api/version/tree' && req.method === 'GET') {

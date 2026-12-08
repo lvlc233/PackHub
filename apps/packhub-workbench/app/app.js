@@ -384,7 +384,9 @@ function importView() {
 }
 
 function libraryPage() {
-  return `<div class="page"><div class="hero"><h1>资源</h1><p class="tagline">这个包能拿到的东西；加入后会落到规范位置。</p></div>
+  return `<div class="page"><div class="hero"><h1>资源</h1><p class="tagline">包里的资源，和能拿到的资源。</p></div>
+    <section class="section"><div class="section-head"><h2>包内资源</h2><span class="section-note">${S.parts.length} 个</span></div>
+    <div class="resources">${resourceRows() || '<div class="empty">还没有资源。</div>'}</div></section>
     <section class="section"><div class="section-head"><h2>资源库</h2><span class="section-note">${(S.library || []).length} 个</span></div>
     <input id="import-search" class="input" type="search" placeholder="搜资源" value="${esc(S.importQuery)}" />
     <div class="lib-list">${libraryGroups('', S.importQuery) || '<div class="attr-hint">资源库是空的，或没有匹配。</div>'}</div></section></div>`;
@@ -973,7 +975,7 @@ async function shipPopover(anchor) {
   const suggested = published.includes(current) ? current.replace(/(\d+)$/, (m) => String(Number(m) + 1)) : current;
   const hint = suggested !== current ? `<div class="attr-hint">v${esc(current)} 已经发布过，这里先填 v${esc(suggested)}。</div>` : '';
   openPopover(`<h3>发布 ${esc(S.pack.title || S.pack.name)}</h3>
-    <div class="field"><span>版本</span><div class="mono">v${esc(suggested)}</div><input type="hidden" id="ship-version" value="${esc(suggested)}" />${hint}</div>
+    <div class="field"><span>版本</span><input class="input" id="ship-version" value="${esc(suggested)}" />${hint}</div>
     <div class="field"><span>可见性</span><select class="input" id="ship-visibility">
       ${['public', 'unlisted', 'internal', 'private'].map((v) => `<option value="${v}" ${S.pack.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}
     </select></div>
@@ -1099,7 +1101,7 @@ document.addEventListener('click', async (event) => {
     const hash = restore.dataset.restore;
     openPopover(`<h3>切回这一版？</h3>
       <div class="field"><span>提交</span><div class="mono">${esc(hash.slice(0, 7))}</div></div>
-      <div class="attr-hint">会覆盖当前工作区的文件；未提交的改动会丢。切回后可以继续改，再发新版本。</div>
+      <div class="attr-hint">会先自动提交一次当前工作区作为快照，再把工作区整版恢复到这一版；快照可以再找回来。</div>
       <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-restore-go="${esc(hash)}">确认切回</button></div>`, restore);
     return;
   }
