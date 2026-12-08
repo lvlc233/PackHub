@@ -487,7 +487,9 @@ function renderStatus() {
     const lang = langOf(path);
     const part = S.open.type === 'part' ? partOf(S.open.id) : null;
     const overlay = part ? part.mode === 'overlay' : false;
-    main.innerHTML = `<span class="fpath">${esc(path)}</span>
+    main.innerHTML = `<button class="pack-name" type="button" data-back title="回到包页">${esc(S.pack.title || S.pack.name)}</button>
+      <span class="sep">/</span>
+      <span class="fpath">${esc(path)}</span>
       <span class="flang">${lang}</span>
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <span class="spacer"></span>

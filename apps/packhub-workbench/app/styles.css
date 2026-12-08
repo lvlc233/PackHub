@@ -484,3 +484,7 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .topbar .fsaved.failed { color: var(--danger); }
 .topbar .spacer { flex: 1; }
 body.editing-mode .topbar-attr { display: none; }
+
+.topbar .pack-name { border: 0; background: transparent; color: var(--ink); font-size: 13px; font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.topbar .pack-name:hover { background: var(--chrome-2); }
+.topbar .sep { color: var(--ink-4); font-size: 12px; }
