@@ -391,17 +391,6 @@ return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-
     }).join('')}</div>`
     : '';
   return `<div class="focus">
-    <div class="focus-bar">
-      <button class="back" type="button" data-back>← 包</button>
-      <span class="fpath">${esc(path)}</span>
-      <span class="flang">${lang}</span>
-      <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
-      <div class="fright">
-        ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
-        ${overlay ? '<button class="btn btn-ghost btn-small" type="button" data-origin-toggle>原件</button>' : ''}
-        ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}
-      </div>
-    </div>
     ${S.saveError ? `<div class="save-error">保存失败：${esc(S.saveError)}</div>` : ''}
     ${strip}
     <div class="focus-body">
@@ -480,9 +469,35 @@ function renderOrigin() {
 }
 
 /* ---------- 状态 ---------- */
+function editingPath() {
+  if (!S.open) return '';
+  if (S.open.type === 'plain') return S.open.path;
+  const part = partOf(S.open.id);
+  if (!part) return '';
+  const files = part.files || [];
+  const active = S.activeFile || (files[0] ? files[0].path : '');
+  return isDirPart(part) && active ? `${part.from.slice(2)}/${active}` : part.from.slice(2);
+}
+
 function renderStatus() {
-  $('#pack-title').textContent = S.pack.title || S.pack.name;
-  $('#pack-meta').textContent = `${S.pack.name} · ${S.pack.visibility}`;
+  const main = $('#topbar-main');
+  if (!main) return;
+  if (S.open) {
+    const path = editingPath();
+    const lang = langOf(path);
+    const part = S.open.type === 'part' ? partOf(S.open.id) : null;
+    const overlay = part ? part.mode === 'overlay' : false;
+    main.innerHTML = `<button class="back" type="button" data-back>← 包</button>
+      <span class="fpath">${esc(path)}</span>
+      <span class="flang">${lang}</span>
+      <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
+      <span class="spacer"></span>
+      ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
+      ${overlay ? '<button class="btn btn-ghost btn-small" type="button" data-origin-toggle>原件</button>' : ''}
+      ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}`;
+  } else {
+    main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong><span id="pack-meta" class="meta">${esc(S.pack.name)} · ${esc(S.pack.visibility)}</span>`;
+  }
 }
 
 function render() {
