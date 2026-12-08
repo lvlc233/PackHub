@@ -95,12 +95,10 @@ function renderPackTree() {
       const rel = node.partId && part && isDirPart(part) && node.path.startsWith(part.from.slice(2) + '/')
         ? node.path.slice(part.from.slice(2).length + 1)
         : '';
-      const key = node.partId ? (node.type === 'file' ? `${node.partId}:${rel}` : '') : `plain:${node.path}`;
-      const opened = !!key && S.opened.includes(key);
       const modified = node.partId
         ? (dir ? edited(node.partId) : S.edits.some((e) => e.part === node.partId && (e.file ?? (part.files && part.files[0] ? part.files[0].path : '')) === rel))
         : false;
-      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''} ${opened ? 'opened' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
+      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
         <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
         <span class="label">${esc(node.path.split('/').pop())}</span>
         ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}

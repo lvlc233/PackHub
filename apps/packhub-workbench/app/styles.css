@@ -122,8 +122,6 @@ a { color: inherit; }
 .tree-node .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-node .role { font-size: 11px; color: var(--ink-3); }
 .tree-node .dirty-dot { display: none; }
-.tree-node.opened::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 3px; border-radius: 0 3px 3px 0; background: var(--ink-3); }
-.tree-node.opened .label { color: var(--ink); }
 .mod-tag { font-size: 10px; line-height: 15px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); flex: none; }
 .tree-root { display: flex; align-items: center; gap: var(--s2); padding: 7px 8px; margin-bottom: var(--s1); border-radius: 7px; cursor: pointer; font-weight: 600; }
 .tree-root:hover { background: var(--chrome-2); }
@@ -404,6 +402,5 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .file-strip .tab-x { opacity: .45; font-size: 12px; padding: 0 2px; }
 .file-strip .tab-x:hover { opacity: 1; color: var(--ink); }
 .open-dot { display: none; }
-.tree-node.opened .label { color: var(--ink); }
 .badge { margin-left: 6px; font-size: 10px; line-height: 15px; padding: 0 6px; border-radius: 999px; background: var(--chrome-2); color: var(--ink-2); }
 .badge:empty { display: none; }
