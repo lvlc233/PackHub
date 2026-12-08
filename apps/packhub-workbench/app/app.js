@@ -838,9 +838,16 @@ document.addEventListener('click', async (event) => {
   if (sideBtn) {
     const tab = sideBtn.dataset.side;
     if (tab === 'library' && S.open) { await leaveEditor(); setSideTab('library'); return; }
-    if (tab === 'files' && !S.open && S.lastFile) {
-      if (S.lastFile.type === 'part') await openPartFile(S.lastFile.id, S.lastFile.activeFile || '');
-      else await openPlain(S.lastFile.path);
+    if (tab === 'files' && !S.open) {
+      if (S.lastFile) {
+        if (S.lastFile.type === 'part') await openPartFile(S.lastFile.id, S.lastFile.activeFile || '');
+        else await openPlain(S.lastFile.path);
+        return;
+      }
+      const first = S.parts.find((p) => p.files && p.files.length);
+      if (first) { await openPartFile(first.id, first.files[0].path); return; }
+      toast('这个包还没有可编辑的文件');
+      setSideTab('library');
       return;
     }
     setSideTab(tab);
