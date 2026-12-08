@@ -455,3 +455,19 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .origin-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--hairline); font-size: 12px; color: var(--ink-3); }
 .origin-head .mono { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .origin-body { margin: 0; padding: 14px 16px; overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; }
+
+/* 内嵌对比：删除块加标签，减少“怎么重复了”的误读 */
+.cm-deletedChunk { position: relative; padding-top: 20px; font-size: 12px; }
+.cm-deletedChunk::before { content: "已删除的内容"; position: absolute; top: 3px; left: 8px; font-size: 10px; letter-spacing: .04em; color: var(--danger); opacity: .8; }
+.cm-deletedLine { opacity: .6; }
+
+/* 对比视图 */
+.diff-view { flex: 1; min-height: 0; overflow: auto; padding: var(--s4) 0; font-family: var(--mono); font-size: 12px; line-height: 1.65; }
+.diff-line { display: flex; gap: 8px; padding: 0 var(--s4); white-space: pre-wrap; }
+.diff-line .ln { width: 34px; flex: none; text-align: right; color: var(--ink-4); }
+.diff-line .mark { width: 12px; flex: none; color: var(--ink-3); }
+.diff-line pre { margin: 0; font: inherit; color: var(--ink-2); white-space: pre-wrap; word-break: break-word; }
+.diff-line.del { background: color-mix(in srgb, var(--danger) 7%, transparent); }
+.diff-line.del pre { color: var(--danger); text-decoration: line-through; opacity: .75; }
+.diff-line.add { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.diff-line.add pre { color: var(--ok); }
