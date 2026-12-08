@@ -68,6 +68,15 @@ describe('explain 接覆盖修改', () => {
     expect(result.edits[0]).toMatchObject({ part: 'doc', at: '# 标题', with: '# 我的标题' });
   });
 
+  it('同一个 part/file/at 再写一次是替换，不是追加', () => {
+    const dir = makePack();
+    expect(editPart({ dir, part: 'doc', at: '# 标题', with: 'A' }).ok).toBe(true);
+    expect(editPart({ dir, part: 'doc', at: '# 标题', with: 'B' }).ok).toBe(true);
+    const edits = explainPack(dir).edits;
+    expect(edits).toHaveLength(1);
+    expect(edits[0]?.with).toBe('B');
+  });
+
   it('对象补丁在 explain 里显示成「并参数」', () => {
     const dir = temp();
     mkdirSync(join(dir, 'docs'), { recursive: true });

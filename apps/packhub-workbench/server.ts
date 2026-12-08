@@ -74,6 +74,11 @@ function isPackYaml(rel: string): boolean {
   const abs = resolve(packDir, rel);
   return abs.toLowerCase() === resolve(packDir, 'pack.yaml').toLowerCase();
 }
+function validateFormat(abs: string, text: string): string | null {
+  if (extname(abs).toLowerCase() !== '.json') return null;
+  try { JSON.parse(text); return null; }
+  catch (err) { return `JSON 解析失败：${(err as Error).message}`; }
+}
 function safeRel(rel: string): string | null {
   if (!rel || isAbsolute(rel)) return null;
   const abs = resolve(packDir, rel);
@@ -346,6 +351,8 @@ const server = createServer(async (req, res) => {
       if (isPackYaml(rel)) return fail(res, 400, 'fs-protected', 'pack.yaml 只能走 /api/intent/write');
       const abs = safeRel(rel);
       if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
+      const formatError = validateFormat(abs, String(input.text ?? ''));
+      if (formatError) return fail(res, 422, 'invalid-format', formatError);
       const existed = existsSync(abs);
       mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, String(input.text ?? ''), 'utf8');
@@ -464,6 +471,16 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/api/edit' && req.method === 'POST') {
       const input = await body(req);
+      if (typeof input.with === 'string') {
+        const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+        const part = (loaded.intent.parts ?? []).find((p) => p.id === input.part);
+        if (part && part.from.startsWith('./')) {
+          const base = resolve(packDir, part.from);
+          const target = existsSync(base) && statSync(base).isDirectory() ? join(base, String(input.file ?? '')) : base;
+          const formatError = validateFormat(target, input.with);
+          if (formatError) return fail(res, 422, 'invalid-format', formatError);
+        }
+      }
       const result = editPart({
         dir: packDir, part: String(input.part ?? ''),
         ...(input.file ? { file: String(input.file) } : {}),

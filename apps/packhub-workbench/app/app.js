@@ -15,6 +15,7 @@ const S = {
   relation: false,
   lastEdited: '',
   lastEditedAt: 0,
+  saveFailed: false,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -259,7 +260,7 @@ function mountEditor() {
   if (cm) { cm.destroy(); cm = null; }
   const isPlain = S.open.type === 'plain';
   const part = isPlain ? null : partOf(S.open.id);
-  const path = isPlain ? S.open.path : (part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2));
+  const path = isPlain ? S.open.path : (isDirPart(part) && part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2));
   const doc = S.draft === null ? docFromState() : S.draft;
   const posEl = document.querySelector('[data-pos]');
   const previewEl = document.querySelector('[data-preview]');
@@ -322,7 +323,7 @@ function renderCanvas() {
 function focusView() {
   const isPlain = S.open.type === 'plain';
   const part = isPlain ? null : partOf(S.open.id);
-  const path = isPlain ? S.open.path : (part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2));
+  const path = isPlain ? S.open.path : (isDirPart(part) && part.files && part.files[0] ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2));
   const raw = isPlain ? S.text : (part.files && part.files[0] ? part.files[0].text : '');
   const parsed = isPlain ? { attrs: [], body: S.text } : frontmatter(raw);
   const draft = S.draft === null ? parsed.body : S.draft;
@@ -336,6 +337,7 @@ function focusView() {
       <span class="flang">${lang}</span>
       <span class="fsaved" data-saved>已保存</span>
       <div class="fright">
+        ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
         ${canPreview ? `<button class="btn btn-ghost btn-small" type="button" data-preview-toggle>${S.previewOn ? '只看源码' : '预览'}</button>` : ''}
         ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>' : ''}
       </div>
@@ -414,7 +416,7 @@ async function refresh(notice) {
 async function openPart(id) {
   const part = partOf(id);
   if (!part) return;
-  if (S.open && S.draft !== null) { clearTimeout(saveTimer); await saveOpen(true); }
+  if (S.open && S.draft !== null) { clearTimeout(saveTimer); if (!(await saveOpen(true))) { toast('保存失败，先别离开', true); return; } }
   destroyEditor();
   S.open = { type: 'part', id };
   S.draft = null;
@@ -422,7 +424,7 @@ async function openPart(id) {
   S.relation = false;
   const file = part.files && part.files[0];
   const key = file ? file.path : '';
-  const edit = S.edits.find((e) => e.part === id && (key ? e.file === key : !e.file));
+  const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
   S.origin = file ? file.text : '';
   S.text = edit && typeof edit.with === 'string' ? edit.with : S.origin;
   render();
@@ -431,7 +433,7 @@ async function openPart(id) {
 async function openPlain(path) {
   const { status, data } = await api(`/api/file?path=${encodeURIComponent(path)}`);
   if (status !== 200 || !data.ok) { toast(data.issues?.[0]?.message || '打不开文件', true); return; }
-  if (S.open && S.draft !== null) { clearTimeout(saveTimer); await saveOpen(true); }
+  if (S.open && S.draft !== null) { clearTimeout(saveTimer); if (!(await saveOpen(true))) { toast('保存失败，先别离开', true); return; } }
   destroyEditor();
   S.open = { type: 'plain', path };
   S.text = data.text;
@@ -448,7 +450,7 @@ async function leaveEditor() {
   clearTimeout(saveTimer);
   if (S.draft !== null) {
     const saved = await saveOpen(true);
-    if (!saved) { toast('保存失败，先别离开', true); return; } // 失败就留在编辑面，草稿不丢
+    if (!saved) { toast('保存失败：先修好，或点「放弃改动」离开', true); render(); return; } // 失败留在编辑面，草稿不丢
   }
   destroyEditor();
   S.open = null;
@@ -491,6 +493,7 @@ let saveSeq = 0;
 async function saveOpen(silent) {
   if (!S.open) return true;
   const savedEl = document.querySelector('[data-saved]');
+  S.saveFailed = false;
   if (savedEl) { savedEl.textContent = '保存中…'; savedEl.classList.remove('failed'); }
   const target = S.open.type === 'part' ? `part:${S.open.id}` : `plain:${S.open.path}`;
   const seq = ++saveSeq;
@@ -500,7 +503,10 @@ async function saveOpen(silent) {
   const full = parsed.prefix + body;
   let result;
   try {
-    if (part && part.mode === 'overlay') {
+    if (S.open.type === 'plain' && S.open.path === 'pack.yaml') {
+      // pack.yaml 只能走 intent 接口：先编译校验，失败不写盘
+      result = await api('/api/intent/write', { method: 'POST', body: JSON.stringify({ text: full }) });
+    } else if (part && part.mode === 'overlay') {
       const file = isDirPart(part) && part.files && part.files[0] ? part.files[0].path : undefined;
       result = await api('/api/edit', { method: 'POST', body: JSON.stringify({ part: part.id, ...(file ? { file } : {}), with: full }) });
     } else {
@@ -510,6 +516,7 @@ async function saveOpen(silent) {
       result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: full }) });
     }
   } catch (err) {
+    S.saveFailed = true;
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
     toast((err && err.message) || '保存失败', true);
     return false;
@@ -517,6 +524,7 @@ async function saveOpen(silent) {
   if (seq !== saveSeq) return true; // 迟到的响应不覆盖更新的内容
   if (!(result.status === 200 && result.data.ok)) {
     const message = result.data.issues?.[0]?.message || '保存失败';
+    S.saveFailed = true;
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
     toast(message, true);
     return false;
@@ -647,6 +655,16 @@ document.addEventListener('click', async (event) => {
     if (kind === 'build') { shipPopover(fix); return; }
   }
   if (event.target.closest('[data-back]')) { await leaveEditor(); return; }
+  if (event.target.closest('[data-discard]')) {
+    destroyEditor();
+    S.open = null;
+    S.draft = null;
+    S.saveFailed = false;
+    S.previewOn = false;
+    S.relation = false;
+    await refresh();
+    return;
+  }
   if (event.target.closest('[data-preview-toggle]')) {
     S.previewOn = !S.previewOn;
     const bodyEl = document.querySelector('.focus-body');
@@ -715,6 +733,7 @@ document.addEventListener('keydown', async (event) => {
     return;
   }
   if (event.key === 'Escape') {
+    if (event.defaultPrevented || !event.target.isConnected) return; // 搜索面板已处理 / 节点已被摘掉
     if (event.target.closest('.cm-editor') || document.querySelector('.cm-search')) return; // 编辑器内的 Esc 不退出
     closePopover();
     if (S.relation) { S.relation = false; render(); return; }

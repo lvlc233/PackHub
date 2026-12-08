@@ -140,8 +140,21 @@ export function editPart(opts: EditPartOptions): MutationResult {
     with: opts.with,
   };
   const editsNode = doc.get('edits', true);
+  // 同一个定位（part/file/at/nth/where）只留最新一条：整文件覆盖保存替换旧补丁，
+  // 不同锚点的补丁仍然共存。
+  const sameLocator = (item: unknown): boolean => isMap(item)
+    && String(item.get('part')) === opts.part
+    && String(item.get('file') ?? '') === String(opts.file ?? '')
+    && String(item.get('at') ?? '') === String(opts.at ?? '')
+    && String(item.get('nth') ?? '') === String(opts.nth ?? '')
+    && String(item.get('where') ?? '') === String(opts.where ?? '');
   if (!isSeq(editsNode)) doc.set('edits', [edit]);
-  else editsNode.items.push(doc.createNode(edit));
+  else {
+    for (let i = editsNode.items.length - 1; i >= 0; i -= 1) {
+      if (sameLocator(editsNode.items[i])) editsNode.items.splice(i, 1);
+    }
+    editsNode.items.push(doc.createNode(edit));
+  }
   const next = String(doc);
   const issues = validate(dir, next);
   if (issues.some((i) => i.severity === 'error')) return { ok: false, issues, notices: [], wrote: false };
