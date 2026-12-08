@@ -315,8 +315,12 @@ function mountEditor() {
   const previewEl = document.querySelector('[data-preview]');
   if (previewEl) previewEl.innerHTML = mdRender(doc);
   S.editorKey = key;
+  const original = !isPlain && part && part.mode === 'overlay' && S.viewMode === 'diff'
+    ? frontmatter(S.origin).body.replace(/\r\n/g, '\n')
+    : null;
   cm = window.PackHubEditor.mount(host, {
     doc,
+    ...(original != null ? { diff: { original } } : {}),
     language: langOf(path),
     onChange(value) {
 S.draft = value;
@@ -409,11 +413,9 @@ return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-
     ${S.saveError ? `<div class="save-error">保存失败：${esc(S.saveError)}</div>` : ''}
     ${strip}
     <div class="focus-body">
-      ${overlay && S.viewMode === 'diff'
-        ? '<div class="diff-view" data-diff-view></div>'
-        : '<div class="source"><div class="cm-host" data-editor></div></div>'}
+      <div class="source"><div class="cm-host" data-editor></div></div>
     </div>
-    <div class="focus-foot"><span data-pos>${overlay && S.viewMode === 'diff' ? '对比模式 · 只读' : '行 1 · 列 1'}</span><span>${overlay ? (S.viewMode === 'diff' ? '对比模式 · 切到成品修改' : '叠加修改 · 原件不动') : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
+    <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? (S.viewMode === 'diff' ? '对比模式 · 可直接改' : '成品模式') : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
   </div>`;
 }
 
@@ -491,25 +493,6 @@ function renderStatus() {
   $('#pack-meta').textContent = `${S.pack.name} · ${S.pack.visibility}`;
 }
 
-/* ---------- 对比视图（只读，内嵌差异） ---------- */
-function renderDiffView() {
-  const host = document.querySelector('[data-diff-view]');
-  if (!host || !S.open || S.open.type !== 'part') return;
-  const part = partOf(S.open.id);
-  if (!part || part.mode !== 'overlay') return;
-  const original = frontmatter(S.origin).body.replace(/\r\n/g, '\n');
-  const current = S.draft === null ? docFromState() : S.draft;
-  let no = 0;
-  host.innerHTML = diffLines(original, current).map(([kind, text]) => {
-    if (kind !== '+') no += 1;
-    return `<div class="diff-line ${kind === '+' ? 'add' : kind === '-' ? 'del' : ''}">
-      <span class="ln">${kind === '+' ? '' : no}</span>
-      <span class="mark">${kind === ' ' ? '' : kind}</span>
-      <pre>${esc(text)}</pre>
-    </div>`;
-  }).join('');
-}
-
 function render() {
   if (!S.pack) return;
   hideTip();
@@ -523,7 +506,6 @@ function render() {
   renderOrigin();
   renderStatus();
   mountEditor();
-  renderDiffView();
 }
 
 /* ---------- 数据 ---------- */
