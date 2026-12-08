@@ -15,6 +15,7 @@ const S = {
   relation: false,
   expandedParts: new Set(),
   library: [],
+  sideTab: 'library',
   importPath: '',
   importKind: '',
   activeFile: '',
@@ -72,17 +73,43 @@ function openPath() {
   if (S.open.type === 'plain') return S.open.path;
   const part = partOf(S.open.id);
   if (!part) return '';
-  return part.files && part.files.length ? `${part.from.slice(2)}/${part.files[0].path}` : part.from.slice(2);
+  if (isDirPart(part)) return S.activeFile ? `${part.from.slice(2)}/${S.activeFile}` : part.from.slice(2);
+  return part.from.slice(2);
+}
+
+function renderPackTree() {
+  const roots = treeModel();
+  const lines = [];
+  const walk = (nodes, depth) => {
+    for (const node of nodes) {
+      if (!visible(node)) continue;
+      const dir = node.type === 'dir';
+      const open = S.expanded.has(node.path);
+      const part = node.partId ? partOf(node.partId) : null;
+      const selected = openPath() === node.path;
+      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
+        <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
+        <span class="label">${esc(node.path.split('/').pop())}</span>
+        ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
+        ${node.partId && edited(node.partId) ? '<span class="dirty-dot" title="有叠加修改"></span>' : ''}
+      </div>`);
+      if (dir && open) walk(node.children, depth + 1);
+    }
+  };
+  walk(roots, 0);
+  $('#tree').innerHTML = lines.join('') || '<div class="sg-empty">还没有文件</div>';
 }
 
 function renderTree() {
+  if (S.sideTab === 'files') { renderPackTree(); return; }
   const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
   const section = ([kind, label]) => {
     const list = (S.library || []).filter((i) => i.kind === kind);
     return `<div class="sg"><div class="sg-head"><span>${label}</span><span class="count">${list.length}</span></div>
       ${list.map((i) => `<div class="sg-row lib" draggable="true" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" tabindex="0" role="button" title="拖到中间，或双击添加">
         <span class="name">${esc(i.id)}</span><span class="muted">${esc(i.kind)}</span>
-      </div>`).join('') || '<div class="sg-empty">空</div>'}</div>`;
+      </div>`).join('') || '<div class="sg-empty">空</div>'}
+    `;
   };
   $('#tree').innerHTML = groups.map(section).join('');
 }
@@ -672,6 +699,33 @@ document.addEventListener('click', async (event) => {
     if (kind === 'about') { metaPopover('about', fix); return; }
     if (kind === 'parts') { newFilePopover('file', fix); return; }
     if (kind === 'build') { shipPopover(fix); return; }
+  }
+  const sideBtn = event.target.closest('[data-side]');
+  if (sideBtn) {
+    S.sideTab = sideBtn.dataset.side;
+    document.querySelectorAll('[data-side]').forEach((el) => el.classList.toggle('on', el.dataset.side === S.sideTab));
+    renderTree();
+    return;
+  }
+  const treePath = event.target.closest('[data-path]');
+  if (treePath) {
+    const path = treePath.dataset.path;
+    const node = nodeOf(path);
+    if (!node) return;
+    if (node.type === 'dir') {
+      if (S.expanded.has(path)) S.expanded.delete(path); else S.expanded.add(path);
+      renderTree();
+      return;
+    }
+    if (node.partId) {
+      const part = partOf(node.partId);
+      const base = part && part.from.startsWith('./') ? part.from.slice(2) : '';
+      const rel = part && isDirPart(part) && path.startsWith(base + '/') ? path.slice(base.length + 1) : '';
+      await openPartFile(node.partId, rel);
+      return;
+    }
+    await openPlain(path);
+    return;
   }
   const fileTab = event.target.closest('[data-file-tab]');
   if (fileTab) {

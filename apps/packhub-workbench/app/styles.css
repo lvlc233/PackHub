@@ -380,3 +380,7 @@ body.editing-mode .sidebar:hover, body.editing-mode .sidebar:focus-within { opac
 [data-drop].drop-over { outline: 2px dashed var(--focus); outline-offset: 6px; border-radius: var(--radius); background: var(--accent-tint); }
 
 .side-title { padding: var(--s3) var(--s3) 0; font-size: 12px; letter-spacing: .08em; color: var(--ink-3); }
+
+.side-tabs { display: flex; gap: 4px; padding: 0 var(--s3) var(--s2); }
+.side-tabs button { flex: 1; border: 0; background: transparent; color: var(--ink-3); font-size: 12px; padding: 5px 0; border-radius: 6px; cursor: pointer; }
+.side-tabs button.on { background: var(--chrome-2); color: var(--ink); }
