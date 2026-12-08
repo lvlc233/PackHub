@@ -111,7 +111,7 @@ function renderTree() {
       ${list.map((i) => `<div class="sg-row lib" draggable="true" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" tabindex="0" role="button" title="拖到中间，或双击添加">
         <span class="name">${esc(i.id)}</span><span class="muted">${esc(i.kind)}</span>
       </div>`).join('')}
-    `;
+    </div>`;
   };
   $('#tree').innerHTML = groups.map(section).join('');
 }
