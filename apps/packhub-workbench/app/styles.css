@@ -404,3 +404,10 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .open-dot { display: none; }
 .badge { margin-left: 6px; font-size: 10px; line-height: 15px; padding: 0 6px; border-radius: 999px; background: var(--chrome-2); color: var(--ink-2); }
 .badge:empty { display: none; }
+
+/* 差异视图（CodeMirror merge）：删掉的行压暗带删除线，改动的行标绿 */
+.cm-deletedChunk { background: color-mix(in srgb, var(--danger) 6%, transparent); border-left: 2px solid var(--danger); margin: 2px 0; padding-left: 8px; }
+.cm-deletedLine { text-decoration: line-through; color: var(--danger); opacity: .7; }
+.cm-changedLine { background: color-mix(in srgb, var(--ok) 7%, transparent); }
+.cm-changedText { background: color-mix(in srgb, var(--ok) 20%, transparent); border-radius: 3px; }
+.cm-deletedText { background: color-mix(in srgb, var(--danger) 18%, transparent); border-radius: 3px; }

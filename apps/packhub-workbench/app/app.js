@@ -8,7 +8,7 @@ const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,          // {type:'part'|'plain', id?, path?}
-  text: '', origin: '', draft: null, tab: 'edit', previewOn: false,
+  text: '', origin: '', draft: null, tab: 'edit', previewOn: false, diffOn: true,
   dirty: false,
   expanded: new Set(),
   filter: '',
@@ -315,8 +315,10 @@ function mountEditor() {
   const previewEl = document.querySelector('[data-preview]');
   if (previewEl) previewEl.innerHTML = mdRender(doc);
   S.editorKey = key;
+  const original = !isPlain && part && part.mode === 'overlay' && S.diffOn ? frontmatter(S.origin).body : null;
   cm = window.PackHubEditor.mount(host, {
     doc,
+    original,
     language: langOf(path),
     onChange(value) {
       S.draft = value;
@@ -395,6 +397,7 @@ function focusView() {
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <div class="fright">
         ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
+        ${overlay ? `<button class="btn btn-ghost btn-small" type="button" data-diff-toggle>${S.diffOn ? '只看成品' : '看差异'}</button>` : ''}
         ${canPreview ? `<button class="btn btn-ghost btn-small" type="button" data-preview-toggle>${S.previewOn ? '只看源码' : '预览'}</button>` : ''}
         ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>' : ''}
       </div>
@@ -803,6 +806,16 @@ document.addEventListener('click', async (event) => {
     S.relation = false;
     setSideTab('library');
     await refresh();
+    return;
+  }
+  if (event.target.closest('[data-diff-toggle]')) {
+    S.diffOn = !S.diffOn;
+    const part = S.open && S.open.type === 'part' ? partOf(S.open.id) : null;
+    const original = part && part.mode === 'overlay' ? frontmatter(S.origin).body : null;
+    cm?.setDiff(S.diffOn ? original : null);
+    const btn = event.target.closest('[data-diff-toggle]');
+    if (btn) btn.textContent = S.diffOn ? '只看成品' : '看差异';
+    cm?.focus();
     return;
   }
   if (event.target.closest('[data-preview-toggle]')) {
