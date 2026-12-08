@@ -476,7 +476,7 @@ async function loadVersions() {
   const { data } = await api('/api/versions');
   if (!data.ok) { box.textContent = '读不到版本'; return; }
   const gitRows = (data.git || []).map((c) => `<div class="ver-row">
-    <div class="ver-main"><span class="mono">${esc(c.short)}</span><span class="ver-sub">${esc(c.date)} · ${esc(c.subject)}</span></div>
+    <div class="ver-main"><span class="mono">${c.version ? `v${esc(c.version)} · ` : ''}${esc(c.short)}</span><span class="ver-sub">${esc(c.date)} · ${esc(c.subject)}</span></div>
     <div class="ver-actions">
       <button class="btn btn-ghost btn-small" type="button" data-version-view="${esc(c.hash)}">查看</button>
       <button class="btn btn-ghost btn-small" type="button" data-version-fork="${esc(c.hash)}">以它为起点</button>
@@ -791,9 +791,17 @@ ${isTitle ? `<input class="input" id="meta-value" value="${esc(value)}" />` : `<
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-meta-go="${kind}">保存</button></div>`, anchor);
   setTimeout(() => $('#meta-value')?.focus(), 30);
 }
-function shipPopover(anchor) {
+async function shipPopover(anchor) {
+  let published = [];
+  try {
+    const { data } = await api('/api/versions');
+    published = data.registry || [];
+  } catch { published = []; }
+  const current = S.pack.version;
+  const suggested = published.includes(current) ? current.replace(/(\d+)$/, (m) => String(Number(m) + 1)) : current;
+  const hint = suggested !== current ? `<div class="attr-hint">v${esc(current)} 已经发布过，这里先填 v${esc(suggested)}。</div>` : '';
   openPopover(`<h3>发布 ${esc(S.pack.title || S.pack.name)}</h3>
-    <div class="field"><span>版本</span><input class="input" id="ship-version" value="${esc(S.pack.version)}" /></div>
+    <div class="field"><span>版本</span><input class="input" id="ship-version" value="${esc(suggested)}" />${hint}</div>
     <div class="field"><span>可见性</span><select class="input" id="ship-visibility">
       ${['public', 'unlisted', 'internal', 'private'].map((v) => `<option value="${v}" ${S.pack.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}
     </select></div>
@@ -891,7 +899,8 @@ document.addEventListener('click', async (event) => {
     S.open = null;
     S.draft = null;
     S.relation = false;
-    await refresh('已切回');
+    await refresh(`已切回 v${data.version ?? ''}`);
+    if (S.relation) renderRelation();
     return;
   }
   if (event.target.closest('[data-relation-toggle]') || event.target.closest('[data-inspector]')) { S.originOpen = false; renderOrigin(); S.relation = !S.relation; renderRelation(); return; }
@@ -1055,6 +1064,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const install = data.index && data.index.install ? ` · ${data.index.install}` : '';
     if (data.ok) closePopover();
     await refresh(data.ok ? `已发布 v${version}${install}` : (data.issues?.[0]?.message || '发布失败'));
+    if (S.relation) renderRelation();
     return;
   }
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }

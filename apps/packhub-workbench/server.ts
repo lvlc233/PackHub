@@ -391,14 +391,20 @@ function gitInfo(): { cwd: string; rel: string } | null {
     return { cwd: top, rel };
   } catch { return null; }
 }
-function gitLog(): { hash: string; short: string; date: string; subject: string }[] {
+function gitLog(): { hash: string; short: string; date: string; subject: string; version: string }[] {
   const info = gitInfo();
   if (!info) return [];
   try {
     const out = execFileSync('git', ['-C', info.cwd, 'log', '--format=%H%x09%h%x09%ad%x09%s', '--date=short', '-n', '40', '--', info.rel], { encoding: 'utf8' });
+    const packPath = info.rel === '.' ? 'pack.yaml' : `${info.rel}/pack.yaml`;
     return out.trim().split('\n').filter(Boolean).map((line) => {
       const [hash = '', short = '', date = '', ...rest] = line.split('\t');
-      return { hash, short, date, subject: rest.join('\t') };
+      let version = '';
+      try {
+        const raw = execFileSync('git', ['-C', info.cwd, 'show', `${hash}:${packPath}`], { encoding: 'utf8' });
+        version = /^\s*version:\s*"?([^"\n]+)"?/m.exec(raw)?.[1]?.trim() ?? '';
+      } catch { version = ''; }
+      return { hash, short, date, subject: rest.join('\t'), version };
     });
   } catch { return []; }
 }
@@ -460,7 +466,8 @@ const server = createServer(async (req, res) => {
       } catch (err) {
         return fail(res, 400, 'restore-failed', `切回失败：${(err as Error).message}`);
       }
-      json(res, 200, { ok: true });
+      const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+      json(res, 200, { ok: true, version: loaded.intent.pack.version });
       return;
     }
     if (url.pathname === '/api/version/tree' && req.method === 'GET') {
