@@ -16,6 +16,7 @@ const S = {
   expandedParts: new Set(),
   library: [],
   sideTab: 'library',
+  selectedDir: '',
   libraryError: false,
   importPath: '',
   importKind: '',
@@ -81,14 +82,16 @@ function openPath() {
 function renderPackTree() {
   const roots = treeModel();
   const lines = [];
+  const current = openPath();
   const walk = (nodes, depth) => {
     for (const node of nodes) {
       if (!visible(node)) continue;
       const dir = node.type === 'dir';
       const open = S.expanded.has(node.path);
       const part = node.partId ? partOf(node.partId) : null;
-      const selected = openPath() === node.path;
-      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
+      const selected = dir ? S.selectedDir === node.path : current === node.path;
+      const ancestor = dir && current.startsWith(node.path + '/');
+      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
         <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
         <span class="label">${esc(node.path.split('/').pop())}</span>
         ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
@@ -99,6 +102,8 @@ function renderPackTree() {
   };
   walk(roots, 0);
   $('#tree').innerHTML = lines.join('') || '<div class="sg-empty">还没有文件</div>';
+  const active = document.querySelector('#tree .tree-node.selected');
+  if (active) active.scrollIntoView({ block: 'nearest' });
 }
 
 function setSideTab(tab) {
@@ -462,6 +467,7 @@ async function openPartFile(id, path) {
   if (!part) return;
   if (S.open && S.draft !== null) { clearTimeout(saveTimer); if (!(await saveOpen(true))) { toast('保存失败，先别离开', true); return; } }
   destroyEditor();
+  S.selectedDir = '';
   const file = (part.files || []).find((f) => f.path === path) || (part.files || [])[0];
   S.open = { type: 'part', id };
   S.draft = null;
@@ -485,6 +491,7 @@ async function openPlain(path) {
   S.open = { type: 'plain', path };
   S.text = data.text;
   S.origin = data.text;
+  S.selectedDir = '';
   S.draft = null;
   S.relation = false;
   setSideTab('files');
@@ -653,17 +660,6 @@ document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
 
   if (event.target.closest('[data-pack-root]')) { if (S.open) { await leaveEditor(); return; } S.relation = false; render(); return; }
-  const treeNode = event.target.closest('[data-path]');
-  if (treeNode) {
-    const path = treeNode.dataset.path;
-    const node = nodeOf(path);
-    if (node && node.type === 'dir') {
-      if (S.expanded.has(path)) S.expanded.delete(path); else S.expanded.add(path);
-      renderTree();
-    } else if (node && node.partId) await openPart(node.partId);
-    else if (node) await openPlain(path);
-    return;
-  }
   const row = event.target.closest('[data-part]');
   if (row) { await openPart(row.dataset.part); return; }
   const plain = event.target.closest('[data-plain]');
@@ -725,6 +721,7 @@ document.addEventListener('click', async (event) => {
     const node = nodeOf(path);
     if (!node) return;
     if (node.type === 'dir') {
+      S.selectedDir = path;
       if (S.expanded.has(path)) S.expanded.delete(path); else S.expanded.add(path);
       renderTree();
       return;
