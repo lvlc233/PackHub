@@ -7,6 +7,7 @@ import { markdown } from '@codemirror/lang-markdown';
 import { json } from '@codemirror/lang-json';
 import { yaml } from '@codemirror/lang-yaml';
 import { javascript } from '@codemirror/lang-javascript';
+import { unifiedMergeView } from '@codemirror/merge';
 
 function language(name: string) {
   if (name === 'Markdown') return markdown();
@@ -19,6 +20,7 @@ function language(name: string) {
 export interface MountOptions {
   doc: string;
   language: string;
+  diff?: { original: string } | null;
   onChange: (value: string) => void;
   onCursor?: (line: number, column: number) => void;
   onSave?: () => void;
@@ -38,6 +40,7 @@ export function mount(parent: HTMLElement, options: MountOptions) {
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab, { key: 'Mod-s', run: () => { options.onSave?.(); return true; } }]),
         EditorView.lineWrapping,
         language(options.language),
+        ...(options.diff ? [unifiedMergeView({ original: options.diff.original, mergeControls: false, allowInlineDiffs: true })] : []),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) options.onChange(update.state.doc.toString());
           if (update.selectionSet || update.docChanged) {
