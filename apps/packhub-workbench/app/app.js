@@ -22,7 +22,8 @@ const S = {
   importPath: '',
   importKind: '',
   importing: false,
-  page: 'edit',
+  page: 'home',
+  packs: [],
   sheetOpen: false,
   importQuery: '',
   compareOn: false,
@@ -429,8 +430,28 @@ function closeImport() {
   const panel = document.querySelector('#sheet-panel');
   if (panel) panel.innerHTML = '';
 }
+function homePage() {
+  const recent = S.packs || [];
+  return `<div class="home">
+    <div class="home-hero">
+      <h1>Pack Studio</h1>
+      <p class="tagline">把团队的规矩做成 agent 能装的包。</p>
+      <div class="home-actions"><button class="btn btn-primary" type="button" data-packs>打开 / 新建包</button></div>
+    </div>
+    <div class="home-recent">
+      <div class="home-recent-head"><h2>最近</h2><span class="section-note">${recent.length} 个</span></div>
+      ${recent.length ? `<div class="home-grid">${recent.map((p) => `<button type="button" class="home-pack ${p.exists ? '' : 'missing'}" data-pack-open="${esc(p.dir)}">
+        <span class="home-pack-title">${esc(p.title || p.name || '（读不到）')}</span>
+        <span class="home-pack-meta">${p.exists ? `${esc(p.name || '')} · v${esc(p.version || '?')}` : '目录不存在或不是包'}</span>
+        <span class="home-pack-dir mono">${esc(p.dir)}</span>
+      </button>`).join('')}</div>` : '<div class="empty">还没有包。打开一个目录，或新建一个。</div>'}
+    </div>
+  </div>`;
+}
+
 function renderCanvas() {
   if (S.open) { $('#canvas-body').innerHTML = S.compareOn ? compareView() : focusView(); return; }
+  if (S.page === 'home') { $('#canvas-body').innerHTML = homePage(); return; }
   if (S.page === 'library') { $('#canvas-body').innerHTML = libraryPage(); return; }
   if (S.page === 'versions') { $('#canvas-body').innerHTML = versionsPage(); loadVersions(); return; }
   $('#canvas-body').innerHTML = `<div class="page">
@@ -647,6 +668,8 @@ function renderStatus() {
       ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.compareOn ? 'on' : ''}" type="button" data-compare>${S.compareOn ? '回到编辑' : '对比'}</button>` : ''}
       ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}`;
+  } else if (S.page === 'home') {
+    main.innerHTML = '<strong id="pack-title">Pack Studio</strong>';
   } else {
     main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong>
       <button class="ver-chip" type="button" data-versions title="版本记录">v${esc(S.pack.version)} ⌄</button>
@@ -658,6 +681,7 @@ function render() {
   if (!S.pack) return;
   hideTip();
   document.body.classList.toggle('editing-mode', !!S.open);
+  document.body.classList.toggle('home-mode', S.page === 'home' && !S.open);
   const badge = document.querySelector('[data-open-count]');
   if (badge) badge.textContent = S.opened.length ? String(S.opened.length) : '';
   renderTree();
@@ -672,6 +696,8 @@ async function refresh(notice) {
   const { data } = await api('/api/state');
   const library = await api('/api/library');
   S.library = (library.data && library.data.items) || [];
+  const packs = await api('/api/packs');
+  S.packs = (packs.data && packs.data.packs) || [];
   S.libraryError = !(library.data && library.data.ok);
   if (!data.ok) { toast('读不到包', true); return; }
   S.pack = data.pack;
@@ -957,6 +983,7 @@ function importPopover(kind, anchor) {
 /* ---------- 事件 ---------- */
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
+  if (event.target.closest('[data-home]')) { if (S.open) await leaveEditor(); S.page = 'home'; render(); return; }
   const pageBtn = event.target.closest('[data-page]');
   if (pageBtn) {
     if (S.open) await leaveEditor();

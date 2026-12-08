@@ -597,3 +597,21 @@ body.editing-mode .topbar-attr { display: none; }
 .pack-dir { font-size: 10px; color: var(--ink-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .packs-foot { display: grid; gap: 8px; border-top: 1px solid var(--hairline); padding-top: 12px; }
 .packs-sep { font-size: 11px; color: var(--ink-4); }
+
+/* 起点：Studio Home */
+body.home-mode .sidebar { display: none; }
+body.home-mode .app { grid-template-columns: 1fr; grid-template-rows: 56px minmax(0, 1fr); grid-template-areas: "top" "canvas"; }
+body.home-mode .pages { display: none; }
+body.home-mode .packs-btn { display: none; }
+.home { max-width: 980px; margin: 0 auto; padding: 72px 40px 48px; display: grid; gap: 56px; }
+.home-hero h1 { font-size: 52px; margin: 0 0 10px; letter-spacing: -0.02em; }
+.home-actions { margin-top: 22px; }
+.home-recent-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+.home-recent-head h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.home-pack { display: grid; gap: 4px; text-align: left; border: 1px solid var(--hairline); background: var(--raised); border-radius: 12px; padding: 14px 16px; cursor: pointer; font: inherit; }
+.home-pack:hover { border-color: var(--hairline-strong); }
+.home-pack.missing { opacity: .55; }
+.home-pack-title { font-size: 15px; color: var(--ink); }
+.home-pack-meta { font-size: 12px; color: var(--ink-3); }
+.home-pack-dir { font-size: 10px; color: var(--ink-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
