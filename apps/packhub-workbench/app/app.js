@@ -751,7 +751,7 @@ document.addEventListener('click', async (event) => {
     const node = nodeOf(path);
     if (!node) return;
     if (node.type === 'dir') {
-      S.selectedDir = path;
+      S.selectedDir = S.open ? '' : path;
       if (S.expanded.has(path)) S.expanded.delete(path); else S.expanded.add(path);
       renderTree();
       return;
