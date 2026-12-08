@@ -561,3 +561,15 @@ body.editing-mode .topbar-attr { display: none; }
 .lib-item.in-pack { color: var(--ink-3); }
 .lib-act { font-size: 11px; color: var(--ink-4); }
 .lib-sep { font-size: 11px; color: var(--ink-4); padding: 2px 0; }
+
+/* 导入视图 */
+.import-view { padding: var(--s7) var(--s8) var(--s6); max-width: 1120px; }
+.import-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: var(--s6); }
+.import-head h1 { font-size: 34px; margin: 0 0 6px; }
+.import-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s7); align-items: start; }
+.import-col { display: grid; gap: 10px; }
+.import-col-head { display: flex; align-items: baseline; justify-content: space-between; }
+.import-col-head h2 { font-size: 14px; margin: 0; font-weight: 600; }
+.drop-zone { border: 1px dashed var(--hairline-strong); border-radius: 10px; min-height: 110px; display: grid; place-items: center; color: var(--ink-3); font-size: 12px; text-align: center; padding: 16px; }
+.drop-zone.drop-over { border-color: var(--focus); background: rgba(40, 90, 200, .04); }
+.import-col .lib-list { max-height: 460px; }

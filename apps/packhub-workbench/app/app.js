@@ -21,6 +21,8 @@ const S = {
   libraryError: false,
   importPath: '',
   importKind: '',
+  importing: false,
+  importQuery: '',
   compareOn: false,
   activeFile: '',
   lastEdited: '',
@@ -337,7 +339,48 @@ function productPage() {
   </div>`;
 }
 
+function libraryGroups(kindFilter, query) {
+  const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
+  return groups.map(([k, label]) => {
+    const list = (S.library || []).filter((i) => i.kind === k
+      && (!kindFilter || k === kindFilter)
+      && (!query || i.id.toLowerCase().includes(String(query).toLowerCase())));
+    if (!list.length) return '';
+    return `<div class="lib-group"><div class="lib-head">${label}</div>
+      ${list.map((i) => {
+        const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
+        return `<button type="button" class="lib-item ${inPack ? 'in-pack' : ''}" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>
+          <span class="lib-name">${esc(i.id)}</span><span class="lib-act">${inPack ? '已在包内' : '加入'}</span>
+        </button>`;
+      }).join('')}</div>`;
+  }).join('');
+}
+
+function importView() {
+  return `<div class="import-view">
+    <div class="import-head">
+      <div><h1>导入资源</h1><p class="tagline">从资源库拿，或从本机拿。选中的会落到这个包的规范位置。</p></div>
+      <button class="btn btn-ghost btn-small" type="button" data-import-close>关闭</button>
+    </div>
+    <div class="import-cols">
+      <section class="import-col">
+        <div class="import-col-head"><h2>资源库</h2><span class="section-note">${(S.library || []).length} 个</span></div>
+        <input id="import-search" class="input" type="search" placeholder="搜资源" value="${esc(S.importQuery)}" />
+        <div class="lib-list">${libraryGroups(S.importKind, S.importQuery) || '<div class="attr-hint">资源库是空的，或没有匹配。</div>'}</div>
+      </section>
+      <section class="import-col">
+        <div class="import-col-head"><h2>从本机</h2><span class="section-note">拖进来，或填路径</span></div>
+        <div class="drop-zone" data-drop="import"><span>把资源库里的资源拖到这里，或填下面的路径</span></div>
+        <input id="import-path" class="input" placeholder="C:\\… 或 resources/…" />
+        <div id="import-preview" class="import-preview"></div>
+        <div class="row"><button class="btn btn-ghost" type="button" data-import-check>识别</button><button class="btn btn-primary" type="button" data-import-go disabled>导入</button></div>
+      </section>
+    </div>
+  </div>`;
+}
+
 function renderCanvas() {
+  if (S.importing) { $('#canvas-body').innerHTML = importView(); return; }
   if (S.open) { $('#canvas-body').innerHTML = S.compareOn ? compareView() : focusView(); return; }
   $('#canvas-body').innerHTML = `<div class="page">
     <div class="hero">
@@ -596,6 +639,7 @@ async function refresh(notice) {
 }
 
 async function openPart(id) {
+  S.importing = false;
   const part = partOf(id);
   if (!part) return;
   const first = part.files && part.files[0];
@@ -639,6 +683,7 @@ async function openPartFile(id, path) {
   requestAnimationFrame(() => cm?.focus());
 }
 async function openPlain(path) {
+  S.importing = false;
   const { status, data } = await api(`/api/file?path=${encodeURIComponent(path)}`);
   if (status !== 200 || !data.ok) { toast(data.issues?.[0]?.message || '打不开文件', true); return; }
   if (!(await guardDirty())) return;
@@ -862,7 +907,7 @@ function importPopover(kind, anchor) {
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
   const libRow = event.target.closest('[data-lib-kind]');
-  if (libRow && libRow.dataset.inPack) { await openPart(libRow.dataset.libId); return; }
+  if (libRow && libRow.dataset.inPack) { await openPart(libRow.dataset.libId || libRow.dataset.libAdd); return; }
 
   if (event.target.closest('[data-pack-root]')) { if (S.open) { await leaveEditor(); return; } S.relation = false;
   S.originOpen = false; render(); return; }
@@ -1106,21 +1151,22 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
-  if (event.target.closest('[data-import-any]')) { importPopover('', event.target.closest('[data-import-any]')); return; }
+  if (event.target.closest('[data-import-any]')) { S.importing = true; S.importKind = ''; S.importQuery = ''; renderCanvas(); return; }
   const libAdd = event.target.closest('[data-lib-add]');
   if (libAdd) {
     const id = libAdd.dataset.libAdd;
     const kind = libAdd.dataset.libKind;
-    if (libAdd.dataset.inPack) { closePopover(); await openPart(id); return; }
+    if (libAdd.dataset.inPack) { S.importing = false; await openPart(id); return; }
     const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind, id }) });
     const applied = data.applied && data.applied[0];
-    closePopover();
+    S.importing = false;
     await refresh(data.ok ? `已加入 ${applied || id}` : (data.issues?.[0]?.message || '加入失败'));
     if (data.ok && applied) await openPart(applied);
     return;
   }
   const importKind = event.target.closest('[data-import-kind]');
-  if (importKind) { importPopover(importKind.dataset.importKind, importKind); return; }
+  if (importKind) { S.importing = true; S.importKind = importKind.dataset.importKind; S.importQuery = ''; renderCanvas(); return; }
+  if (event.target.closest('[data-import-close]')) { S.importing = false; S.importKind = ''; S.importQuery = ''; renderCanvas(); return; }
   if (event.target.closest('[data-import-check]')) {
     const path = ($('#import-path').value || '').trim();
     if (!path) return toast('先填本机路径');
@@ -1252,6 +1298,12 @@ document.addEventListener('scroll', () => { const tip = $('#tip'); if (tip) tip.
 
 document.addEventListener('input', (event) => {
   if (event.target.id === 'tree-filter') { S.filter = event.target.value; renderTree(); }
+  if (event.target.id === 'import-search') {
+    S.importQuery = event.target.value;
+    renderCanvas();
+    const el = document.querySelector('#import-search');
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  }
 });
 
 document.addEventListener('change', async (event) => {
