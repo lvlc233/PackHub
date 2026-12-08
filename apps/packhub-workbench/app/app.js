@@ -13,7 +13,8 @@ const S = {
   expanded: new Set(),
   filter: '',
   relation: false,
-  sideMode: 'structure',
+  expandedParts: new Set(),
+  library: [],
   importPath: '',
   importKind: '',
   activeFile: '',
@@ -75,42 +76,15 @@ function openPath() {
 }
 
 function renderTree() {
-  if (S.sideMode === 'structure') {
-    const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
-    const rows = groups.map(([kind, label]) => {
-      const list = S.parts.filter((p) => p.kind === kind && p.from.startsWith('./'));
-      return `<div class="sg">
-        <div class="sg-head"><span>${label}</span><span class="count">${list.length}</span><button type="button" data-import-kind="${kind}" title="导入${label}">+</button></div>
-        ${list.map((p) => `<div class="sg-row" data-part="${esc(p.id)}" tabindex="0" role="button"><span class="name">${esc(p.id)}</span>${edited(p.id) ? '<span class="edited" title="有叠加修改"></span>' : ''}</div>`).join('') || '<div class="sg-empty">空</div>'}
-      </div>`;
-    }).join('');
-    const remotes = S.parts.filter((p) => !p.from.startsWith('./'));
-    const extra = remotes.length ? `<div class="sg"><div class="sg-head"><span>外部</span><span class="count">${remotes.length}</span></div>${remotes.map((p) => `<div class="sg-row" data-remote="${esc(p.id)}" tabindex="0" role="button"><span class="name">${esc(p.id)}</span><span class="muted">${esc(p.kind)}</span></div>`).join('')}</div>` : '';
-    $('#tree').innerHTML = `<div class="sg"><div class="sg-head"><span>这个包</span><span class="count">${S.parts.length}</span></div></div>${rows}${extra}`;
-    return;
-  }
-  const roots = treeModel();
-  const lines = [];
-  const walk = (nodes, depth) => {
-    for (const node of nodes) {
-      if (!visible(node)) continue;
-      const dir = node.type === 'dir';
-      const open = S.expanded.has(node.path);
-      const part = node.partId ? partOf(node.partId) : null;
-      const selected = openPath() === node.path;
-      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 16}px">
-        <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
-        <span class="label">${esc(node.path.split('/').pop())}</span>
-        ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
-        ${node.partId && edited(node.partId) ? '<span class="dirty-dot" title="有叠加修改"></span>' : ''}
-      </div>`);
-      if (dir && open) walk(node.children, depth + 1);
-    }
+  const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
+  const section = ([kind, label]) => {
+    const list = (S.library || []).filter((i) => i.kind === kind);
+    return `<div class="sg"><div class="sg-head"><span>${label}</span><span class="count">${list.length}</span></div>
+      ${list.map((i) => `<div class="sg-row lib" draggable="true" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" tabindex="0" role="button" title="拖到中间，或双击添加">
+        <span class="name">${esc(i.id)}</span><span class="muted">${esc(i.kind)}</span>
+      </div>`).join('') || '<div class="sg-empty">空</div>'}</div>`;
   };
-  walk(roots, 0);
-  $('#tree').innerHTML = `<div class="tree-root ${S.open ? '' : 'selected'}" data-pack-root tabindex="0" role="treeitem" aria-selected="${!S.open}">
-      <span>这个包</span><span class="role">${S.parts.length} 个资源</span>
-    </div>${lines.join('') || '<div class="empty" style="padding:var(--s4) 0">还没有文件。</div>'}`;
+  $('#tree').innerHTML = groups.map(section).join('');
 }
 
 function renderRemotes() {
@@ -326,9 +300,9 @@ function renderCanvas() {
       <div class="section-head"><h2>发布前检查</h2><span class="section-note">不启动宿主，只看能不能发</span></div>
       ${readiness()}
     </section>
-    <section class="section">
-      <div class="section-head"><h2>资源</h2><span class="section-note">点一行开始编辑</span></div>
-      <div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。左边新建一个技能，或导入一个资源。</div>'}</div>
+    <section class="section" data-drop="pack">
+      <div class="section-head"><h2>资源</h2><span class="section-note">从左边拖进来，或点一行开始编辑</span></div>
+      <div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。把左边的资源拖到这里。</div>'}</div>
     </section>
     ${plainFiles().length ? `<section class="section">
       <div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
@@ -421,6 +395,8 @@ function render() {
 /* ---------- 数据 ---------- */
 async function refresh(notice) {
   const { data } = await api('/api/state');
+  const library = await api('/api/library');
+  S.library = (library.data && library.data.items) || [];
   if (!data.ok) { toast('读不到包', true); return; }
   S.pack = data.pack;
   S.nodes = data.nodes || [];
@@ -440,18 +416,25 @@ async function refresh(notice) {
 async function openPart(id) {
   const part = partOf(id);
   if (!part) return;
+  const first = part.files && part.files[0];
+  await openPartFile(id, isDirPart(part) && first ? first.path : '');
+}
+async function openPartFile(id, path) {
+  const part = partOf(id);
+  if (!part) return;
   if (S.open && S.draft !== null) { clearTimeout(saveTimer); if (!(await saveOpen(true))) { toast('保存失败，先别离开', true); return; } }
   destroyEditor();
+  const file = (part.files || []).find((f) => f.path === path) || (part.files || [])[0];
   S.open = { type: 'part', id };
   S.draft = null;
   S.tab = 'edit';
   S.relation = false;
-  const file = part.files && part.files[0];
   S.activeFile = isDirPart(part) && file ? file.path : '';
   const key = S.activeFile;
   const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
   S.origin = file ? file.text : '';
   S.text = edit && typeof edit.with === 'string' ? edit.with : S.origin;
+  S.expandedParts.add(id);
   render();
   requestAnimationFrame(() => cm?.focus());
 }
@@ -702,10 +685,20 @@ document.addEventListener('click', async (event) => {
       S.draft = null;
       destroyEditor();
       render();
+      renderTree();
       requestAnimationFrame(() => cm?.focus());
     }
     return;
   }
+  const togglePart = event.target.closest('[data-toggle-part]');
+  if (togglePart) {
+    const id = togglePart.dataset.togglePart;
+    if (S.expandedParts.has(id)) S.expandedParts.delete(id); else S.expandedParts.add(id);
+    renderTree();
+    return;
+  }
+  const treeFile = event.target.closest('[data-open-file]');
+  if (treeFile) { await openPartFile(treeFile.dataset.openFile, treeFile.dataset.filePath); return; }
   if (event.target.closest('[data-back]')) { await leaveEditor(); return; }
   if (event.target.closest('[data-discard]')) {
     destroyEditor();
@@ -744,13 +737,6 @@ document.addEventListener('click', async (event) => {
   }
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
-  const sideTab = event.target.closest('[data-side]');
-  if (sideTab) {
-    S.sideMode = sideTab.dataset.side;
-    document.querySelectorAll('[data-side]').forEach((el) => el.classList.toggle('on', el.dataset.side === S.sideMode));
-    renderTree();
-    return;
-  }
   if (event.target.closest('[data-import-any]')) { importPopover('', event.target.closest('[data-import-any]')); return; }
   const importKind = event.target.closest('[data-import-kind]');
   if (importKind) { importPopover(importKind.dataset.importKind, importKind); return; }
@@ -806,6 +792,49 @@ document.addEventListener('click', async (event) => {
     await refresh(data.ok ? '已移除外部资源' : '移除失败');
     return;
   }
+});
+
+document.addEventListener('dragstart', (event) => {
+  const item = event.target.closest('[data-lib-kind]');
+  if (!item) return;
+  event.dataTransfer.setData('text/plain', JSON.stringify({ kind: item.dataset.libKind, id: item.dataset.libId }));
+  event.dataTransfer.effectAllowed = 'copy';
+  item.classList.add('dragging');
+});
+document.addEventListener('dragend', (event) => {
+  event.target.closest('[data-lib-kind]')?.classList.remove('dragging');
+  document.querySelectorAll('[data-drop]').forEach((el) => el.classList.remove('drop-over'));
+});
+document.addEventListener('dragover', (event) => {
+  const drop = event.target.closest('[data-drop]');
+  if (!drop) return;
+  event.preventDefault();
+  drop.classList.add('drop-over');
+});
+document.addEventListener('dragleave', (event) => {
+  const drop = event.target.closest('[data-drop]');
+  if (drop && !drop.contains(event.relatedTarget)) drop.classList.remove('drop-over');
+});
+document.addEventListener('drop', async (event) => {
+  const drop = event.target.closest('[data-drop]');
+  if (!drop) return;
+  event.preventDefault();
+  drop.classList.remove('drop-over');
+  let payload = null;
+  try { payload = JSON.parse(event.dataTransfer.getData('text/plain')); } catch { payload = null; }
+  if (!payload || !payload.kind || !payload.id) return;
+  const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify(payload) });
+  const applied = data.applied && data.applied[0];
+  await refresh(data.ok ? `已加入 ${applied || payload.id}` : (data.issues?.[0]?.message || '加入失败'));
+  if (data.ok && applied) await openPart(applied);
+});
+document.addEventListener('dblclick', async (event) => {
+  const item = event.target.closest('[data-lib-kind]');
+  if (!item) return;
+  const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind: item.dataset.libKind, id: item.dataset.libId }) });
+  const applied = data.applied && data.applied[0];
+  await refresh(data.ok ? `已加入 ${applied || item.dataset.libId}` : (data.issues?.[0]?.message || '加入失败'));
+  if (data.ok && applied) await openPart(applied);
 });
 
 document.addEventListener('input', (event) => {

@@ -29,6 +29,7 @@ const ROOT = process.cwd();
 const APP_DIR = join(ROOT, 'apps', 'packhub-workbench', 'app');
 const packDir = resolve(process.argv[2] ?? join(ROOT, 'tmp', 'workbench-pack'));
 const PORT = Number(process.env.WORKBENCH_PORT ?? 0);
+const LIBRARY = resolve(process.env.PACKHUB_LIBRARY ?? join(ROOT, 'tmp', 'library'));
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -87,6 +88,39 @@ function safeRel(rel: string): string | null {
 }
 function toRel(abs: string): string {
   return abs.slice(packDir.length + 1).split(sep).join('/');
+}
+
+// ---------- 资源库（用户自己的资源） ----------
+interface LibraryItem { kind: string; id: string; path: string; name: string }
+
+function scanLibrary(): LibraryItem[] {
+  const items: LibraryItem[] = [];
+  if (!existsSync(LIBRARY)) return items;
+  const walk = (dir: string, depth: number): void => {
+    if (depth > 2) return;
+    for (const entry of readdirSync(dir).sort()) {
+      if (entry.startsWith('.') || entry === 'node_modules') continue;
+      const abs = join(dir, entry);
+      const stat = statSync(abs);
+      if (stat.isDirectory()) {
+        if (existsSync(join(abs, 'SKILL.md'))) {
+          items.push({ kind: 'skill', id: slug(entry), path: abs, name: entry });
+          continue;
+        }
+        if (existsSync(join(abs, 'package.json')) || ENTRY_FILES.some((f) => existsSync(join(abs, f)))) {
+          items.push({ kind: 'command', id: slug(entry), path: abs, name: entry });
+          continue;
+        }
+        walk(abs, depth + 1);
+        continue;
+      }
+      const ext = extname(entry).toLowerCase();
+      if (ext === '.md') items.push({ kind: 'doc', id: slug(entry.replace(/\.md$/i, '')), path: abs, name: entry });
+      else if (ext === '.json' || ext === '.yaml' || ext === '.yml') items.push({ kind: 'config', id: slug(entry.replace(/\.[^.]+$/, '')), path: abs, name: entry });
+    }
+  };
+  walk(LIBRARY, 0);
+  return items;
 }
 
 // ---------- 目录树与推导 ----------
@@ -324,6 +358,15 @@ function state() {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   try {
+    if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { ok: true, items: scanLibrary() }); return; }
+    if (url.pathname === '/api/library/import' && req.method === 'POST') {
+      const input = await body(req);
+      const item = scanLibrary().find((i) => i.id === String(input.id ?? '') && i.kind === String(input.kind ?? ''));
+      if (!item) return fail(res, 404, 'library-missing', '资源库里没有这个资源');
+      const result = ingest({ dir: packDir, from: item.path, apply: true });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, applied: result.applied, issues: result.issues });
+      return;
+    }
     if (url.pathname === '/api/state' && req.method === 'GET') { json(res, 200, state()); return; }
     if (url.pathname === '/api/preview' && req.method === 'GET') {
       json(res, 200, { ok: true, ...preview() });

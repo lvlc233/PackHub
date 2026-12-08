@@ -373,3 +373,10 @@ body.editing-mode .sidebar:hover, body.editing-mode .sidebar:focus-within { opac
 .file-strip button { border: 0; background: transparent; color: var(--ink-3); font-family: var(--mono); font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .file-strip button:hover { color: var(--ink); }
 .file-strip button.on { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgba(23,24,27,.08); }
+
+/* 资源库拖拽 */
+.sg-row.lib { cursor: grab; }
+.sg-row.lib.dragging { opacity: .5; }
+[data-drop].drop-over { outline: 2px dashed var(--focus); outline-offset: 6px; border-radius: var(--radius); background: var(--accent-tint); }
+
+.side-title { padding: var(--s3) var(--s3) 0; font-size: 12px; letter-spacing: .08em; color: var(--ink-3); }
