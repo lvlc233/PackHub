@@ -4,12 +4,12 @@
  */
 
 :root {
-  --canvas: #fbfaf8;
-  --chrome: #f3f1ed;
-  --chrome-2: #ece9e4;
-  --raised: #ffffff;
-  --hairline: #e5e1da;
-  --hairline-strong: #d6d1c8;
+  --canvas: #f4f2ee;
+  --chrome: #e8e3db;
+  --chrome-2: #ddd7cd;
+  --raised: #fbf9f5;
+  --hairline: #d9d3c9;
+  --hairline-strong: #c4bcae;
 
   --ink: #17181b;
   --ink-2: #4d5057;
@@ -362,7 +362,7 @@ body.editing-mode .sidebar:hover, body.editing-mode .sidebar:focus-within { opac
 .sg-row:hover { background: var(--chrome-2); }
 .sg-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sg-empty { padding: 2px 8px; font-size: 12px; color: var(--ink-4); }
-.import-btn { border: 1px solid var(--hairline); background: var(--raised); color: var(--ink); border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+.import-btn { border: 1px solid var(--hairline); background: var(--chrome); color: var(--ink); border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
 .import-btn:hover { background: var(--chrome-2); }
 .import-preview { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
 .import-preview .hit { padding: 6px 8px; background: var(--chrome); border-radius: 6px; }
