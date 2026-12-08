@@ -16,6 +16,7 @@ const S = {
   expandedParts: new Set(),
   library: [],
   sideTab: 'library',
+  libraryError: false,
   importPath: '',
   importKind: '',
   activeFile: '',
@@ -102,13 +103,14 @@ function renderPackTree() {
 
 function renderTree() {
   if (S.sideTab === 'files') { renderPackTree(); return; }
+  if (S.libraryError) { $('#tree').innerHTML = '<div class="sg-empty">资源库读不到：重启 pnpm workbench 再刷新</div>'; return; }
   const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
   const section = ([kind, label]) => {
     const list = (S.library || []).filter((i) => i.kind === kind);
     return `<div class="sg"><div class="sg-head"><span>${label}</span><span class="count">${list.length}</span></div>
       ${list.map((i) => `<div class="sg-row lib" draggable="true" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" tabindex="0" role="button" title="拖到中间，或双击添加">
         <span class="name">${esc(i.id)}</span><span class="muted">${esc(i.kind)}</span>
-      </div>`).join('') || '<div class="sg-empty">空</div>'}
+      </div>`).join('')}
     `;
   };
   $('#tree').innerHTML = groups.map(section).join('');
@@ -424,6 +426,7 @@ async function refresh(notice) {
   const { data } = await api('/api/state');
   const library = await api('/api/library');
   S.library = (library.data && library.data.items) || [];
+  S.libraryError = !(library.data && library.data.ok);
   if (!data.ok) { toast('读不到包', true); return; }
   S.pack = data.pack;
   S.nodes = data.nodes || [];
