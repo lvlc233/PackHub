@@ -384,3 +384,9 @@ body.editing-mode .sidebar:hover, body.editing-mode .sidebar:focus-within { opac
 .side-tabs { display: flex; gap: 4px; padding: 0 var(--s3) var(--s2); }
 .side-tabs button { flex: 1; border: 0; background: transparent; color: var(--ink-3); font-size: 12px; padding: 5px 0; border-radius: 6px; cursor: pointer; }
 .side-tabs button.on { background: var(--chrome-2); color: var(--ink); }
+
+/* 资源说明浮层 */
+.tip { position: fixed; width: 280px; background: var(--raised); border: 1px solid var(--hairline); border-radius: 10px; box-shadow: 0 16px 40px -20px rgba(23,24,27,.35); padding: 12px 14px; z-index: 60; pointer-events: none; }
+.tip b { font-size: 13px; }
+.tip .kind { margin-left: 8px; font-size: 11px; color: var(--ink-3); }
+.tip p { margin: 6px 0 0; font-size: 12px; line-height: 1.55; color: var(--ink-2); }

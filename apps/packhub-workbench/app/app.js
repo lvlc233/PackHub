@@ -883,7 +883,6 @@ document.addEventListener('drop', async (event) => {
   const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify(payload) });
   const applied = data.applied && data.applied[0];
   await refresh(data.ok ? `已加入 ${applied || payload.id}` : (data.issues?.[0]?.message || '加入失败'));
-  if (data.ok && applied) await openPart(applied);
 });
 document.addEventListener('dblclick', async (event) => {
   const item = event.target.closest('[data-lib-kind]');
@@ -893,6 +892,37 @@ document.addEventListener('dblclick', async (event) => {
   await refresh(data.ok ? `已加入 ${applied || item.dataset.libId}` : (data.issues?.[0]?.message || '加入失败'));
   if (data.ok && applied) await openPart(applied);
 });
+
+/* 资源说明：悬停时给作者看这个资源是什么 */
+function showTip(anchor, title, kind, description) {
+  if (!description) return;
+  const tip = $('#tip');
+  tip.innerHTML = `<b>${esc(title)}</b><span class="kind">${esc(kind)}</span><p>${esc(description)}</p>`;
+  tip.hidden = false;
+  const rect = anchor.getBoundingClientRect();
+  const width = 280;
+  tip.style.left = `${Math.min(rect.right + 10, window.innerWidth - width - 16)}px`;
+  tip.style.top = `${Math.min(rect.top, window.innerHeight - 140)}px`;
+}
+document.addEventListener('mouseover', (event) => {
+  const lib = event.target.closest('[data-lib-kind]');
+  if (lib) {
+    const item = (S.library || []).find((i) => i.id === lib.dataset.libId && i.kind === lib.dataset.libKind);
+    if (item) showTip(lib, item.id, item.kind, item.description);
+    return;
+  }
+  const partRow = event.target.closest('[data-part]');
+  if (partRow) {
+    const part = partOf(partRow.dataset.part);
+    if (part) showTip(partRow, part.id, part.kind, part.description);
+  }
+});
+document.addEventListener('mouseout', (event) => {
+  if (event.target.closest('[data-lib-kind]') || event.target.closest('[data-part]')) {
+    $('#tip').hidden = true;
+  }
+});
+document.addEventListener('scroll', () => { const tip = $('#tip'); if (tip) tip.hidden = true; }, true);
 
 document.addEventListener('input', (event) => {
   if (event.target.id === 'tree-filter') { S.filter = event.target.value; renderTree(); }

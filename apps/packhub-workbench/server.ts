@@ -91,7 +91,33 @@ function toRel(abs: string): string {
 }
 
 // ---------- 资源库（用户自己的资源） ----------
-interface LibraryItem { kind: string; id: string; path: string; name: string }
+interface LibraryItem { kind: string; id: string; path: string; name: string; description: string }
+
+function describeSource(abs: string): string {
+  const candidates = [join(abs, 'SKILL.md'), join(abs, 'README.md'), abs];
+  for (const file of candidates) {
+    try {
+      if (!existsSync(file) || !statSync(file).isFile()) continue;
+      const text = readFileSync(file, 'utf8');
+      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+      if (fm) {
+        const line = /^description:\s*(.+)$/m.exec(fm[1] ?? '');
+        if (line) return line[1]!.trim();
+      }
+      if (file.endsWith('.json')) {
+        try {
+          const data = JSON.parse(text) as { description?: unknown; note?: unknown };
+          if (typeof data.description === 'string') return data.description;
+          if (typeof data.note === 'string') return data.note;
+        } catch { /* fallthrough */ }
+      }
+      const body = text.replace(/^---[\s\S]*?---\s*/, '');
+      const para = body.split(/\n{2,}/).map((s) => s.trim()).find((s) => s && !s.startsWith('#'));
+      if (para) return para.split('\n')[0]!.slice(0, 140);
+    } catch { /* skip */ }
+  }
+  return '';
+}
 
 function scanLibrary(): LibraryItem[] {
   const items: LibraryItem[] = [];
@@ -104,19 +130,19 @@ function scanLibrary(): LibraryItem[] {
       const stat = statSync(abs);
       if (stat.isDirectory()) {
         if (existsSync(join(abs, 'SKILL.md'))) {
-          items.push({ kind: 'skill', id: slug(entry), path: abs, name: entry });
+          items.push({ kind: 'skill', id: slug(entry), path: abs, name: entry, description: describeSource(abs) });
           continue;
         }
         if (existsSync(join(abs, 'package.json')) || ENTRY_FILES.some((f) => existsSync(join(abs, f)))) {
-          items.push({ kind: 'command', id: slug(entry), path: abs, name: entry });
+          items.push({ kind: 'command', id: slug(entry), path: abs, name: entry, description: describeSource(abs) });
           continue;
         }
         walk(abs, depth + 1);
         continue;
       }
       const ext = extname(entry).toLowerCase();
-      if (ext === '.md') items.push({ kind: 'doc', id: slug(entry.replace(/\.md$/i, '')), path: abs, name: entry });
-      else if (ext === '.json' || ext === '.yaml' || ext === '.yml') items.push({ kind: 'config', id: slug(entry.replace(/\.[^.]+$/, '')), path: abs, name: entry });
+      if (ext === '.md') items.push({ kind: 'doc', id: slug(entry.replace(/\.md$/i, '')), path: abs, name: entry, description: describeSource(abs) });
+      else if (ext === '.json' || ext === '.yaml' || ext === '.yml') items.push({ kind: 'config', id: slug(entry.replace(/\.[^.]+$/, '')), path: abs, name: entry, description: describeSource(abs) });
     }
   };
   walk(LIBRARY, 0);
@@ -328,6 +354,7 @@ function state() {
   const parts = (intent.parts ?? []).map((part) => ({
     id: part.id ?? '', kind: part.kind, from: part.from, needs: part.needs ?? [],
     provides: provides.get(part.id ?? '') ?? [], files: filesFor(part.from),
+    description: part.from.startsWith('./') ? describeSource(resolve(packDir, part.from)) : '',
     mode: part.from.startsWith('./') ? modeOf(part.id, part.from.slice(2)) : 'overlay',
     ...(part.commands ? { commands: part.commands } : {}),
   }));
