@@ -28,7 +28,7 @@ import {
 const ROOT = process.cwd();
 const APP_DIR = join(ROOT, 'apps', 'packhub-workbench', 'app');
 const packDir = resolve(process.argv[2] ?? join(ROOT, 'tmp', 'workbench-pack'));
-const PORT = Number(process.env.WORKBENCH_PORT ?? 0);
+const PORT = Number(process.env.WORKBENCH_PORT ?? 4520);
 const LIBRARY = resolve(process.env.PACKHUB_LIBRARY ?? join(ROOT, 'tmp', 'library'));
 
 const MIME: Record<string, string> = {
@@ -659,9 +659,17 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : PORT;
-  console.log(`workbench ${packDir}`);
-  console.log(`http://127.0.0.1:${port}/`);
-});
+function listen(port: number, attempt = 0): void {
+  server.once('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE' && attempt < 20) { listen(port + 1, attempt + 1); return; }
+    console.error(`workbench 起不来：${err.message}`);
+    process.exit(1);
+  });
+  server.listen(port, '127.0.0.1', () => {
+    const address = server.address();
+    const actual = typeof address === 'object' && address ? address.port : port;
+    console.log(`workbench ${packDir}`);
+    console.log(`http://127.0.0.1:${actual}/`);
+  });
+}
+listen(PORT);
