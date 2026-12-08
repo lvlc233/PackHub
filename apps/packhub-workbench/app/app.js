@@ -7,7 +7,7 @@
 const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
-  open: null,          // {type:'part'|'plain', id?, path?}
+  open: null,    // {type:'part'|'plain', id?, path?}
   text: '', origin: '', draft: null, tab: 'edit', diffOn: false, saveError: '',
   dirty: false,
   expanded: new Set(),
@@ -86,25 +86,25 @@ function renderPackTree() {
   const current = openPath();
   const walk = (nodes, depth) => {
     for (const node of nodes) {
-      if (!visible(node)) continue;
-      const dir = node.type === 'dir';
-      const open = S.expanded.has(node.path);
-      const part = node.partId ? partOf(node.partId) : null;
-      const selected = dir ? S.selectedDir === node.path : current === node.path;
-      const ancestor = dir && current.startsWith(node.path + '/');
-      const rel = node.partId && part && isDirPart(part) && node.path.startsWith(part.from.slice(2) + '/')
-        ? node.path.slice(part.from.slice(2).length + 1)
-        : '';
-      const modified = node.partId
-        ? (dir ? edited(node.partId) : S.edits.some((e) => e.part === node.partId && (e.file ?? (part.files && part.files[0] ? part.files[0].path : '')) === rel))
-        : false;
-      lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
-        <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
-        <span class="label">${esc(node.path.split('/').pop())}</span>
-        ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
-        ${modified ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : ''}
-      </div>`);
-      if (dir && open) walk(node.children, depth + 1);
+if (!visible(node)) continue;
+const dir = node.type === 'dir';
+const open = S.expanded.has(node.path);
+const part = node.partId ? partOf(node.partId) : null;
+const selected = dir ? S.selectedDir === node.path : current === node.path;
+const ancestor = dir && current.startsWith(node.path + '/');
+const rel = node.partId && part && isDirPart(part) && node.path.startsWith(part.from.slice(2) + '/')
+  ? node.path.slice(part.from.slice(2).length + 1)
+  : '';
+const modified = node.partId
+  ? (dir ? edited(node.partId) : S.edits.some((e) => e.part === node.partId && (e.file ?? (part.files && part.files[0] ? part.files[0].path : '')) === rel))
+  : false;
+lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
+  <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
+  <span class="label">${esc(node.path.split('/').pop())}</span>
+  ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
+  ${modified ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : ''}
+</div>`);
+if (dir && open) walk(node.children, depth + 1);
     }
   };
   walk(roots, 0);
@@ -135,9 +135,9 @@ function renderTree() {
   const section = ([kind, label]) => {
     const list = (S.library || []).filter((i) => i.kind === kind);
     return `<div class="sg"><div class="sg-head"><span>${label}</span><span class="count">${list.length}</span></div>
-      ${list.map((i) => `<div class="sg-row lib" draggable="true" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" tabindex="0" role="button" title="拖到中间，或双击添加">
-        <span class="name">${esc(i.id)}</span><span class="muted">${esc(i.kind)}</span>
-      </div>`).join('')}
+${list.map((i) => `<div class="sg-row lib" draggable="true" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" tabindex="0" role="button" title="拖到中间，或双击添加">
+  <span class="name">${esc(i.id)}</span><span class="muted">${esc(i.kind)}</span>
+</div>`).join('')}
     </div>`;
   };
   $('#tree').innerHTML = groups.map(section).join('');
@@ -181,11 +181,11 @@ function resourceRows() {
   return S.parts.map((part) => {
     const updated = S.lastEdited === part.id && Date.now() - S.lastEditedAt < 4000;
     return `<div class="row ${updated ? 'updated' : ''}" data-part="${esc(part.id)}" tabindex="0" role="button" title="点开编辑 ${esc(part.id)}">
-      <span class="caret">›</span><span class="name">${esc(part.id)}</span><span class="kind">${ROLE[part.kind] || part.kind}</span>
-      ${updated ? '<span class="updated-tag">已更新</span>' : ''}
-      ${edited(part.id) ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : ''}
-      <span class="tokens">${(part.provides || []).slice(0, 2).map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</span>
-      <span class="row-action">编辑 ›</span>
+<span class="caret">›</span><span class="name">${esc(part.id)}</span><span class="kind">${ROLE[part.kind] || part.kind}</span>
+${updated ? '<span class="updated-tag">已更新</span>' : ''}
+${edited(part.id) ? '<span class="mod-tag" title="有叠加修改：你的版本和原件不同">已改</span>' : ''}
+<span class="tokens">${(part.provides || []).slice(0, 2).map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</span>
+<span class="row-action">编辑 ›</span>
     </div>`;
   }).join('');
 }
@@ -215,21 +215,21 @@ function mdRender(text) {
   return blocks.map((block) => {
     const lines = block.split('\n');
     if (/^```/.test(lines[0])) {
-      const body = lines.slice(1, -1).join('\n');
-      return `<pre><code>${esc(body)}</code></pre>`;
+const body = lines.slice(1, -1).join('\n');
+return `<pre><code>${esc(body)}</code></pre>`;
     }
     if (/^#{1,6}\s/.test(lines[0])) {
-      const level = lines[0].match(/^#+/)[0].length;
-      return `<h${level}>${inline(esc(lines[0].replace(/^#+\s*/, '')))}</h${level}>`;
+const level = lines[0].match(/^#+/)[0].length;
+return `<h${level}>${inline(esc(lines[0].replace(/^#+\s*/, '')))}</h${level}>`;
     }
     if (/^>\s?/.test(lines[0])) {
-      return `<blockquote>${inline(esc(lines.map((l) => l.replace(/^>\s?/, '')).join('\n')))}</blockquote>`;
+return `<blockquote>${inline(esc(lines.map((l) => l.replace(/^>\s?/, '')).join('\n')))}</blockquote>`;
     }
     if (lines.every((l) => /^\s*[-*]\s/.test(l))) {
-      return `<ul>${lines.map((l) => `<li>${inline(esc(l.replace(/^\s*[-*]\s/, '')))}</li>`).join('')}</ul>`;
+return `<ul>${lines.map((l) => `<li>${inline(esc(l.replace(/^\s*[-*]\s/, '')))}</li>`).join('')}</ul>`;
     }
     if (lines.every((l) => /^\s*\d+\.\s/.test(l))) {
-      return `<ol>${lines.map((l) => `<li>${inline(esc(l.replace(/^\s*\d+\.\s/, '')))}</li>`).join('')}</ol>`;
+return `<ol>${lines.map((l) => `<li>${inline(esc(l.replace(/^\s*\d+\.\s/, '')))}</li>`).join('')}</ol>`;
     }
     return `<p>${inline(esc(block))}</p>`;
   }).join('');
@@ -244,24 +244,24 @@ function editorShell(opts) {
     : null;
   return `<div class="inline" data-inline>
     <div class="edit-head">
-      <span class="label">${esc(label)}</span>
-      <span class="lang">${lang}</span>
-      <span class="saved" data-saved>已保存</span>
+<span class="label">${esc(label)}</span>
+<span class="lang">${lang}</span>
+<span class="saved" data-saved>已保存</span>
     </div>
     ${attrs && attrs.length ? `<div class="attrs">${attrs.map(([k, v]) => `<span class="attr"><b>${esc(k)}</b> ${esc(v)}</span>`).join('')}</div>` : ''}
     ${diff || `<div class="edit-split ${lang === 'Markdown' ? '' : 'single'}">
-      <div class="source">
-        <div class="gutter" data-gutter aria-hidden="true">${Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</div>
-        <textarea class="code" data-draft spellcheck="false" aria-label="文件内容">${esc(draft)}</textarea>
-      </div>
-      ${lang === 'Markdown' ? `<div class="preview" data-preview aria-label="预览">${mdRender(draft)}</div>` : ''}
+<div class="source">
+  <div class="gutter" data-gutter aria-hidden="true">${Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</div>
+  <textarea class="code" data-draft spellcheck="false" aria-label="文件内容">${esc(draft)}</textarea>
+</div>
+${lang === 'Markdown' ? `<div class="preview" data-preview aria-label="预览">${mdRender(draft)}</div>` : ''}
     </div>`}
     <div class="inline-foot">
-      <button class="btn btn-primary btn-small" type="button" data-save>${overlay ? '保存叠加修改' : '保存文件'}</button>
-      <div class="seg" style="margin-left:auto"><button type="button" data-tab="edit" class="${S.tab === 'edit' ? 'on' : ''}">编辑</button><button type="button" data-tab="diff" class="${S.tab === 'diff' ? 'on' : ''}">对比</button></div>
-      <span class="pos" data-pos>行 1 · 列 1</span>
-      <button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>
-      <span class="hint">${hint}</span>
+<button class="btn btn-primary btn-small" type="button" data-save>${overlay ? '保存叠加修改' : '保存文件'}</button>
+<div class="seg" style="margin-left:auto"><button type="button" data-tab="edit" class="${S.tab === 'edit' ? 'on' : ''}">编辑</button><button type="button" data-tab="diff" class="${S.tab === 'diff' ? 'on' : ''}">对比</button></div>
+<span class="pos" data-pos>行 1 · 列 1</span>
+<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>
+<span class="hint">${hint}</span>
     </div>
   </div>`;
 }
@@ -321,19 +321,19 @@ function mountEditor() {
     original,
     language: langOf(path),
     onChange(value) {
-      S.draft = value;
-      const saved = document.querySelector('[data-saved]');
-      if (saved) saved.textContent = '未保存';
-      const preview = document.querySelector('[data-preview]');
-      if (preview) preview.innerHTML = mdRender(value);
-      scheduleSave();
+S.draft = value;
+const saved = document.querySelector('[data-saved]');
+if (saved) saved.textContent = '未保存';
+const preview = document.querySelector('[data-preview]');
+if (preview) preview.innerHTML = mdRender(value);
+scheduleSave();
     },
     onCursor(line, column) {
-      if (posEl) posEl.textContent = `行 ${line} · 列 ${column}`;
+if (posEl) posEl.textContent = `行 ${line} · 列 ${column}`;
     },
     onSave() {
-      clearTimeout(saveTimer);
-      saveOpen(true).then((ok) => { if (ok) toast('已保存'); });
+clearTimeout(saveTimer);
+saveOpen(true).then((ok) => { if (ok) toast('已保存'); });
     },
   });
 }
@@ -355,21 +355,21 @@ function renderCanvas() {
   if (S.open) { $('#canvas-body').innerHTML = focusView(); return; }
   $('#canvas-body').innerHTML = `<div class="page">
     <div class="hero">
-      <h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
-      <p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
-      <div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">v${esc(S.pack.version)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span></div>
+<h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
+<p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
+<div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">v${esc(S.pack.version)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span></div>
     </div>
     <section class="section">
-      <div class="section-head"><h2>发布前检查</h2><span class="section-note">不启动宿主，只看能不能发</span></div>
-      ${readiness()}
+<div class="section-head"><h2>发布前检查</h2><span class="section-note">不启动宿主，只看能不能发</span></div>
+${readiness()}
     </section>
     <section class="section" data-drop="pack">
-      <div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑（改动自动保存）；也可以从左边拖进来</span></div>
-      <div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。把左边的资源拖到这里。</div>'}</div>
+<div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑（改动自动保存）；也可以从左边拖进来</span></div>
+<div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。把左边的资源拖到这里。</div>'}</div>
     </section>
     ${plainFiles().length ? `<section class="section">
-      <div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
-      <div class="resources">${plainFiles().map((n) => `<div class="row" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>`).join('')}</div>
+<div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
+<div class="resources">${plainFiles().map((n) => `<div class="row" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>`).join('')}</div>
     </section>` : ''}
   </div>`;
 }
@@ -388,31 +388,30 @@ function focusView() {
   const overlay = part ? part.mode === 'overlay' : false;
   const strip = S.opened.length > 1
     ? `<div class="file-strip">${S.opened.map((key) => {
-      const label = key.startsWith('plain:') ? key.slice(6) : (key.split(':').slice(1).join(':') || key.split(':')[0]);
-      return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-open-tab="${esc(key)}">${esc(label)}<span class="tab-x" data-close-tab="${esc(key)}" title="关闭">×</span></button>`;
+const label = key.startsWith('plain:') ? key.slice(6) : (key.split(':').slice(1).join(':') || key.split(':')[0]);
+return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-open-tab="${esc(key)}">${esc(label)}<span class="tab-x" data-close-tab="${esc(key)}" title="关闭">×</span></button>`;
     }).join('')}</div>`
     : '';
   return `<div class="focus">
     <div class="focus-bar">
-      <button class="back" type="button" data-back>← 包</button>
-      ${overlay ? `<div class="seg" role="group" aria-label="视图">
-        <button type="button" data-diff-mode="diff" class="${S.diffOn ? 'on' : ''}">差异</button>
-        <button type="button" data-diff-mode="final" class="${S.diffOn ? '' : 'on'}">成品</button>
-      </div>` : ''}
-      ${overlay && S.diffOn ? '<button class="btn btn-ghost btn-small" type="button" data-collapse-original>收起原件</button>' : ''}
-      <span class="fpath">${esc(path)}</span>
-      <span class="flang">${lang}</span>
-      <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
-      <div class="fright">
-        ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
-        ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}
-      </div>
+<button class="back" type="button" data-back>← 包</button>
+${overlay ? `<div class="seg" role="group" aria-label="视图">
+  <button type="button" data-diff-mode="diff" class="${S.diffOn ? 'on' : ''}">差异</button>
+  <button type="button" data-diff-mode="final" class="${S.diffOn ? '' : 'on'}">成品</button>
+</div>` : ''}
+<span class="fpath">${esc(path)}</span>
+<span class="flang">${lang}</span>
+<span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
+<div class="fright">
+  ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
+  ${part ? '<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>属性</button>' : ''}
+</div>
     </div>
     ${S.saveError ? `<div class="save-error">保存失败：${esc(S.saveError)}</div>` : ''}
     ${strip}
-    ${overlay && S.diffOn ? '<div class="diff-legend"><span>当前 · 可改</span><span>原件 · 只读</span></div>' : ''}
+    ${overlay && S.diffOn ? '<div class="diff-legend"><span>当前 · 可改</span><span class="diff-legend-right">原件 · 只读 <button class="legend-collapse" type="button" data-collapse-original>收起</button></span></div>' : ''}
     <div class="focus-body">
-      <div class="source"><div class="cm-host" data-editor></div></div>
+<div class="source"><div class="cm-host" data-editor></div></div>
     </div>
     <div class="focus-foot"><span data-pos>行 1 · 列 1</span><span>${overlay ? (S.diffOn ? '左边可改 · 右边原件只读' : '叠加修改 · 原件不动') : '直接改文件'} · 自动保存 · ← 包 返回</span></div>
   </div>`;
@@ -432,42 +431,42 @@ function renderRelation() {
   const others = part ? S.parts.filter((p) => p.id !== part.id) : [];
   const packPanel = `
     <section class="attr-block">
-      <h4>包属性</h4>
-      ${field('名称', 'name', pack.name)}
-      ${field('标题', 'title', pack.title)}
-      ${field('一句话说明', 'about', pack.about)}
-      ${field('版本', 'version', pack.version)}
-      <label class="attr-row"><span>可见性</span><select class="input" data-attr="visibility">
-        <option value="public" ${pack.visibility === 'public' ? 'selected' : ''}>public</option>
-        <option value="private" ${pack.visibility === 'private' ? 'selected' : ''}>private</option>
-      </select></label>
-      <button class="btn btn-primary btn-small attr-save" type="button" data-meta-save>保存属性</button>
+<h4>包属性</h4>
+${field('名称', 'name', pack.name)}
+${field('标题', 'title', pack.title)}
+${field('一句话说明', 'about', pack.about)}
+${field('版本', 'version', pack.version)}
+<label class="attr-row"><span>可见性</span><select class="input" data-attr="visibility">
+  <option value="public" ${pack.visibility === 'public' ? 'selected' : ''}>public</option>
+  <option value="private" ${pack.visibility === 'private' ? 'selected' : ''}>private</option>
+</select></label>
+<button class="btn btn-primary btn-small attr-save" type="button" data-meta-save>保存属性</button>
     </section>`;
   const resourcePanel = `
     <section class="attr-block">
-      <h4>资源</h4>
-      <div class="attr-line"><span>id</span><b>${esc(part ? part.id : '')}</b></div>
-      <div class="attr-line"><span>类型</span><b>${esc(part ? ROLE[part.kind] || part.kind : '')}</b></div>
-      <div class="attr-line"><span>位置</span><b class="mono">${esc(part ? part.from : '')}</b></div>
-      <div class="attr-line"><span>保存</span><b>${part && part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
-      <div class="attr-line"><span>给出</span><b>${part && (part.provides || []).length ? part.provides.join('、') : '—'}</b></div>
+<h4>资源</h4>
+<div class="attr-line"><span>id</span><b>${esc(part ? part.id : '')}</b></div>
+<div class="attr-line"><span>类型</span><b>${esc(part ? ROLE[part.kind] || part.kind : '')}</b></div>
+<div class="attr-line"><span>位置</span><b class="mono">${esc(part ? part.from : '')}</b></div>
+<div class="attr-line"><span>保存</span><b>${part && part.mode === 'overlay' ? '叠加修改' : '直接改文件'}</b></div>
+<div class="attr-line"><span>给出</span><b>${part && (part.provides || []).length ? part.provides.join('、') : '—'}</b></div>
     </section>
     <section class="attr-block">
-      <h4>关系</h4>
-      <div class="rel-cols">
-        <div class="rel-col">
-          <h4>它给出</h4>
-          ${part && (part.provides || []).length ? part.provides.map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
-        </div>
-        <div class="rel-col">
-          <h4>它索取</h4>
-          ${needs.length ? needs.map((id) => `<div class="rel-item need ${partOf(id) ? '' : 'broken'}">${esc(id)}<button class="icon-btn" type="button" data-remove-need="${esc(id)}" aria-label="断开">×</button></div>`).join('') : '<div class="rel-empty">还没有接线</div>'}
-        </div>
-      </div>
-      ${broken.length ? `<div class="rel-broken">接不上：${broken.map(esc).join('、')}（这个包里没有它）</div>` : ''}
-      <div class="rel-add">
-        <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
-      </div>
+<h4>关系</h4>
+<div class="rel-cols">
+  <div class="rel-col">
+    <h4>它给出</h4>
+    ${part && (part.provides || []).length ? part.provides.map((t) => `<div class="rel-item give">${esc(t)}</div>`).join('') : '<div class="rel-empty">不对外提供能力</div>'}
+  </div>
+  <div class="rel-col">
+    <h4>它索取</h4>
+    ${needs.length ? needs.map((id) => `<div class="rel-item need ${partOf(id) ? '' : 'broken'}">${esc(id)}<button class="icon-btn" type="button" data-remove-need="${esc(id)}" aria-label="断开">×</button></div>`).join('') : '<div class="rel-empty">还没有接线</div>'}
+  </div>
+</div>
+${broken.length ? `<div class="rel-broken">接不上：${broken.map(esc).join('、')}（这个包里没有它）</div>` : ''}
+<div class="rel-add">
+  <select id="need-pick" aria-label="连接一个资源"><option value="">接一个资源…</option>${others.filter((p) => !needs.includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)} · ${ROLE[p.kind] || p.kind}</option>`).join('')}</select>
+</div>
     </section>`;
   const head = document.querySelector('.relation-head span');
   if (head) head.textContent = part ? '资源属性' : '包属性';
@@ -633,16 +632,16 @@ async function saveOpen(silent) {
   let result;
   try {
     if (S.open.type === 'plain' && S.open.path === 'pack.yaml') {
-      // pack.yaml 只能走 intent 接口：先编译校验，失败不写盘
-      result = await api('/api/intent/write', { method: 'POST', body: JSON.stringify({ text: full }) });
+// pack.yaml 只能走 intent 接口：先编译校验，失败不写盘
+result = await api('/api/intent/write', { method: 'POST', body: JSON.stringify({ text: full }) });
     } else if (part && part.mode === 'overlay') {
-      const file = isDirPart(part) && S.activeFile ? S.activeFile : undefined;
-      result = await api('/api/edit', { method: 'POST', body: JSON.stringify({ part: part.id, ...(file ? { file } : {}), with: full }) });
+const file = isDirPart(part) && S.activeFile ? S.activeFile : undefined;
+result = await api('/api/edit', { method: 'POST', body: JSON.stringify({ part: part.id, ...(file ? { file } : {}), with: full }) });
     } else {
-      const path = part
-        ? (isDirPart(part) && S.activeFile ? `${part.from.slice(2)}/${S.activeFile}` : part.from.slice(2))
-        : S.open.path;
-      result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: full }) });
+const path = part
+  ? (isDirPart(part) && S.activeFile ? `${part.from.slice(2)}/${S.activeFile}` : part.from.slice(2))
+  : S.open.path;
+result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: full }) });
     }
   } catch (err) {
     S.saveFailed = true;
@@ -703,7 +702,7 @@ function metaPopover(kind, anchor) {
   const value = isTitle ? S.pack.title || '' : S.pack.about || '';
   openPopover(`<h3>${isTitle ? '包名' : '一句话说明'}</h3>
     <div class="field"><span>${isTitle ? '别人怎么称呼这个包' : '这个包替使用者做完了什么'}</span>
-      ${isTitle ? `<input class="input" id="meta-value" value="${esc(value)}" />` : `<textarea class="input" id="meta-value" rows="4">${esc(value)}</textarea>`}
+${isTitle ? `<input class="input" id="meta-value" value="${esc(value)}" />` : `<textarea class="input" id="meta-value" rows="4">${esc(value)}</textarea>`}
     </div>
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-meta-go="${kind}">保存</button></div>`, anchor);
   setTimeout(() => $('#meta-value')?.focus(), 30);
@@ -804,17 +803,17 @@ document.addEventListener('click', async (event) => {
     const node = nodeOf(path);
     if (!node) return;
     if (node.type === 'dir') {
-      S.selectedDir = S.open ? '' : path;
-      if (S.expanded.has(path)) S.expanded.delete(path); else S.expanded.add(path);
-      renderTree();
-      return;
+S.selectedDir = S.open ? '' : path;
+if (S.expanded.has(path)) S.expanded.delete(path); else S.expanded.add(path);
+renderTree();
+return;
     }
     if (node.partId) {
-      const part = partOf(node.partId);
-      const base = part && part.from.startsWith('./') ? part.from.slice(2) : '';
-      const rel = part && isDirPart(part) && path.startsWith(base + '/') ? path.slice(base.length + 1) : '';
-      await openPartFile(node.partId, rel);
-      return;
+const part = partOf(node.partId);
+const base = part && part.from.startsWith('./') ? part.from.slice(2) : '';
+const rel = part && isDirPart(part) && path.startsWith(base + '/') ? path.slice(base.length + 1) : '';
+await openPartFile(node.partId, rel);
+return;
     }
     await openPlain(path);
     return;
@@ -829,8 +828,8 @@ document.addEventListener('click', async (event) => {
     if (!next) { await leaveEditor(); return; }
     if (next.startsWith('plain:')) await openPlain(next.slice(6));
     else {
-      const at = next.indexOf(':');
-      await openPartFile(next.slice(0, at), next.slice(at + 1));
+const at = next.indexOf(':');
+await openPartFile(next.slice(0, at), next.slice(at + 1));
     }
     return;
   }
@@ -839,8 +838,8 @@ document.addEventListener('click', async (event) => {
     const key = openTab.dataset.openTab;
     if (key.startsWith('plain:')) await openPlain(key.slice(6));
     else {
-      const at = key.indexOf(':');
-      await openPartFile(key.slice(0, at), key.slice(at + 1));
+const at = key.indexOf(':');
+await openPartFile(key.slice(0, at), key.slice(at + 1));
     }
     return;
   }
@@ -900,11 +899,11 @@ document.addEventListener('click', async (event) => {
     const issues = (hit.issues || []).filter((i) => i.severity === 'error');
     const bad = issues.length > 0 || (S.importKind && hit.kind !== S.importKind) || hit.conflict;
     $('#import-preview').innerHTML = `<div class="hit ${bad ? 'bad' : ''}">
-      <div>${esc(kindLabel)} · ${esc(hit.id || '?')}</div>
-      <div class="mono">${esc(hit.from || '')}</div>
-      ${hit.conflict ? '<div>落点已存在：会替换或失败</div>' : ''}
-      ${S.importKind && hit.kind !== S.importKind ? `<div>这是 ${esc(hit.kind)}，不是 ${esc(S.importKind)}</div>` : ''}
-      ${issues.map((i) => `<div>${esc(i.message)}</div>`).join('')}
+<div>${esc(kindLabel)} · ${esc(hit.id || '?')}</div>
+<div class="mono">${esc(hit.from || '')}</div>
+${hit.conflict ? '<div>落点已存在：会替换或失败</div>' : ''}
+${S.importKind && hit.kind !== S.importKind ? `<div>这是 ${esc(hit.kind)}，不是 ${esc(S.importKind)}</div>` : ''}
+${issues.map((i) => `<div>${esc(i.message)}</div>`).join('')}
     </div>`;
     S.importPath = path;
     const go = document.querySelector('[data-import-go]');
@@ -929,8 +928,8 @@ document.addEventListener('click', async (event) => {
     if (!path) return;
     const kind = event.target.closest('[data-new-go]').dataset.kind;
     const { data } = kind === 'dir'
-      ? await api('/api/fs/mkdir', { method: 'POST', body: JSON.stringify({ path }) })
-      : await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: '' }) });
+? await api('/api/fs/mkdir', { method: 'POST', body: JSON.stringify({ path }) })
+: await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ path, text: '' }) });
     closePopover();
     await refresh(data.ok ? `已创建 ${path}` : (data.issues?.[0]?.message || '创建失败'));
     if (data.ok && kind === 'file') await openPlain(path);

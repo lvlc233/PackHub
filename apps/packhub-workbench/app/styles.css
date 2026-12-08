@@ -443,3 +443,8 @@ body.editing-mode .topbar .doc strong { color: var(--ink-3); font-weight: 500; }
 .attr-row .input { height: 30px; font-size: 13px; background: var(--raised); }
 .attr-save { justify-self: start; padding: 5px 14px; }
 .attr-block { padding: var(--s3) 0 var(--s4); }
+
+.diff-legend-right { display: flex; align-items: center; gap: 6px; }
+.legend-collapse { border: 1px solid var(--hairline-strong); background: transparent; color: var(--ink-3); font-size: 11px; padding: 1px 8px; border-radius: 999px; cursor: pointer; }
+.legend-collapse:hover { color: var(--ink); border-color: var(--ink-3); }
+.cm-mergeView .cm-mergeViewEditor:first-child { background: var(--raised); }
