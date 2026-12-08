@@ -437,6 +437,32 @@ function versionBlob(commit: string, path: string): Buffer {
   return execFileSync('git', ['-C', info.cwd, 'show', `${commit}:${full}`]);
 }
 
+function recordRelease(version: string): { commit?: string; tag?: string } {
+  try {
+    let info = gitInfo();
+    if (!info) {
+      execFileSync('git', ['-C', packDir, 'init', '-q']);
+      info = gitInfo();
+      if (!info) return {};
+    }
+    const isRoot = info.rel === '.';
+    const pathArgs = isRoot ? [] : ['--', info.rel];
+    execFileSync('git', ['-C', info.cwd, 'add', ...(isRoot ? ['-A'] : ['--', info.rel])]);
+    const status = execFileSync('git', ['-C', info.cwd, 'status', '--porcelain', ...pathArgs], { encoding: 'utf8' }).trim();
+    if (status) {
+      execFileSync('git', [
+        '-C', info.cwd, '-c', 'user.name=PackHub', '-c', 'user.email=packhub@local',
+        'commit', '-m', `release v${version}`, ...pathArgs,
+      ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    }
+    const commit = execFileSync('git', ['-C', info.cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    try {
+      execFileSync('git', ['-C', info.cwd, 'tag', '-a', `v${version}`, '-m', `release v${version}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch { /* tag 已存在就跳过 */ }
+    return { commit, tag: `v${version}` };
+  } catch { return {}; }
+}
+
 // ---------- 服务 ----------
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -785,7 +811,9 @@ const server = createServer(async (req, res) => {
           install = index.packs?.find((p) => p.name === loaded.intent.pack.name)?.install;
         } catch { install = undefined; }
       }
-      json(res, 200, { ok: true, receipt: result.receipt, index: install ? { install } : {} });
+      const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+      const record = recordRelease(loaded.intent.pack.version);
+      json(res, 200, { ok: true, receipt: result.receipt, index: install ? { install } : {}, record });
       return;
     }
     if (url.pathname.startsWith('/api/')) { fail(res, 404, 'not-found', `没有这个接口：${url.pathname}`); return; }

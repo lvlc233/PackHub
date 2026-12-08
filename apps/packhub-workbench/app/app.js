@@ -485,6 +485,7 @@ async function loadVersions() {
   if (!box) return;
   const { data } = await api('/api/versions');
   if (!data.ok) { box.textContent = '读不到版本'; return; }
+  const commitVersions = new Set((data.git || []).map((c) => c.version));
   const items = [
     ...(data.registry || []).map((v) => ({ type: 'published', version: v })),
     ...(data.git || []).map((c) => ({ type: 'commit', version: c.version || '', hash: c.hash, short: c.short, date: c.date, subject: c.subject })),
