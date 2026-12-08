@@ -10,6 +10,11 @@
   <div class="app">
     <header class="topbar">
       <div class="wordmark"><span class="mark" aria-hidden="true"></span>PackHub</div>
+      <nav class="pages" aria-label="页面">
+        <button type="button" data-page="edit" class="on">编辑</button>
+        <button type="button" data-page="library">资源</button>
+        <button type="button" data-page="versions">版本</button>
+      </nav>
       <div class="doc" id="topbar-main"><strong id="pack-title">未命名包</strong><span id="pack-meta" class="meta"></span></div>
     </header>
 
@@ -31,6 +36,7 @@
     </main>
   </div>
 
+  <div id="sheet" class="sheet" hidden><div class="sheet-panel" id="sheet-panel"></div></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <div id="tip" class="tip" hidden></div>
   <div id="popover" class="popover" hidden></div>

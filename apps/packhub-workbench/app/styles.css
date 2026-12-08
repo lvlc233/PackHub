@@ -573,3 +573,12 @@ body.editing-mode .topbar-attr { display: none; }
 .drop-zone { border: 1px dashed var(--hairline-strong); border-radius: 10px; min-height: 110px; display: grid; place-items: center; color: var(--ink-3); font-size: 12px; text-align: center; padding: 16px; }
 .drop-zone.drop-over { border-color: var(--focus); background: rgba(40, 90, 200, .04); }
 .import-col .lib-list { max-height: 460px; }
+
+/* 页面导航与导入 sheet */
+.pages { display: flex; gap: 2px; margin-left: 12px; }
+.pages button { border: 0; background: transparent; color: var(--ink-3); font-size: 12px; padding: 5px 10px; border-radius: 6px; cursor: pointer; }
+.pages button.on { background: var(--chrome-2); color: var(--ink); }
+.sheet { position: fixed; inset: 0; background: rgba(23, 24, 27, .28); display: grid; place-items: center; z-index: 60; }
+.sheet[hidden] { display: none; }
+.sheet-panel { width: min(900px, calc(100vw - 48px)); max-height: min(720px, calc(100vh - 64px)); overflow: auto; background: var(--raised); border-radius: 14px; box-shadow: 0 30px 80px -30px rgba(23, 24, 27, .45); }
+.sheet-panel .import-view { padding: 24px 28px; max-width: none; }

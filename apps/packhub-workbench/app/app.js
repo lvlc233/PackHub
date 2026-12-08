@@ -22,6 +22,8 @@ const S = {
   importPath: '',
   importKind: '',
   importing: false,
+  page: 'edit',
+  sheetOpen: false,
   importQuery: '',
   compareOn: false,
   activeFile: '',
@@ -379,9 +381,34 @@ function importView() {
   </div>`;
 }
 
+function libraryPage() {
+  return `<div class="page"><div class="hero"><h1>资源</h1><p class="tagline">这个包能拿到的东西；加入后会落到规范位置。</p></div>
+    <section class="section"><div class="section-head"><h2>资源库</h2><span class="section-note">${(S.library || []).length} 个</span></div>
+    <input id="import-search" class="input" type="search" placeholder="搜资源" value="${esc(S.importQuery)}" />
+    <div class="lib-list">${libraryGroups('', S.importQuery) || '<div class="attr-hint">资源库是空的，或没有匹配。</div>'}</div></section></div>`;
+}
+function versionsPage() {
+  return `<div class="page"><div class="hero"><h1>版本</h1><p class="tagline">发布即打一个版本；这里是记录，也能回到某一版。</p></div>
+    <section class="section"><div class="section-head"><h2>记录</h2><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div><div id="versions" class="versions">读版本…</div></section></div>`;
+}
+function openImport() {
+  S.sheetOpen = true;
+  const sheet = document.querySelector('#sheet');
+  if (!sheet) return;
+  sheet.hidden = false;
+  document.querySelector('#sheet-panel').innerHTML = importView();
+}
+function closeImport() {
+  S.sheetOpen = false;
+  const sheet = document.querySelector('#sheet');
+  if (sheet) sheet.hidden = true;
+  const panel = document.querySelector('#sheet-panel');
+  if (panel) panel.innerHTML = '';
+}
 function renderCanvas() {
-  if (S.importing) { $('#canvas-body').innerHTML = importView(); return; }
   if (S.open) { $('#canvas-body').innerHTML = S.compareOn ? compareView() : focusView(); return; }
+  if (S.page === 'library') { $('#canvas-body').innerHTML = libraryPage(); return; }
+  if (S.page === 'versions') { $('#canvas-body').innerHTML = versionsPage(); loadVersions(); return; }
   $('#canvas-body').innerHTML = `<div class="page">
     <div class="hero">
 <h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
@@ -639,7 +666,7 @@ async function refresh(notice) {
 }
 
 async function openPart(id) {
-  S.importing = false;
+  closeImport();
   const part = partOf(id);
   if (!part) return;
   const first = part.files && part.files[0];
@@ -683,7 +710,7 @@ async function openPartFile(id, path) {
   requestAnimationFrame(() => cm?.focus());
 }
 async function openPlain(path) {
-  S.importing = false;
+  closeImport();
   const { status, data } = await api(`/api/file?path=${encodeURIComponent(path)}`);
   if (status !== 200 || !data.ok) { toast(data.issues?.[0]?.message || '打不开文件', true); return; }
   if (!(await guardDirty())) return;
@@ -906,6 +933,15 @@ function importPopover(kind, anchor) {
 /* ---------- 事件 ---------- */
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
+  const pageBtn = event.target.closest('[data-page]');
+  if (pageBtn) {
+    if (S.open) await leaveEditor();
+    S.page = pageBtn.dataset.page;
+    document.querySelectorAll('[data-page]').forEach((el) => el.classList.toggle('on', el.dataset.page === S.page));
+    render();
+    return;
+  }
+  if (event.target.id === 'sheet') { closeImport(); return; }
   const libRow = event.target.closest('[data-lib-kind]');
   if (libRow && libRow.dataset.inPack) { await openPart(libRow.dataset.libId || libRow.dataset.libAdd); return; }
 
@@ -1151,22 +1187,22 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
-  if (event.target.closest('[data-import-any]')) { S.importing = true; S.importKind = ''; S.importQuery = ''; renderCanvas(); return; }
+  if (event.target.closest('[data-import-any]')) { S.importKind = ''; S.importQuery = ''; openImport(); return; }
   const libAdd = event.target.closest('[data-lib-add]');
   if (libAdd) {
     const id = libAdd.dataset.libAdd;
     const kind = libAdd.dataset.libKind;
-    if (libAdd.dataset.inPack) { S.importing = false; await openPart(id); return; }
+    if (libAdd.dataset.inPack) { closeImport(); await openPart(id); return; }
     const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind, id }) });
     const applied = data.applied && data.applied[0];
-    S.importing = false;
+    closeImport();
     await refresh(data.ok ? `已加入 ${applied || id}` : (data.issues?.[0]?.message || '加入失败'));
     if (data.ok && applied) await openPart(applied);
     return;
   }
   const importKind = event.target.closest('[data-import-kind]');
-  if (importKind) { S.importing = true; S.importKind = importKind.dataset.importKind; S.importQuery = ''; renderCanvas(); return; }
-  if (event.target.closest('[data-import-close]')) { S.importing = false; S.importKind = ''; S.importQuery = ''; renderCanvas(); return; }
+  if (importKind) { S.importKind = importKind.dataset.importKind; S.importQuery = ''; openImport(); return; }
+  if (event.target.closest('[data-import-close]')) { closeImport(); return; }
   if (event.target.closest('[data-import-check]')) {
     const path = ($('#import-path').value || '').trim();
     if (!path) return toast('先填本机路径');
@@ -1192,7 +1228,7 @@ ${issues.map((i) => `<div>${esc(i.message)}</div>`).join('')}
     if (!S.importPath) return;
     const { data } = await api('/api/import', { method: 'POST', body: JSON.stringify({ paths: [S.importPath] }) });
     const first = data.results && data.results[0];
-    closePopover();
+    closeImport();
     await refresh(data.ok ? `已导入 ${first.applied.join('、')}` : (first?.issues?.[0]?.message || '导入失败'));
     const id = first && first.applied && first.applied[0];
     if (data.ok && id) await openPart(id);
@@ -1334,6 +1370,7 @@ document.addEventListener('keydown', async (event) => {
     return;
   }
   if (event.key === 'Escape') {
+    if (S.sheetOpen) { closeImport(); return; }
     if (event.defaultPrevented || !event.target.isConnected) return; // 搜索面板已处理 / 节点已被摘掉
     if (document.querySelector('.cm-search')) return; // 搜索面板的 Esc 交给编辑器
     closePopover();
