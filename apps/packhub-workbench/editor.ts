@@ -67,8 +67,8 @@ function mountDiff(parent: HTMLElement, options: MountOptions) {
   const readOnly = [lineNumbers(), EditorState.readOnly.of(true), EditorView.editable.of(false), language(options.language)];
   const view = new MergeView({
     parent,
-    a: { doc: options.original ?? '', extensions: readOnly },
-    b: { doc: options.doc, extensions: editableExtensions(options) },
+    a: { doc: options.doc, extensions: editableExtensions(options) },
+    b: { doc: options.original ?? '', extensions: readOnly },
     highlightChanges: true,
     gutter: true,
     collapseUnchanged: { margin: 2, minSize: 3 },
@@ -76,7 +76,7 @@ function mountDiff(parent: HTMLElement, options: MountOptions) {
   return {
     dom: view.dom,
     destroy: () => view.destroy(),
-    value: () => view.b.state.doc.toString(),
-    focus: () => view.b.focus(),
+    value: () => view.a.state.doc.toString(),
+    focus: () => view.a.focus(),
   };
 }

@@ -8,7 +8,7 @@ const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,          // {type:'part'|'plain', id?, path?}
-  text: '', origin: '', draft: null, tab: 'edit', diffOn: true,
+  text: '', origin: '', draft: null, tab: 'edit', diffOn: false,
   dirty: false,
   expanded: new Set(),
   filter: '',
