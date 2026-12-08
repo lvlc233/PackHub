@@ -675,6 +675,20 @@ result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ pat
   if (current !== target) return true; // 已经切到别的文件，不把旧内容写进新状态
   S.text = full;
   if (S.draft === body) S.draft = null;
+  // 本地同步：不刷新整页也能在切文件/切回来时看到刚存的内容。
+  if (S.open.type === 'part') {
+    const part = partOf(S.open.id);
+    if (part) {
+      const key = S.activeFile || '';
+      const file = (part.files || []).find((f) => f.path === key) || (part.files || [])[0];
+      if (part.mode === 'overlay') {
+        S.edits = S.edits.filter((e) => !(e.part === part.id && (e.file ?? '') === key));
+        S.edits.push({ part: part.id, ...(key ? { file: key } : {}), with: full });
+      } else if (file) {
+        file.text = full;
+      }
+    }
+  }
   S.dirty = true;
   if (S.open.type === 'part') { S.lastEdited = S.open.id; S.lastEditedAt = Date.now(); }
   S.saveError = '';
