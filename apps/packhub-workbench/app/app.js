@@ -555,7 +555,7 @@ function renderStatus() {
       ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}`;
   } else {
     main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong>
-      <button class="ver-chip" type="button" data-versions title="版本记录">v${esc(S.pack.version)}</button>
+      <button class="ver-chip" type="button" data-versions title="版本记录">v${esc(S.pack.version)} ⌄</button>
       <span class="meta">${esc(S.pack.name)} · ${esc(S.pack.visibility)}</span>`;
   }
 }
