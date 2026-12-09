@@ -119,7 +119,7 @@ function toRel(abs: string): string {
 }
 
 // ---------- 资源库（用户自己的资源） ----------
-interface LibraryItem { kind: string; id: string; path: string; name: string; description: string; source?: string; addedAt?: string; usedBy?: string[] }
+interface LibraryItem { kind: string; id: string; path: string; name: string; description: string; source?: string; addedAt?: string; usedBy?: { name: string; title: string }[] }
 
 function describeSource(abs: string): string {
   const candidates = [join(abs, 'SKILL.md'), join(abs, 'README.md'), abs];
@@ -183,17 +183,17 @@ function writeLibraryMeta(meta: Record<string, { source?: string; addedAt?: stri
   mkdirSync(LIBRARY, { recursive: true });
   writeFileSync(libraryMetaFile(), `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
 }
-function libraryUsage(): Map<string, string[]> {
-  const usage = new Map<string, string[]>();
+function libraryUsage(): Map<string, { name: string; title: string }[]> {
+  const usage = new Map<string, { name: string; title: string }[]>();
   const packs = [packDir, ...readRecents()];
   for (const dir of packs) {
     try {
       const loaded = loadIntentFile(join(dir, 'pack.yaml'));
-      const label = loaded.intent.pack.title ?? loaded.intent.pack.name;
+      const label = { name: loaded.intent.pack.name, title: loaded.intent.pack.title ?? loaded.intent.pack.name };
       for (const part of loaded.intent.parts ?? []) {
         const key = `${part.kind}:${part.id}`;
         const list = usage.get(key) ?? [];
-        if (!list.includes(label)) list.push(label);
+        if (!list.some((u) => u.name === label.name)) list.push(label);
         usage.set(key, list);
       }
     } catch { /* 不是包就跳过 */ }
@@ -688,7 +688,7 @@ const server = createServer(async (req, res) => {
       };
       if (statSync(item.path).isDirectory()) walk(item.path, '');
       else files.push(item.name);
-      json(res, 200, { ok: true, item: { kind: item.kind, id: item.id, source: item.source, addedAt: item.addedAt, usedBy: item.usedBy, description: item.description }, files });
+      json(res, 200, { ok: true, item: { kind: item.kind, id: item.id, path: item.path, source: item.source, addedAt: item.addedAt, usedBy: item.usedBy, description: item.description }, files });
       return;
     }
     if (url.pathname === '/api/library/file' && req.method === 'GET') {
@@ -772,8 +772,11 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const item = scanLibrary().find((i) => i.id === String(input.id ?? '') && i.kind === String(input.kind ?? ''));
       if (!item) return fail(res, 404, 'library-missing', '资源库里没有这个资源');
-      const result = ingest({ dir: packDir, from: item.path, apply: true });
-      json(res, result.ok ? 200 : 400, { ok: result.ok, applied: result.applied, issues: result.issues });
+      const target = input.dir ? resolve(String(input.dir)) : packDir;
+      if (!existsSync(join(target, 'pack.yaml'))) return fail(res, 400, 'pack-missing', '目标目录里没有 pack.yaml');
+      const result = ingest({ dir: target, from: item.path, apply: true });
+      if (result.ok) packDir = target;
+      json(res, result.ok ? 200 : 400, { ok: result.ok, applied: result.applied, issues: result.issues, pack: target });
       return;
     }
     if (url.pathname === '/api/versions' && req.method === 'GET') {

@@ -437,10 +437,10 @@ function libraryCards() {
       <h3 class="library-name">${esc(i.id)}</h3>
       <p class="library-desc">${esc(desc || '没有说明')}</p>
       <div class="library-card-foot">
-        <span class="library-source mono" title="${esc(i.source || '')}">${esc(i.source || '资源库')}</span>
+        <span class="library-source mono" title="${esc(i.source || '')}">${esc(i.source || '本机')}</span>
         <div class="library-actions">
-          <button class="btn btn-ghost btn-small" type="button" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '用进包'}</button>
-          <button class="btn btn-ghost btn-small" type="button" data-lib-remove="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">移除</button>
+          <button class="btn btn-ghost btn-small" type="button" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '在包里打开' : '用进包'}</button>
+          <button class="btn btn-ghost btn-small" type="button" data-lib-remove="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">从库移除</button>
         </div>
       </div>
     </article>`;
@@ -448,55 +448,90 @@ function libraryCards() {
   </div>`;
 }
 
-function groupLibraryFiles(files) {
-  const groups = new Map();
-  for (const f of files) {
-    const seg = f.includes('/') ? `${f.split('/')[0]}/` : '文件';
-    const list = groups.get(seg) ?? [];
-    list.push(f);
-    groups.set(seg, list);
-  }
-  return [...groups.entries()];
+function fileRole(f) {
+  const base = String(f).split('/').pop();
+  if (/^SKILL\.md$/i.test(base)) return '入口';
+  if (/^index\.(mjs|js|cjs)$/i.test(base)) return '入口';
+  if (/^package\.json$/i.test(base)) return '清单';
+  if (/^readme\.md$/i.test(base)) return '说明';
+  if (/\.md$/i.test(base)) return '说明';
+  return '';
+}
+
+function orderedFiles(item) {
+  const score = (f) => {
+    const base = String(f).split('/').pop();
+    if (/^SKILL\.md$/i.test(base) || /^index\.(mjs|js|cjs)$/i.test(base)) return 0;
+    if (/^package\.json$/i.test(base)) return 2;
+    if (/^readme\.md$/i.test(base)) return 3;
+    return 1;
+  };
+  return [...(item.files || [])].sort((a, b) => score(a) - score(b) || String(a).localeCompare(String(b)));
 }
 
 function resourceView() {
-  const { item, target, text, editing, view } = S.libItem;
-  const isMarkdown = /\.md$/i.test(target || '');
-  const body = String(text || '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
-  const when = /##\s*什么时候用\s*\n([\s\S]*?)(?=\n##\s|$)/.exec(body);
-  const inPack = S.parts.some((p) => p.id === item.id && p.kind === item.kind);
+  const { item, target, text, docFile, docText, editing, view } = S.libItem;
+  const docSource = docFile || target;
+  const isMarkdown = /\.md$/i.test(docSource || '');
   const reading = view !== 'source';
+  const docRaw = reading ? (docText ?? text) : text;
+  let body = String(docRaw || '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  body = body.replace(/^\s*#\s+([^\n]+)\n+/, (all, heading) => (heading.trim().toLowerCase() === String(item.id).toLowerCase() ? '' : all));
+  const when = /##\s*什么时候用\s*\n([\s\S]*?)(?=\n##\s|$)/.exec(body);
+  const inPack = !S.fromHome && S.parts.some((p) => p.id === item.id && p.kind === item.kind);
+  const kindLabel = LIB_KINDS[item.kind] || item.kind;
+  const files = orderedFiles(item);
+  const used = (item.usedBy || []).filter(Boolean);
+  const selected = reading ? (docFile || target) : target;
+  const source = item.source && item.source !== '资源库' ? item.source : (item.path || '本机');
+  const backLabel = S.libReturn === 'pack' ? '← 包' : '← 资源库';
+  const desc = String(item.description || '').trim();
+  const descOnly = !!desc && body.trim() === desc;
+  const showDesc = !docFile && !!desc;
+  if (!descOnly && desc && body.trim().startsWith(desc)) body = body.trim().slice(desc.length).replace(/^\s+/, '');
   return `<div class="resource-page">
-    <header class="resource-bar">
-      <button class="resource-back" type="button" data-lib-back>← 资源库</button>
-      <div class="resource-id"><h1>${esc(item.id)}</h1><p>${item.description ? esc(item.description) : '没有介绍'}</p></div>
-      <div class="resource-actions">
-        <button class="btn ${inPack ? 'btn-ghost' : 'btn-primary'} btn-small" type="button" data-lib-add="${esc(item.id)}" data-lib-kind="${esc(item.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '用进包'}</button>
-        <button class="btn btn-ghost btn-small" type="button" data-lib-remove="${esc(item.id)}" data-lib-kind="${esc(item.kind)}">移除</button>
+    <header class="resource-head">
+      <div class="resource-crumbs">
+        <button class="resource-back" type="button" data-lib-back>${backLabel}</button>
+        <span class="resource-kind">${esc(kindLabel)}</span>
       </div>
+      <div class="resource-title-row">
+        <h1>${esc(item.id)}</h1>
+        <div class="resource-actions">
+          <button class="btn ${inPack ? 'btn-ghost' : 'btn-primary'} btn-small" type="button" data-lib-add="${esc(item.id)}" data-lib-kind="${esc(item.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '在包里打开' : '用进包'}</button>
+          <button class="resource-remove" type="button" data-lib-remove="${esc(item.id)}" data-lib-kind="${esc(item.kind)}">从资源库移除</button>
+        </div>
+      </div>
+      ${descOnly ? '' : `<p class="resource-desc">${desc ? esc(desc) : '没有介绍'}</p>`}
     </header>
     <div class="resource-body">
-      <aside class="resource-side">
-        <div class="resource-side-label">文件</div>
-        ${groupLibraryFiles(item.files).map(([group, files]) => `<div class="resource-file-group"><div class="resource-file-label">${esc(group)}</div>${files.map((f) => `<button type="button" class="${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">${esc(group.endsWith('/') ? f.slice(group.length) : f)}</button>`).join('')}</div>`).join('')}
-        <div class="resource-meta">
-          <div><span>来源</span><b class="mono" title="${esc(item.source || '')}">${esc(item.source || '资源库')}</b></div>
-          ${item.addedAt ? `<div><span>导入</span><b>${esc(String(item.addedAt).slice(0, 10))}</b></div>` : ''}
-          <div><span>使用</span><b>${item.usedBy && item.usedBy.length ? item.usedBy.map((u) => esc(u)).join('、') : '还没有被包使用'}</b></div>
-        </div>
-      </aside>
       <main class="resource-main">
         <div class="resource-main-bar">
           <div class="resource-tabs"><button type="button" class="${reading ? 'on' : ''}" data-lib-mode="doc">文档</button><button type="button" class="${reading ? '' : 'on'}" data-lib-mode="source">源码</button></div>
           ${!reading && target ? `<button class="btn btn-ghost btn-small" type="button" data-lib-edit>${editing ? '取消编辑' : '编辑'}</button>` : ''}
         </div>
         ${reading
-          ? `<section class="resource-when">${when ? `<h2>什么时候用</h2><p>${esc(when[1].trim())}</p>` : (item.kind === 'skill' || item.kind === 'doc' ? '<h2>什么时候用</h2><p class="resource-muted">资源里没有写这一段。</p>' : '')}</section>
+          ? `${when ? `<section class="resource-when"><h2>什么时候用</h2><p>${esc(when[1].trim())}</p></section>` : ''}
              <article class="resource-doc">${isMarkdown ? mdRender(body) : `<pre>${esc(text || '')}</pre>`}</article>`
           : (editing
             ? `<textarea id="lib-edit-text" class="input lib-edit" spellcheck="false">${esc(text)}</textarea><div class="row"><button class="btn btn-primary btn-small" type="button" data-lib-save>保存文件</button></div>`
             : `<pre class="resource-source">${esc(text || '（空文件）')}</pre>`)}
       </main>
+      <aside class="resource-side">
+        <div class="resource-side-block">
+          <div class="resource-side-head">文件</div>
+          ${files.map((f) => `<button type="button" class="resource-file ${f === selected ? 'on' : ''}" data-lib-file="${esc(f)}"><span class="file-name">${esc(f)}</span><span class="file-role">${esc(fileRole(f))}</span></button>`).join('')}
+        </div>
+        <div class="resource-side-block">
+          <div class="resource-side-head">来源</div>
+          <div class="resource-path mono" title="${esc(source)}">${esc(source)}</div>
+          ${item.addedAt ? `<div class="resource-side-head">导入</div><div class="resource-path">${esc(String(item.addedAt).slice(0, 10))}</div>` : ''}
+        </div>
+        <div class="resource-side-block">
+          <div class="resource-side-head">在用的包</div>
+          ${used.length ? `<div class="use-list">${used.map((u) => `<button class="use-chip" type="button" data-open-pack="${esc(u.name)}">${esc(u.title)}</button>`).join('')}</div>` : '<div class="resource-path">还没有被包使用</div>'}
+        </div>
+      </aside>
     </div>
   </div>`;
 }
@@ -506,17 +541,48 @@ async function openLibraryItem(kind, id, path) {
   const entry = await api(`/api/library/item?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
   if (!entry.data.ok) { toast(entry.data.issues?.[0]?.message || '打不开这个资源', true); return false; }
   const item = { ...entry.data.item, files: entry.data.files || [] };
-  const target = path || item.files[0] || '';
-  let text = '';
-  if (target) {
-    const file = await api(`/api/library/file?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}&path=${encodeURIComponent(target)}`);
-    text = file.data.ok ? file.data.text : '';
-  }
-  S.libItem = { kind, id, item, target, text, editing: false, view: 'doc' };
+  const files = orderedFiles(item);
+  const target = path || files[0] || '';
+  const docFile = files.find((f) => /\.md$/i.test(f)) || '';
+  const read = async (file) => {
+    if (!file) return '';
+    const res = await api(`/api/library/file?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}&path=${encodeURIComponent(file)}`);
+    return res.data.ok ? res.data.text : '';
+  };
+  const text = await read(target);
+  const docText = docFile && docFile !== target ? await read(docFile) : text;
+  const view = path ? (/\.md$/i.test(path) ? 'doc' : 'source') : 'doc';
+  const prev = S.libItem ? `${S.libItem.kind}:${S.libItem.id}` : '';
+  S.libItem = { kind, id, item, target, text, docFile, docText, editing: false, view };
   S.page = 'resource';
+  if (S.routeReady && prev !== `${kind}:${id}`) history.pushState(null, '', currentRoute());
   render();
   requestAnimationFrame(() => { const c = document.querySelector('.canvas'); if (c) c.scrollTop = scroll; });
   return true;
+}
+
+function libraryTargets() {
+  return (S.packs || []).filter((p) => p.exists);
+}
+
+function addToPackPopover(anchor, kind, id) {
+  const packs = libraryTargets();
+  if (packs.length <= 1) { importToPack(packs[0]?.dir, kind, id); return; }
+  openPopover(`<h3>用进哪个包</h3>
+    <div class="pack-picks">${packs.map((p) => `<button class="pack-pick" type="button" data-lib-target="${esc(p.dir)}" data-lib-id="${esc(id)}" data-lib-kind="${esc(kind)}"><b>${esc(p.title || p.name)}</b><span>${esc(p.name)}</span></button>`).join('')}</div>`, anchor);
+}
+
+async function importToPack(dir, kind, id) {
+  if (!kind || !id) return;
+  const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind, id, ...(dir ? { dir } : {}) }) });
+  closePopover();
+  await refresh(data.ok ? '已用进包' : (data.issues?.[0]?.message || '加入失败'));
+  if (data.ok) {
+    S.libItem = null;
+    S.page = 'library';
+    S.fromHome = false;
+    render();
+  }
 }
 
 function libraryPage() {
@@ -1121,8 +1187,6 @@ document.addEventListener('click', async (event) => {
   S.originOpen = false; render(); return; }
   const row = event.target.closest('[data-part]');
   if (row) {
-    const part = partOf(row.dataset.part);
-    if (part && await openLibraryItem(part.kind, part.id)) return;
     await openPart(row.dataset.part);
     return;
   }
@@ -1435,8 +1499,14 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     return;
   }
   if (event.target.closest('[data-lib-back]')) {
-    S.page = 'library';
     S.libItem = null;
+    if (S.libReturn === 'pack') {
+      S.page = 'edit';
+      S.fromHome = false;
+    } else {
+      S.page = 'library';
+      S.fromHome = true;
+    }
     render();
     return;
   }
@@ -1451,6 +1521,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (libOpen && !event.target.closest('[data-lib-add],[data-lib-remove]')) {
     const raw = libOpen.dataset.libOpen;
     const at = raw.indexOf(':');
+    S.libReturn = S.fromHome ? 'library' : 'pack';
     await openLibraryItem(raw.slice(0, at), raw.slice(at + 1));
     return;
   }
@@ -1461,18 +1532,18 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   if (event.target.closest('[data-lib-view]') && S.libItem) {
     S.libItem.raw = !S.libItem.raw;
-    document.querySelector('#sheet-panel').innerHTML = libItemSheet();
+    render();
     return;
   }
   if (event.target.closest('[data-lib-intro-edit]') && S.libItem) {
     S.libItem.editingIntro = true;
-    document.querySelector('#sheet-panel').innerHTML = libItemSheet();
+    render();
     document.querySelector('#lib-intro-text')?.focus();
     return;
   }
   if (event.target.closest('[data-lib-intro-cancel]') && S.libItem) {
     S.libItem.editingIntro = false;
-    document.querySelector('#sheet-panel').innerHTML = libItemSheet();
+    render();
     return;
   }
   if (event.target.closest('[data-lib-intro-save]') && S.libItem) {
@@ -1486,7 +1557,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   if (event.target.closest('[data-lib-edit]') && S.libItem) {
     S.libItem.editing = !S.libItem.editing;
-    document.querySelector('#sheet-panel').innerHTML = libItemSheet();
+    render();
     return;
   }
   if (event.target.closest('[data-lib-save]') && S.libItem) {
@@ -1519,11 +1590,17 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const id = libAdd.dataset.libAdd;
     const kind = libAdd.dataset.libKind;
     if (libAdd.dataset.inPack) { closeImport(); await openPart(id); return; }
-    const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind, id }) });
-    const applied = data.applied && data.applied[0];
-    closeImport();
-    await refresh(data.ok ? `已加入 ${applied || id}` : (data.issues?.[0]?.message || '加入失败'));
-    if (data.ok && applied) await openPart(applied);
+    addToPackPopover(libAdd, kind, id);
+    return;
+  }
+  const libTarget = event.target.closest('[data-lib-target]');
+  if (libTarget) {
+    await importToPack(libTarget.dataset.libTarget, libTarget.dataset.libKind, libTarget.dataset.libId);
+    return;
+  }
+  const openPack = event.target.closest('[data-open-pack]');
+  if (openPack) {
+    location.hash = `#/p/${openPack.dataset.openPack}`;
     return;
   }
   const importKind = event.target.closest('[data-import-kind]');
@@ -1734,7 +1811,12 @@ document.addEventListener('keydown', async (event) => {
 function currentRoute() {
   if (S.page === 'home') return '#/';
   if (S.page === 'library') return S.fromHome || !S.pack ? '#/library' : `#/p/${S.pack.name}/resources`;
-  if (S.page === 'resource' && S.libItem) return `#/library/${encodeURIComponent(S.libItem.kind)}/${encodeURIComponent(S.libItem.id)}`;
+  if (S.page === 'resource' && S.libItem) {
+    const kind = encodeURIComponent(S.libItem.kind);
+    const id = encodeURIComponent(S.libItem.id);
+    if (S.libReturn === 'pack' && S.pack) return `#/p/${S.pack.name}/resource/${kind}/${id}`;
+    return `#/library/${kind}/${id}`;
+  }
   if (S.pack) {
     const base = `#/p/${S.pack.name}`;
     if (S.page === 'resources') return `${base}/resources`;
@@ -1756,6 +1838,7 @@ async function applyRoute() {
   const segments = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((s) => decodeURIComponent(s));
   if (segments[0] === 'library' && segments[1] && segments[2]) {
     S.fromHome = true;
+    S.libReturn = 'library';
     if (!(await openLibraryItem(segments[1], segments[2]))) { location.hash = '#/library'; }
     return;
   }
@@ -1778,6 +1861,11 @@ async function applyRoute() {
     }
     S.open = null;
     S.fromHome = false;
+    if (segments[3] === 'resource' && segments[4] && segments[5]) {
+      S.libReturn = 'pack';
+      await openLibraryItem(segments[4], segments[5]);
+      return;
+    }
     const tab = segments[3];
     S.page = tab === 'resources' ? 'library' : tab === 'versions' ? 'versions' : 'edit';
     render();
@@ -1790,6 +1878,7 @@ async function applyRoute() {
   render();
 }
 window.addEventListener('hashchange', () => { applyRoute(); });
+window.addEventListener('popstate', () => { applyRoute(); });
 
 (async () => {
   await refresh();
