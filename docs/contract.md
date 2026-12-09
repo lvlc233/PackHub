@@ -169,6 +169,7 @@ checks:
 8. `entry: true` 只能给 doc，最多一个；编译成清单 `guide.part`。没有入口时编译期按部件与整合事实生成 `guide.content`，安装时落成一份指南文件。
 9. `about` 只是一句描述，进 `metadata.description`；不再生成作者手写的前置上下文（`context` 已删除）。
 10. `import` 只做它能做的：`install.exec` / `scenario` / 四种旧检查类型 / 被引用的 `vars` 显式拒绝；未知或推断的字段不静默映射。
+11. **整合层不编码运行顺序、固定产物链或循环。** `bridge` 只表示「桥接部件依赖两端安装」，不是运行期边，也不规定谁先用；运行期用哪些能力、按什么顺序、组合几次，由 agent 按任务决定。内核只保证共享工作区可用、格式可组合、入口可读。
 
 ## 1 Manifest（`packhub.dev/v0`）
 
