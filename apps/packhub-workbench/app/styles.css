@@ -750,3 +750,22 @@ body { font-size: 15px; line-height: 1.6; }
 .lib-detail-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--ink-3); }
 .lib-view { margin: 0; overflow: auto; background: var(--canvas); border: 1px solid var(--hairline); border-radius: 8px; padding: 12px 14px; font-family: var(--mono); font-size: 12px; line-height: 1.65; white-space: pre-wrap; max-height: 52vh; }
 .lib-edit { min-height: 320px; font-family: var(--mono); font-size: 12px; line-height: 1.6; }
+
+/* 资源档案 */
+.lib-profile { max-height: 86vh; overflow: auto; display: flex; flex-direction: column; gap: 18px; }
+.lib-profile-block { display: grid; gap: 10px; border-top: 1px solid var(--hairline); padding-top: 16px; }
+.lib-profile-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lib-profile-head h3 { margin: 0; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-4); font-weight: 600; }
+.lib-intro { margin: 0; font-size: 16px; line-height: 1.6; color: var(--ink-2); max-width: 72ch; }
+.lib-intro-edit { min-height: 72px; }
+.lib-structure { display: grid; gap: 12px; }
+.lib-structure-group { display: grid; gap: 1px; }
+.lib-structure-label { font-size: 11px; color: var(--ink-4); }
+.lib-structure-group button { text-align: left; border: 0; background: transparent; padding: 5px 8px; border-radius: 5px; font-size: 12px; color: var(--ink-3); cursor: pointer; }
+.lib-structure-group button:hover { background: var(--chrome); color: var(--ink); }
+.lib-structure-group button.on { background: var(--chrome); color: var(--ink); }
+.lib-profile-tools { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-3); }
+.lib-md { border: 1px solid var(--hairline); border-radius: 8px; padding: 16px 18px; background: var(--raised); max-height: 46vh; overflow: auto; font-size: 14px; line-height: 1.65; }
+.lib-md h1, .lib-md h2, .lib-md h3 { margin: 0 0 8px; letter-spacing: -.02em; }
+.lib-md p { margin: 0 0 10px; }
+.lib-md code { font-family: var(--mono); font-size: 12px; background: var(--chrome); padding: 1px 4px; border-radius: 3px; }

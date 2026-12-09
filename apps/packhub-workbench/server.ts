@@ -130,7 +130,7 @@ function describeSource(abs: string): string {
       const fm = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text);
       if (fm) {
         const line = /^description:\s*(.+)$/m.exec(fm[1] ?? '');
-        if (line) return line[1]!.trim();
+        if (line) return line[1]!.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
       }
       if (file.endsWith('.json')) {
         try {
@@ -176,10 +176,10 @@ function fetchRemoteSource(raw: string): { dir: string; cleanup: () => void } {
   execFileSync('git', ['clone', '--depth', '1', url, target], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 });
   return { dir: target, cleanup };
 }
-function readLibraryMeta(): Record<string, { source?: string; addedAt?: string }> {
+function readLibraryMeta(): Record<string, { source?: string; addedAt?: string; description?: string }> {
   try { return JSON.parse(readFileSync(libraryMetaFile(), 'utf8')); } catch { return {}; }
 }
-function writeLibraryMeta(meta: Record<string, { source?: string; addedAt?: string }>): void {
+function writeLibraryMeta(meta: Record<string, { source?: string; addedAt?: string; description?: string }>): void {
   mkdirSync(LIBRARY, { recursive: true });
   writeFileSync(libraryMetaFile(), `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
 }
@@ -229,7 +229,7 @@ function scanLibrary(): LibraryItem[] {
   walk(LIBRARY, 0);
   const meta = readLibraryMeta();
   const usage = libraryUsage();
-  return items.map((item) => ({ ...item, ...(meta[`${item.kind}:${item.id}`] ?? {}), usedBy: usage.get(`${item.kind}:${item.id}`) ?? [] }));
+  return items.map((item) => ({ ...item, ...(meta[`${item.kind}:${item.id}`] ?? {}), description: meta[`${item.kind}:${item.id}`]?.description ?? item.description, usedBy: usage.get(`${item.kind}:${item.id}`) ?? [] }));
 }
 
 // ---------- 目录树与推导 ----------
@@ -716,6 +716,55 @@ const server = createServer(async (req, res) => {
       if (abs !== item.path && !abs.startsWith(item.path + sep)) return fail(res, 400, 'library-outside', '路径不在这个资源里');
       if (!existsSync(abs) || !statSync(abs).isFile()) return fail(res, 404, 'library-file', '没有这个文件');
       writeFileSync(abs, String(input.text ?? ''), 'utf8');
+      json(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/library/description' && req.method === 'POST') {
+      const input = await body(req);
+      const kind = String(input.kind ?? '');
+      const id = String(input.id ?? '');
+      const description = String(input.description ?? '').trim();
+      const item = scanLibrary().find((i) => i.id === id && i.kind === kind);
+      if (!item) return fail(res, 404, 'library-missing', '资源库里没有这个资源');
+      const quoted = JSON.stringify(description);
+      const writeFrontMatter = (file: string): boolean => {
+        if (!existsSync(file)) return false;
+        const raw = readFileSync(file, 'utf8');
+        const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
+        const body = bom ? raw.slice(1) : raw;
+        const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(body);
+        if (fm) {
+          const inner = fm[1] ?? '';
+          const next = /^description:.*$/m.test(inner)
+            ? inner.replace(/^description:.*$/m, `description: ${quoted}`)
+            : `${inner}\ndescription: ${quoted}`;
+          writeFileSync(file, `${bom}---\n${next}\n---${body.slice(fm[0].length)}`, 'utf8');
+          return true;
+        }
+        writeFileSync(file, `${bom}---\ndescription: ${quoted}\n---\n\n${body}`, 'utf8');
+        return true;
+      };
+      if (kind === 'skill' && statSync(item.path).isDirectory()) {
+        if (writeFrontMatter(join(item.path, 'SKILL.md'))) { json(res, 200, { ok: true }); return; }
+      }
+      if (kind === 'doc' && statSync(item.path).isFile()) {
+        if (writeFrontMatter(item.path)) { json(res, 200, { ok: true }); return; }
+      }
+      if (kind === 'command' && statSync(item.path).isDirectory()) {
+        const pkgFile = join(item.path, 'package.json');
+        if (existsSync(pkgFile)) {
+          try {
+            const pkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as Record<string, unknown>;
+            pkg.description = description;
+            writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
+            json(res, 200, { ok: true });
+            return;
+          } catch { /* 不是合法 JSON 就落 meta */ }
+        }
+      }
+      const meta = readLibraryMeta();
+      meta[`${kind}:${id}`] = { ...(meta[`${kind}:${id}`] ?? {}), description };
+      writeLibraryMeta(meta);
       json(res, 200, { ok: true });
       return;
     }

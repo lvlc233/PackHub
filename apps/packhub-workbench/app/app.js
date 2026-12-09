@@ -451,20 +451,41 @@ function libraryCards() {
   </div>`;
 }
 
+function groupLibraryFiles(files) {
+  const groups = new Map();
+  for (const f of files) {
+    const seg = f.includes('/') ? `${f.split('/')[0]}/` : '文件';
+    const list = groups.get(seg) ?? [];
+    list.push(f);
+    groups.set(seg, list);
+  }
+  return [...groups.entries()];
+}
+
 function libItemSheet() {
-  const { item, target, text, editing } = S.libItem;
-  return `<div class="packs-view lib-detail">
+  const { item, target, text, editing, editingIntro, raw } = S.libItem;
+  const isMarkdown = /\.md$/i.test(target || '');
+  const body = String(text || '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  const shown = isMarkdown && !raw && !editing ? `<div class="lib-md">${mdRender(body)}</div>` : `<pre class="lib-view">${esc(text || '（空文件）')}</pre>`;
+  return `<div class="packs-view lib-profile">
     <div class="packs-head"><h2>${esc(item.id)}</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
-    <div class="lib-detail-meta"><span>${LIB_KINDS[item.kind] || item.kind}</span><span class="mono">${esc(item.source || '资源库')}</span>${item.usedBy && item.usedBy.length ? `<span>用于 ${item.usedBy.map((u) => esc(u)).join('、')}</span>` : ''}</div>
-    <div class="lib-detail-body">
-      <div class="lib-detail-files">${item.files.map((f) => `<button type="button" class="${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">${esc(f)}</button>`).join('') || '<span class="attr-hint">没有文件</span>'}</div>
-      <div class="lib-detail-main">
-        <div class="lib-detail-toolbar"><span class="mono">${esc(target || '')}</span>${target ? `<button class="btn btn-ghost btn-small" type="button" data-lib-edit>${editing ? '取消编辑' : '编辑'}</button>` : ''}</div>
-        ${!target ? '<div class="attr-hint">选一个文件查看</div>' : editing
-          ? `<textarea id="lib-edit-text" class="input lib-edit" spellcheck="false">${esc(text)}</textarea><div class="row"><button class="btn btn-primary btn-small" type="button" data-lib-save>保存</button></div>`
-          : `<pre class="lib-view">${esc(text || '（空文件）')}</pre>`}
-      </div>
-    </div>
+    <div class="lib-detail-meta"><span>${LIB_KINDS[item.kind] || item.kind}</span><span class="mono">${esc(item.source || '资源库')}</span>${item.addedAt ? `<span>${esc(String(item.addedAt).slice(0, 10))} 导入</span>` : ''}${item.usedBy && item.usedBy.length ? `<span>用于 ${item.usedBy.map((u) => esc(u)).join('、')}</span>` : '<span>还没有被包使用</span>'}</div>
+    <section class="lib-profile-block">
+      <div class="lib-profile-head"><h3>介绍</h3>${editingIntro ? '' : '<button class="btn btn-ghost btn-small" type="button" data-lib-intro-edit>改介绍</button>'}</div>
+      ${editingIntro
+        ? `<textarea id="lib-intro-text" class="input lib-intro-edit" spellcheck="false">${esc(item.description || '')}</textarea><div class="row"><button class="btn btn-primary btn-small" type="button" data-lib-intro-save>保存介绍</button><button class="btn btn-ghost btn-small" type="button" data-lib-intro-cancel>取消</button></div>`
+        : `<p class="lib-intro">${item.description ? esc(item.description) : '这个资源还没有写介绍。'}</p>`}
+    </section>
+    <section class="lib-profile-block">
+      <div class="lib-profile-head"><h3>结构</h3><span class="section-note">${item.files.length} 个文件</span></div>
+      <div class="lib-structure">${groupLibraryFiles(item.files).map(([group, files]) => `<div class="lib-structure-group"><div class="lib-structure-label">${esc(group)}</div>${files.map((f) => `<button type="button" class="${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">${esc(group === '文件' ? f : f.slice(group.length))}</button>`).join('')}</div>`).join('') || '<div class="attr-hint">没有文件</div>'}</div>
+    </section>
+    <section class="lib-profile-block">
+      <div class="lib-profile-head"><h3>内容</h3><div class="lib-profile-tools"><span class="mono">${esc(target || '')}</span>${isMarkdown && !editing ? `<button class="btn btn-ghost btn-small" type="button" data-lib-view>${raw ? '预览' : '源码'}</button>` : ''}${target ? `<button class="btn btn-ghost btn-small" type="button" data-lib-edit>${editing ? '取消编辑' : '编辑文件'}</button>` : ''}</div></div>
+      ${!target ? '<div class="attr-hint">选一个文件查看</div>' : editing
+        ? `<textarea id="lib-edit-text" class="input lib-edit" spellcheck="false">${esc(text)}</textarea><div class="row"><button class="btn btn-primary btn-small" type="button" data-lib-save>保存文件</button></div>`
+        : shown}
+    </section>
   </div>`;
 }
 
@@ -478,7 +499,7 @@ async function openLibraryItem(kind, id, path) {
     const file = await api(`/api/library/file?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}&path=${encodeURIComponent(target)}`);
     text = file.data.ok ? file.data.text : '';
   }
-  S.libItem = { kind, id, item, target, text, editing: false };
+  S.libItem = { kind, id, item, target, text, editing: false, editingIntro: false, raw: false };
   S.sheetOpen = true;
   const sheet = document.querySelector('#sheet');
   sheet.hidden = false;
@@ -1376,6 +1397,31 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const libFile = event.target.closest('[data-lib-file]');
   if (libFile && S.libItem) {
     await openLibraryItem(S.libItem.kind, S.libItem.id, libFile.dataset.libFile);
+    return;
+  }
+  if (event.target.closest('[data-lib-view]') && S.libItem) {
+    S.libItem.raw = !S.libItem.raw;
+    document.querySelector('#sheet-panel').innerHTML = libItemSheet();
+    return;
+  }
+  if (event.target.closest('[data-lib-intro-edit]') && S.libItem) {
+    S.libItem.editingIntro = true;
+    document.querySelector('#sheet-panel').innerHTML = libItemSheet();
+    document.querySelector('#lib-intro-text')?.focus();
+    return;
+  }
+  if (event.target.closest('[data-lib-intro-cancel]') && S.libItem) {
+    S.libItem.editingIntro = false;
+    document.querySelector('#sheet-panel').innerHTML = libItemSheet();
+    return;
+  }
+  if (event.target.closest('[data-lib-intro-save]') && S.libItem) {
+    const description = document.querySelector('#lib-intro-text').value;
+    const { data } = await api('/api/library/description', { method: 'POST', body: JSON.stringify({ kind: S.libItem.kind, id: S.libItem.id, description }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '保存失败', true); return; }
+    await refresh();
+    await openLibraryItem(S.libItem.kind, S.libItem.id, S.libItem.target);
+    toast('介绍已保存');
     return;
   }
   if (event.target.closest('[data-lib-edit]') && S.libItem) {
