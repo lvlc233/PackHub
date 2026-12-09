@@ -4,29 +4,30 @@
  */
 
 :root {
-  --canvas: #f4f2ee;
-  --chrome: #e8e3db;
-  --chrome-2: #ddd7cd;
-  --raised: #fbf9f5;
-  --hairline: #d9d3c9;
-  --hairline-strong: #c4bcae;
+  --canvas: #f7f5f0;
+  --surface: #fbfaf6;
+  --chrome: #f0ede6;
+  --chrome-2: #e7e3da;
+  --raised: #fdfcf9;
+  --hairline: #e2ddd2;
+  --hairline-strong: #c9c2b4;
 
-  --ink: #17181b;
-  --ink-2: #3f4249;
-  --ink-3: #6b6f77;
-  --ink-4: #9a9ea5;
+  --ink: #141414;
+  --ink-2: #3c3c3c;
+  --ink-3: #6d6d6d;
+  --ink-4: #a1a1a1;
 
-  --action: #191a1d;
+  --action: #141414;
   --action-hover: #000;
-  --select: #ece9e4;
+  --select: #ece8e0;
 
   --ok: #2f6b4f;
   --warn: #8a5c00;
   --danger: #a13d2f;
-  --focus: #2f6ee0;
+  --focus: #1e5bd6;
 
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --mono: "SF Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
 
   --s1: 4px;
   --s2: 8px;
@@ -36,9 +37,9 @@
   --s6: 32px;
   --s7: 48px;
 
-  --radius: 12px;
-  --radius-sm: 8px;
-  --shadow-pop: 0 24px 60px -24px rgba(23, 24, 27, .38), 0 2px 8px rgba(23, 24, 27, .06);
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow-pop: 0 24px 60px -24px rgba(20, 20, 20, .32), 0 2px 8px rgba(20, 20, 20, .05);
 }
 
 * { box-sizing: border-box; }
@@ -641,3 +642,39 @@ body.home-mode .packs-btn { display: none; }
 .lib-meta { font-size: 11px; color: var(--ink-3); }
 .lib-source { font-size: 10px; color: var(--ink-4); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-card-actions { display: flex; gap: 4px; align-items: center; }
+
+/* ===== v4：瑞士编辑风 + 苹果克制 ===== */
+body { font-size: 15px; line-height: 1.6; }
+.topbar { background: var(--surface); border-bottom: 1px solid var(--hairline); padding: 0 22px; gap: 14px; }
+.wordmark { font-size: 14px; letter-spacing: -.01em; }
+.pages { margin-left: 18px; gap: 18px; }
+.pages button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 1px; font-size: 13px; color: var(--ink-3); }
+.pages button.on { background: transparent; color: var(--ink); border-bottom-color: var(--ink); }
+.pages button:hover { color: var(--ink); }
+.packs-btn { border-color: var(--hairline); background: transparent; color: var(--ink-3); }
+.ver-chip { background: transparent; border-color: transparent; color: var(--ink-3); font-family: var(--mono); font-size: 12px; padding: 3px 6px; }
+.ver-chip:hover { border-color: var(--hairline); color: var(--ink); }
+.sidebar { background: var(--surface); border-right: 1px solid var(--hairline); }
+.tree-node { font-size: 13px; border-radius: 4px; }
+.tree-node.selected { background: var(--chrome); }
+.page { max-width: 880px; padding: 64px 56px 72px; }
+.hero h1 { font-size: 46px; letter-spacing: -.035em; font-weight: 640; }
+.hero .tagline { font-size: 17px; color: var(--ink-2); }
+.home { max-width: 1040px; padding: 96px 56px 72px; gap: 72px; }
+.home-hero h1 { font-size: 68px; letter-spacing: -.045em; font-weight: 640; margin-bottom: 14px; }
+.home-hero .tagline { font-size: 18px; color: var(--ink-2); }
+.home-grid { grid-template-columns: 1fr; gap: 0; border-top: 1px solid var(--hairline); }
+.home-pack { border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; background: transparent; padding: 18px 6px; }
+.home-pack:hover { background: var(--chrome); box-shadow: 0 0 0 14px var(--chrome); }
+.home-pack-title { font-size: 16px; }
+.section-head h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+.row { border-radius: 0; border-bottom: 1px solid var(--hairline); padding: 11px 6px; }
+.row:hover { background: var(--chrome); }
+.status-row { padding: 9px 4px; }
+.lib-card { border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; background: transparent; padding: 13px 6px; }
+.lib-card:hover { background: var(--chrome); box-shadow: 0 0 0 14px var(--chrome); }
+.lib-board { gap: 0; border-top: 1px solid var(--hairline); }
+.import-view { padding: 40px 44px; }
+.sheet-panel { border-radius: 12px; }
+.compare-head { padding: 16px 44px; }
+.compare-body { padding: 20px 44px; }

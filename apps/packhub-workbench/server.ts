@@ -5,7 +5,7 @@
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
@@ -148,6 +148,34 @@ function describeSource(abs: string): string {
 }
 
 function libraryMetaFile(): string { return join(LIBRARY, '.packhub-library.json'); }
+function fetchRemoteSource(raw: string): { dir: string; cleanup: () => void } {
+  const tmp = mkdtempSync(join(tmpdir(), 'packhub-library-'));
+  const cleanup = () => { try { rmSync(tmp, { recursive: true, force: true }); } catch { /* 已清理 */ } };
+  if (raw.startsWith('npm:')) {
+    const spec = raw.slice(4).trim();
+    if (!/^[a-z0-9@/._-]+$/i.test(spec)) throw new Error('npm 包名不合法');
+    const npmArgs = ['pack', spec, '--pack-destination', tmp];
+    if (process.platform === 'win32') {
+      const npmBin = join(dirname(process.execPath), 'npm.cmd');
+      execFileSync(process.env.ComSpec ?? 'cmd.exe', ['/c', npmBin, ...npmArgs], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 });
+    } else {
+      execFileSync('npm', npmArgs, { stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 });
+    }
+    const tgz = readdirSync(tmp).find((f) => f.endsWith('.tgz'));
+    if (!tgz) throw new Error('npm pack 没有产出');
+    execFileSync('tar', ['-xzf', join(tmp, tgz), '-C', tmp], { stdio: ['ignore', 'pipe', 'pipe'] });
+    return { dir: join(tmp, 'package'), cleanup };
+  }
+  const url = raw.startsWith('github:')
+    ? `https://github.com/${raw.slice(7).replace(/^\/+/, '')}.git`
+    : raw.startsWith('git+')
+      ? raw.slice(4)
+      : raw;
+  if (!/^https?:\/\//.test(url) && !/^git@/.test(url)) throw new Error('只支持 npm:包名、github:owner/repo 或 https 地址');
+  const target = join(tmp, 'repo');
+  execFileSync('git', ['clone', '--depth', '1', url, target], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 });
+  return { dir: target, cleanup };
+}
 function readLibraryMeta(): Record<string, { source?: string; addedAt?: string }> {
   try { return JSON.parse(readFileSync(libraryMetaFile(), 'utf8')); } catch { return {}; }
 }
@@ -584,25 +612,50 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { ok: true, items: scanLibrary() }); return; }
     if (url.pathname === '/api/library/add' && req.method === 'POST') {
       const input = await body(req);
-      const source = resolve(String(input.path ?? ''));
-      if (!existsSync(source)) return fail(res, 400, 'library-source', '这个路径不存在');
-      const inspected = inspectSource(LIBRARY, source);
-      const proposal = inspected.proposal;
-      if (!proposal) return fail(res, 400, 'library-add', inspected.issues[0]?.message || '认不出这个资源');
-      const ext = statSync(source).isDirectory() ? '' : extname(source);
-      const rel = proposal.kind === 'skill' ? `skills/${proposal.id}`
-        : proposal.kind === 'command' ? `commands/${proposal.id}`
-          : proposal.kind === 'doc' ? `docs/${proposal.id}.md`
-            : `config/${proposal.id}${ext}`;
-      const dest = join(LIBRARY, rel);
-      if (existsSync(dest)) return fail(res, 409, 'library-exists', '资源库里已经有同名资源');
-      mkdirSync(dirname(dest), { recursive: true });
-      cpSync(source, dest, { recursive: true });
-      const meta = readLibraryMeta();
-      meta[`${proposal.kind}:${proposal.id}`] = { source, addedAt: new Date().toISOString() };
-      writeLibraryMeta(meta);
-      json(res, 200, { ok: true, item: { kind: proposal.kind, id: proposal.id, path: dest } });
-      return;
+      const raw = String(input.source ?? input.path ?? '').trim();
+      let source = resolve(raw);
+      let origin = raw;
+      let cleanup = () => { /* 本地源不用清理 */ };
+      if (raw.startsWith('npm:') || raw.startsWith('github:') || raw.startsWith('git+') || /^https?:\/\//.test(raw)) {
+        try {
+          const fetched = fetchRemoteSource(raw);
+          source = fetched.dir;
+          origin = raw;
+          cleanup = fetched.cleanup;
+        } catch (err) {
+          return fail(res, 400, 'library-fetch', `取不到这个来源：${(err as Error).message}`);
+        }
+      } else if (!existsSync(source)) {
+        return fail(res, 400, 'library-source', '这个路径不存在');
+      }
+      try {
+        const inspected = inspectSource(LIBRARY, source);
+        const proposal = inspected.proposal;
+        if (!proposal) return fail(res, 400, 'library-add', inspected.issues[0]?.message || '认不出这个资源');
+        let itemId = proposal.id;
+        if (raw.startsWith('npm:')) {
+          try {
+            const pkg = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8')) as { name?: string };
+            if (pkg.name) itemId = slug(String(pkg.name).split('/').pop() ?? itemId);
+          } catch { /* 没有 package.json 就用目录名 */ }
+        }
+        const ext = statSync(source).isDirectory() ? '' : extname(source);
+        const rel = proposal.kind === 'skill' ? `skills/${itemId}`
+          : proposal.kind === 'command' ? `commands/${itemId}`
+            : proposal.kind === 'doc' ? `docs/${itemId}.md`
+              : `config/${itemId}${ext}`;
+        const dest = join(LIBRARY, rel);
+        if (existsSync(dest)) return fail(res, 409, 'library-exists', '资源库里已经有同名资源');
+        mkdirSync(dirname(dest), { recursive: true });
+        cpSync(source, dest, { recursive: true });
+        const meta = readLibraryMeta();
+        meta[`${proposal.kind}:${itemId}`] = { source: origin, addedAt: new Date().toISOString() };
+        writeLibraryMeta(meta);
+        json(res, 200, { ok: true, item: { kind: proposal.kind, id: itemId, path: dest } });
+        return;
+      } finally {
+        cleanup();
+      }
     }
     if (url.pathname === '/api/library/remove' && req.method === 'POST') {
       const input = await body(req);

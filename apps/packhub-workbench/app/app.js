@@ -1293,7 +1293,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-lib-add-go]')) {
     const path = (document.querySelector('#lib-add-path').value || '').trim();
     if (!path) return toast('先填路径', true);
-    const { data } = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ path }) });
+    const { data } = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ source: path }) });
     if (!data.ok) { toast(data.issues?.[0]?.message || '添加失败', true); return; }
     closeImport();
     await refresh('已加入资源库');
