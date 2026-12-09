@@ -1052,6 +1052,45 @@ async function runWay(kind) {
   }
 }
 
+function packSimpleView() {
+  const state = S.dirty ? '有改动未构建' : (S.built ? `v${S.built.version} 已构建` : '未构建');
+  const rows = S.parts.map((part) => {
+    const needs = (part.needs || []).filter((id) => partOf(id));
+    return `<div class="ps-row">
+      <div class="ps-kind">${esc(ROLE[part.kind] || part.kind)}</div>
+      <div class="ps-res">
+        <strong>${esc(part.id)}</strong>
+        <p>${esc(triggerOf(part) || '没有说明')}</p>
+        ${needs.length ? `<span class="ps-needs">需要 ${needs.map((id) => esc(id)).join('、')}</span>` : ''}
+      </div>
+      <div class="ps-row-actions">
+        <button type="button" data-res-edit="${esc(part.id)}">编辑</button>
+        <button type="button" data-res-remove="${esc(part.id)}">移除</button>
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="pack-simple">
+    <header class="ps-head">
+      <h1 data-edit-title tabindex="0" role="button">${esc(S.pack.title || S.pack.name)}</h1>
+      <p class="ps-about" data-edit-about tabindex="0" role="button">${esc(S.pack.about || '还没有一句话说明')}</p>
+      <div class="ps-meta">
+        <button class="ver-chip" type="button" data-versions>v${esc(S.pack.version)}</button>
+        <span class="ps-state">${esc(state)}</span>
+        <span class="ps-name mono">${esc(S.pack.name)}</span>
+        <button class="btn btn-primary btn-small" type="button" data-publish>发布</button>
+      </div>
+    </header>
+    <div class="ps-bar">
+      <button class="btn btn-primary" type="button" data-add-drawer>添加资源</button>
+      <button class="btn btn-ghost" type="button" data-simple-build>构建</button>
+      <button class="btn btn-ghost" type="button" data-simple-check>检查</button>
+    </div>
+    ${S.runway ? `<div class="ps-result"><strong>${esc(S.runway.title)}</strong>${S.runway.lines.map((line) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
+    ${rows ? `<div class="ps-list">${rows}</div>` : `<div class="ps-empty"><h2>还没有资源</h2><button class="btn btn-primary" type="button" data-add-drawer>添加第一个资源</button></div>`}
+    ${S.addDrawer ? addResourceDrawer() : ''}
+  </div>`;
+}
+
 function renderCanvas() {
   if (S.open) { $('#canvas-body').innerHTML = S.originOn ? originView() : (S.compareOn ? compareView() : focusView()); return; }
   if (S.page === 'home') { $('#canvas-body').innerHTML = homePage(); return; }
@@ -1064,8 +1103,7 @@ function renderCanvas() {
     return;
   }
   if (S.page === 'versions') { S.page = 'edit'; }
-  $('#canvas-body').innerHTML = assemblyView();
-  requestAnimationFrame(() => { drawEdges(); });
+  $('#canvas-body').innerHTML = packSimpleView();
 }
 
 async function loadStatus() {
@@ -1850,6 +1888,17 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     return;
   }
   if (event.target.closest('[data-trial]')) { if (S.trial) stopTrial(); else startTrial(); return; }
+  const resEdit = event.target.closest('[data-res-edit]');
+  if (resEdit) { await openPart(resEdit.dataset.resEdit); return; }
+  const resRemove = event.target.closest('[data-res-remove]');
+  if (resRemove) {
+    if (S.parts.length <= 1) { toast('包里至少要留一个资源；先加新的，再移除这个'); return; }
+    const id = resRemove.dataset.resRemove;
+    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上；依赖它的资源会断开。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, resRemove);
+    return;
+  }
+  if (event.target.closest('[data-simple-build]')) { await runWay('build'); return; }
+  if (event.target.closest('[data-simple-check]')) { await runWay('check'); return; }
   const nodeMore = event.target.closest('[data-node-more]');
   if (nodeMore) {
     const id = nodeMore.dataset.nodeMore;
