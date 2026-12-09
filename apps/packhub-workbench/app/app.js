@@ -477,7 +477,7 @@ function prettyText(text, file) {
 }
 
 function resourceView() {
-  const { item, target, text, editing, view, command } = S.libItem;
+  const { item, target, text, command } = S.libItem;
   const files = orderedFiles(item);
   const isMarkdown = /\.md$/i.test(target || '');
   let body = String(text || '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
@@ -489,19 +489,13 @@ function resourceView() {
   const source = item.source && item.source !== '资源库' ? item.source : (item.path || '本机');
   const backLabel = S.libReturn === 'pack' ? '← 包' : '← 资源库';
   const desc = String(item.description || '').trim();
-  const entry = files.find((f) => fileRole(f) === '入口');
-  const sourceView = view === 'source' || !isMarkdown;
   const readmeText = S.libItem.readmeText || '';
   let readmeBody = String(readmeText).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
   readmeBody = readmeBody.replace(/^\s*#\s+([^\n]+)\n+/, (all, heading) => (heading.trim().toLowerCase() === String(item.id).toLowerCase() ? '' : all));
-  if (desc && readmeBody.trim().startsWith(desc)) readmeBody = readmeBody.trim().slice(desc.length).trim();
-  const stage = editing
-    ? `<textarea id="lib-edit-text" class="resource-editor" spellcheck="false">${esc(text)}</textarea>
-       <div class="stage-actions"><button class="btn btn-primary btn-small" type="button" data-lib-save>保存文件</button></div>`
-    : sourceView
-      ? `${command && readmeBody.trim() ? `<section class="stage-section"><h3>说明</h3><article class="resource-doc">${mdRender(readmeBody)}</article></section>` : ''}
-         <section class="stage-section"><h3>${command ? '入口代码' : '内容'}</h3><pre class="resource-code">${esc(prettyText(text, target) || '（空文件）')}</pre></section>`
-      : `<article class="resource-doc">${when ? `<section class="resource-when"><h2>什么时候用</h2><p>${esc(when[1].trim())}</p></section>` : ''}${mdRender(body)}</article>`;
+  const showLead = !!desc && !(command && readmeBody.trim());
+  const content = isMarkdown
+    ? `<article class="resource-doc">${when ? `<section class="resource-when"><h2>什么时候用</h2><p>${esc(when[1].trim())}</p></section>` : ''}${mdRender(body)}</article>`
+    : `<pre class="resource-code">${esc(prettyText(text, target) || '（空文件）')}</pre>`;
   return `<div class="resource-page">
     <header class="resource-head">
       <div class="resource-kicker">
@@ -515,48 +509,37 @@ function resourceView() {
           <button class="resource-remove" type="button" data-lib-remove="${esc(item.id)}" data-lib-kind="${esc(item.kind)}">从资源库移除</button>
         </div>
       </div>
-      ${desc ? `<p class="resource-lead">${esc(desc)}</p>` : ''}
+      ${showLead ? `<p class="resource-lead">${esc(desc)}</p>` : ''}
     </header>
-    <div class="resource-layout">
-      <section class="resource-stage">
-        <div class="stage-bar">
-          <div class="stage-file"><span class="mono">${esc(target || '没有文件')}</span><span class="stage-role">${esc(fileRole(target))}</span></div>
-          <div class="stage-tools">
-            ${isMarkdown ? `<div class="stage-modes"><button type="button" class="${sourceView ? '' : 'on'}" data-lib-mode="preview">预览</button><button type="button" class="${sourceView ? 'on' : ''}" data-lib-mode="source">源码</button></div>` : ''}
-            ${target ? `<button class="stage-edit" type="button" data-lib-edit>${editing ? '取消编辑' : '编辑'}</button>` : ''}
-          </div>
-        </div>
-        <div class="stage-body">
-          ${command ? `<div class="stage-facts">
+    <div class="resource-body">
+      <main class="resource-content">
+        <div class="content-bar"><span class="mono">${esc(target || '没有文件')}</span><span class="content-role">${esc(fileRole(target))}</span></div>
+        <div class="content-scroll">
+          ${command ? `<div class="content-facts">
             <div><span>命令</span><b class="mono">${esc(command.name)}</b></div>
             <div><span>入口</span><b class="mono">${esc(target)}</b></div>
             <div><span>文件</span><b>${files.length}</b></div>
           </div>` : ''}
-          ${stage}
+          ${command && readmeBody ? `<section class="content-section"><h2>说明</h2><article class="resource-doc">${mdRender(readmeBody)}</article></section>` : ''}
+          <section class="content-section">${command ? '<h2>入口代码</h2>' : ''}${content}</section>
         </div>
-        ${files.length ? `<div class="stage-foot"><span>${files.length} 个文件</span>${entry ? `<span>入口 ${esc(entry)}</span>` : ''}</div>` : ''}
-      </section>
-      <aside class="resource-rail">
-        <div class="rail-block">
-          <div class="rail-head">来源</div>
-          <div class="rail-value mono" title="${esc(source)}">${esc(source)}</div>
-          ${item.addedAt ? `<div class="rail-head">导入</div><div class="rail-value">${esc(String(item.addedAt).slice(0, 10))}</div>` : ''}
-        </div>
-        <div class="rail-block">
-          <div class="rail-head">在用的包</div>
-          ${used.length ? `<div class="use-list">${used.map((u) => `<button class="use-chip" type="button" data-open-pack="${esc(u.name)}">${esc(u.title)}</button>`).join('')}</div>` : '<div class="rail-value">还没有被包使用</div>'}
-        </div>
+      </main>
+      <aside class="resource-spec">
+        <section class="spec-block">
+          <h2>文件</h2>
+          ${files.map((f) => `<button type="button" class="spec-file ${f === target ? 'on' : ''}" data-lib-file="${esc(f)}"><span class="spec-file-name">${esc(f)}</span><span class="spec-file-role">${esc(fileRole(f) || '文件')}</span></button>`).join('')}
+        </section>
+        <section class="spec-block">
+          <h2>来源</h2>
+          <div class="spec-value mono" title="${esc(source)}">${esc(source)}</div>
+          ${item.addedAt ? `<h2>导入</h2><div class="spec-value">${esc(String(item.addedAt).slice(0, 10))}</div>` : ''}
+        </section>
+        <section class="spec-block">
+          <h2>在用的包</h2>
+          ${used.length ? `<div class="use-list">${used.map((u) => `<button class="use-chip" type="button" data-open-pack="${esc(u.name)}">${esc(u.title)}</button>`).join('')}</div>` : '<div class="spec-value">还没有被包使用</div>'}
+        </section>
       </aside>
     </div>
-    ${files.length ? `<section class="resource-files">
-      <div class="files-head"><h2>文件构成</h2><span>${files.length} 个文件</span></div>
-      <div class="files-grid">
-        ${files.map((f) => `<button type="button" class="file-card ${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">
-          <span class="file-card-name mono">${esc(f)}</span>
-          <span class="file-card-role">${esc(fileRole(f) || '文件')}</span>
-        </button>`).join('')}
-      </div>
-    </section>` : ''}
   </div>`;
 }
 
@@ -584,7 +567,7 @@ async function openLibraryItem(kind, id, path) {
     } catch { /* 没有可读的 package.json 就不展示命令信息 */ }
   }
   const prev = S.libItem ? `${S.libItem.kind}:${S.libItem.id}` : '';
-  S.libItem = { kind, id, item, target, text, command, readmeFile, readmeText, editing: false, view: 'preview' };
+  S.libItem = { kind, id, item, target, text, command, readmeFile, readmeText };
   S.page = 'resource';
   if (S.routeReady && prev !== `${kind}:${id}`) history.pushState(null, '', currentRoute());
   render();
@@ -1541,13 +1524,6 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     render();
     return;
   }
-  const libMode = event.target.closest('[data-lib-mode]');
-  if (libMode && S.libItem) {
-    S.libItem.view = libMode.dataset.libMode;
-    S.libItem.editing = false;
-    render();
-    return;
-  }
   const libOpen = event.target.closest('[data-lib-open]');
   if (libOpen && !event.target.closest('[data-lib-add],[data-lib-remove]')) {
     const raw = libOpen.dataset.libOpen;
@@ -1559,44 +1535,6 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const libFile = event.target.closest('[data-lib-file]');
   if (libFile && S.libItem) {
     await openLibraryItem(S.libItem.kind, S.libItem.id, libFile.dataset.libFile);
-    return;
-  }
-  if (event.target.closest('[data-lib-view]') && S.libItem) {
-    S.libItem.raw = !S.libItem.raw;
-    render();
-    return;
-  }
-  if (event.target.closest('[data-lib-intro-edit]') && S.libItem) {
-    S.libItem.editingIntro = true;
-    render();
-    document.querySelector('#lib-intro-text')?.focus();
-    return;
-  }
-  if (event.target.closest('[data-lib-intro-cancel]') && S.libItem) {
-    S.libItem.editingIntro = false;
-    render();
-    return;
-  }
-  if (event.target.closest('[data-lib-intro-save]') && S.libItem) {
-    const description = document.querySelector('#lib-intro-text').value;
-    const { data } = await api('/api/library/description', { method: 'POST', body: JSON.stringify({ kind: S.libItem.kind, id: S.libItem.id, description }) });
-    if (!data.ok) { toast(data.issues?.[0]?.message || '保存失败', true); return; }
-    await refresh();
-    await openLibraryItem(S.libItem.kind, S.libItem.id, S.libItem.target);
-    toast('介绍已保存');
-    return;
-  }
-  if (event.target.closest('[data-lib-edit]') && S.libItem) {
-    S.libItem.editing = !S.libItem.editing;
-    render();
-    return;
-  }
-  if (event.target.closest('[data-lib-save]') && S.libItem) {
-    const text = document.querySelector('#lib-edit-text').value;
-    const { data } = await api('/api/library/file', { method: 'POST', body: JSON.stringify({ kind: S.libItem.kind, id: S.libItem.id, path: S.libItem.target, text }) });
-    if (!data.ok) { toast(data.issues?.[0]?.message || '保存失败', true); return; }
-    await openLibraryItem(S.libItem.kind, S.libItem.id, S.libItem.target);
-    toast('已保存');
     return;
   }
   const libRemove = event.target.closest('[data-lib-remove]');
