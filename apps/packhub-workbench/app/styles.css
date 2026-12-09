@@ -1065,3 +1065,11 @@ body.pack-mode .canvas { padding: 0; overflow: auto; }
 .ps-result strong { color: var(--ink); }
 .ps-empty { padding: 48px 0; display: grid; justify-items: start; gap: 12px; }
 .ps-empty h2 { margin: 0; font-size: 18px; }
+.ps-exp { display: grid; gap: 8px; }
+.ps-exp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ps-exp-head h2 { margin: 0; font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+.ps-exp-head span { font-size: 11px; color: var(--ink-4); }
+.ps-exp-text { width: 100%; min-height: 170px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--raised); padding: 16px; font-size: 14px; line-height: 1.7; color: var(--ink); resize: vertical; outline: 0; }
+.ps-exp-text:focus { border-color: var(--hairline-strong); }
+.ps-exp-foot { display: flex; align-items: center; gap: 12px; }
+.ps-exp-status { font-size: 11px; color: var(--ink-3); }

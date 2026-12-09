@@ -17,6 +17,7 @@
         "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$" },
         "title": { "type": "string", "maxLength": 80 },
         "description": { "type": "string", "maxLength": 600 },
+        "experience": { "type": "string", "maxLength": 4000 },
         "license": { "type": "string" },
         "homepage": { "type": "string", "format": "uri" },
         "keywords": {

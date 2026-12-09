@@ -26,7 +26,7 @@ export {
 export { importV0, type ImportResult } from './import.ts';
 export { planIntent, verifyIntent, type PreviewOptions, type PreviewResult, type VerifyIntentResult } from './preview.ts';
 export { updateIntent, type UpdateIntentResult } from './intent-store.ts';
-export { newPack, addPart, wirePart, removePart, editPart, removeEdit, explainPack, describeEdit, type NewPackOptions, type AddPartOptions, type EditPartOptions, type RemovePartOptions, type RemoveEditOptions, type MutationResult, type ExplainResult } from './scaffold.ts';
+export { newPack, addPart, wirePart, removePart, setExperience, editPart, removeEdit, explainPack, describeEdit, type NewPackOptions, type AddPartOptions, type EditPartOptions, type RemovePartOptions, type SetExperienceOptions, type RemoveEditOptions, type MutationResult, type ExplainResult } from './scaffold.ts';
 export {
   ingest,
   ingestScan,

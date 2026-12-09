@@ -259,6 +259,26 @@ export function removePart(opts: RemovePartOptions): MutationResult {
   return { ok: true, issues: [], notices: [], wrote: true };
 }
 
+export interface SetExperienceOptions {
+  dir: string;
+  text: string;
+}
+
+export function setExperience(opts: SetExperienceOptions): MutationResult {
+  const dir = resolve(opts.dir);
+  const file = join(dir, 'pack.yaml');
+  if (!existsSync(file)) return { ok: false, issues: [missing()], notices: [], wrote: false };
+  const doc = parseDocument(readFileSync(file, 'utf8'));
+  const text = String(opts.text ?? '').trim();
+  if (text) doc.set('experience', text);
+  else doc.delete('experience');
+  const next = String(doc);
+  const issues = validate(dir, next);
+  if (issues.some((i) => i.severity === 'error')) return { ok: false, issues, notices: [], wrote: false };
+  writeFileSync(file, next, 'utf8');
+  return { ok: true, issues: [], notices: [], wrote: true };
+}
+
 export interface ExplainResult {
   ok: boolean;
   issues: AuthorIssue[];

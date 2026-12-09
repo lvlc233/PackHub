@@ -11,6 +11,7 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node
 import {
   addPart,
   removePart,
+  setExperience,
   build,
   checkPack,
   compileIntent,
@@ -483,7 +484,7 @@ function state() {
       about: intent.about ?? intent.pack.description ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
       license: intent.pack.license ?? '', homepage: intent.pack.homepage ?? '', keywords: intent.pack.keywords ?? [],
     },
-    parts, edits: intent.edits ?? [], built, dirty, preview: preview(), nodes,
+    parts, edits: intent.edits ?? [], built, dirty, experience: intent.experience ?? '', preview: preview(), nodes,
     remotes: (intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
     issues: loaded.issues.errors,
   };
@@ -1135,6 +1136,17 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/part/remove' && req.method === 'POST') {
       const input = await body(req);
       const result = removePart({ dir: packDir, id: String(input.id ?? '') });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
+      return;
+    }
+    if (url.pathname === '/api/experience' && req.method === 'GET') {
+      const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+      json(res, 200, { ok: true, text: loaded.intent.experience ?? '' });
+      return;
+    }
+    if (url.pathname === '/api/experience' && req.method === 'POST') {
+      const input = await body(req);
+      const result = setExperience({ dir: packDir, text: String(input.text ?? '') });
       json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }

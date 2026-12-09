@@ -8,7 +8,7 @@ import { AUTHOR_API_VERSION, PART_KINDS } from './types.ts';
 import type { Intent, IntentCheck, IntentCommand, IntentDataDir, IntentEdit, IntentPart, IntentPack } from './types.ts';
 import { IssueList } from './errors.ts';
 
-const TOP_KEYS = new Set(['apiVersion', 'pack', 'about', 'parts', 'data', 'checks', 'edits']);
+const TOP_KEYS = new Set(['apiVersion', 'pack', 'about', 'experience', 'parts', 'data', 'checks', 'edits']);
 const PACK_KEYS = new Set([
   'name', 'version', 'title', 'description', 'license', 'visibility', 'keywords', 'authors', 'homepage',
 ]);
@@ -176,6 +176,9 @@ function validate(doc: Document.Parsed, file: string, raw: string, lc: LineCount
     }
   }
 
+  if (data.experience !== undefined && typeof data.experience !== 'string') {
+    issues.error({ code: 'shape', file, line: lineOf('experience'), field: 'experience', message: 'experience 要写文本' });
+  }
   if (data.about !== undefined && typeof data.about !== 'string') {
     const hint = isObject(data.about) ? '：以 {{ 开头的文本要加引号（YAML 会把开头的 { 当作对象）' : '';
     issues.error({ code: 'shape', file, line: lineOf('about'), field: 'about', message: `about 要写文本或 ./文件路径${hint}` });
@@ -526,6 +529,7 @@ function toIntent(data: Record<string, unknown>): Intent {
       ...(pack.homepage !== undefined ? { homepage: pack.homepage } : {}),
     },
     ...(typeof data.about === 'string' ? { about: data.about } : {}),
+    ...(typeof data.experience === 'string' ? { experience: data.experience } : {}),
     parts: (data.parts as IntentPart[] | undefined) ?? [],
     ...(Array.isArray(data.data) ? { data: data.data as IntentDataDir[] } : {}),
     ...(Array.isArray(data.checks) ? { checks: data.checks as IntentCheck[] } : {}),

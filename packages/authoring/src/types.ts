@@ -82,6 +82,8 @@ export interface Intent {
   apiVersion: typeof AUTHOR_API_VERSION;
   pack: IntentPack;
   about?: string;
+  /** 作者写下的体验：这个包要让人/agent 经历什么 */
+  experience?: string;
   parts: IntentPart[];
   data?: IntentDataDir[];
   checks?: IntentCheck[];

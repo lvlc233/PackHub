@@ -396,6 +396,7 @@ function toManifest(
       version: intent.pack.version,
       ...(intent.pack.title ? { title: intent.pack.title } : {}),
       ...(about || intent.pack.description ? { description: about ?? intent.pack.description } : {}),
+      ...(intent.experience ? { experience: intent.experience } : {}),
       ...(intent.pack.license ? { license: intent.pack.license } : {}),
       ...(intent.pack.visibility ? { visibility: intent.pack.visibility } : {}),
       ...(intent.pack.keywords ? { keywords: intent.pack.keywords } : {}),
