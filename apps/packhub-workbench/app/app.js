@@ -16,6 +16,7 @@ const S = {
   expandedParts: new Set(),
   library: [],
   highlightLib: '',
+  packView: 'capability',
   addDrawer: false,
   drawerQuery: '',
   sideTab: 'library',
@@ -794,6 +795,114 @@ function addResourceDrawer() {
   </aside>`;
 }
 
+function packGraph() {
+  const parts = S.parts || [];
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  const depth = new Map();
+  const visiting = new Set();
+  let cycle = null;
+  const visit = (id, stack) => {
+    if (depth.has(id)) return depth.get(id);
+    if (visiting.has(id)) { cycle = [...stack.slice(stack.indexOf(id)), id]; return 0; }
+    visiting.add(id);
+    const part = byId.get(id);
+    const needs = (part?.needs || []).filter((n) => byId.has(n));
+    const values = needs.map((n) => visit(n, [...stack, id]));
+    visiting.delete(id);
+    const value = values.length ? Math.max(...values) + 1 : 0;
+    depth.set(id, value);
+    return value;
+  };
+  parts.forEach((p) => visit(p.id, []));
+  const columns = new Map();
+  for (const part of parts) {
+    const d = depth.get(part.id) || 0;
+    const list = columns.get(d) || [];
+    list.push(part);
+    columns.set(d, list);
+  }
+  const cardW = 230;
+  const cardH = 96;
+  const gapX = 96;
+  const gapY = 24;
+  const pad = 28;
+  const positions = new Map();
+  let maxRows = 0;
+  for (const [d, list] of [...columns.entries()].sort(([a], [b]) => a - b)) {
+    maxRows = Math.max(maxRows, list.length);
+    list.forEach((part, index) => {
+      positions.set(part.id, { x: pad + d * (cardW + gapX), y: pad + index * (cardH + gapY) });
+    });
+  }
+  const edges = [];
+  for (const part of parts) {
+    for (const need of part.needs || []) {
+      if (!positions.has(need)) continue;
+      const from = positions.get(need);
+      const to = positions.get(part.id);
+      edges.push({ from, to, key: `${need}->${part.id}` });
+    }
+  }
+  const width = pad * 2 + Math.max(0, columns.size - 1) * (cardW + gapX) + cardW;
+  const height = pad * 2 + Math.max(1, maxRows) * (cardH + gapY) - gapY;
+  return { parts, positions, edges, width, height, columns, cycle, cardW, cardH };
+}
+
+function capabilityView() {
+  const graph = packGraph();
+  const layers = [...graph.columns.entries()].sort(([a], [b]) => a - b);
+  const edges = graph.edges.map((edge) => {
+    const x1 = edge.from.x + graph.cardW;
+    const y1 = edge.from.y + graph.cardH / 2;
+    const x2 = edge.to.x;
+    const y2 = edge.to.y + graph.cardH / 2;
+    const mid = (x1 + x2) / 2;
+    return `<path d="M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}" class="cap-edge" marker-end="url(#cap-arrow)" />`;
+  }).join('');
+  return `<div class="page cap-page">
+    <div class="hero">
+      <h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
+      <p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
+      <div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div>
+    </div>
+    <div class="cap-toolbar">
+      <div class="cap-views"><button class="on" type="button" data-pack-view="capability">能力</button><button type="button" data-pack-view="files">文件</button></div>
+      <button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button>
+    </div>
+    ${graph.parts.length ? `<div class="cap-layout">
+      <div class="cap-scroll"><section class="cap-canvas" style="width:${graph.width}px;height:${graph.height}px">
+        <svg class="cap-lines" width="${graph.width}" height="${graph.height}" aria-hidden="true">
+          <defs><marker id="cap-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--ink-4)"></path></marker></defs>
+          ${edges}
+        </svg>
+        ${graph.parts.map((part) => {
+          const pos = graph.positions.get(part.id);
+          const needs = (part.needs || []).filter((n) => partOf(n));
+          return `<button class="cap-card" type="button" data-part="${esc(part.id)}" style="left:${pos.x}px;top:${pos.y}px">
+            <span class="cap-kind">${esc(ROLE[part.kind] || part.kind)}</span>
+            <span class="cap-id">${esc(part.id)}</span>
+            ${needs.length ? `<span class="cap-needs">需要 ${needs.map((n) => esc(n)).join('、')}</span>` : '<span class="cap-needs muted">不依赖其他资源</span>'}
+          </button>`;
+        }).join('')}
+      </section></div>
+      <aside class="cap-side">
+        <section class="section">
+          <div class="section-head"><h2>动线</h2><span class="section-note">agent 从哪进、经过什么</span></div>
+          <ol class="cap-flow">${layers.map(([d, list]) => `<li><span>第 ${d + 1} 层</span>${list.map((p) => esc(p.id)).join('、')}</li>`).join('')}</ol>
+        </section>
+        <section class="section">
+          <div class="section-head"><h2>核心循环</h2><span class="section-note">依赖是否成环</span></div>
+          <div class="cap-loop">${graph.cycle ? `发现循环：${graph.cycle.map((id) => esc(id)).join(' → ')}` : '没有循环依赖'}</div>
+        </section>
+        <section class="section">
+          <div class="section-head"><h2>状态</h2><span class="section-note">能不能发</span></div>
+          <div class="status-grid" id="status-body">检查中…</div>
+        </section>
+      </aside>
+    </div>` : '<div class="cap-empty">这个包还没有资源。先添加一个，能力图才会出现。</div>'}
+  </div>${S.addDrawer ? addResourceDrawer() : ''}`;
+}
+
 function renderCanvas() {
   if (S.open) { $('#canvas-body').innerHTML = S.originOn ? originView() : (S.compareOn ? compareView() : focusView()); return; }
   if (S.page === 'home') { $('#canvas-body').innerHTML = homePage(); return; }
@@ -806,11 +915,16 @@ function renderCanvas() {
     return;
   }
   if (S.page === 'versions') { S.page = 'edit'; }
+  if (S.packView === 'capability') { $('#canvas-body').innerHTML = capabilityView(); requestAnimationFrame(loadStatus); return; }
   $('#canvas-body').innerHTML = `<div class="page pack-page">
     <div class="hero">
 <h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
 <p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
 <div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div>
+    </div>
+    <div class="cap-toolbar">
+      <div class="cap-views"><button type="button" data-pack-view="capability">能力</button><button class="on" type="button" data-pack-view="files">文件</button></div>
+      <button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button>
     </div>
     <div class="pack-columns">
       <main class="pack-main">
@@ -1612,6 +1726,8 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     if (added.length === 1) await openLibraryItem(added[0].kind, added[0].id);
     return;
   }
+  const packViewBtn = event.target.closest('[data-pack-view]');
+  if (packViewBtn) { S.packView = packViewBtn.dataset.packView; render(); return; }
   if (event.target.closest('[data-add-drawer]')) { S.addDrawer = !S.addDrawer; render(); return; }
   if (event.target.closest('[data-drawer-close]')) { S.addDrawer = false; render(); return; }
   if (event.target.closest('[data-import-open]')) { S.addDrawer = false; openImport(); return; }
