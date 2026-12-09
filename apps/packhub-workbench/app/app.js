@@ -237,28 +237,59 @@ function mdRender(text) {
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\*([^*]+)\*/g, '<em>$1</em>')
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (match, label, href) => /^(https?:|mailto:|#|\/|\.\/)/.test(href) ? `<a href="${href}" rel="noreferrer">${label}</a>` : label);
-  const blocks = String(text).split(/\n{2,}/);
-  return blocks.map((block) => {
-    const lines = block.split('\n');
-    if (/^```/.test(lines[0])) {
-const body = lines.slice(1, -1).join('\n');
-return `<pre><code>${esc(body)}</code></pre>`;
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+  let html = '';
+  let para = [];
+  let list = null;
+  let fence = null;
+  const flushPara = () => {
+    if (!para.length) return;
+    html += `<p>${inline(esc(para.join(' ')))}</p>`;
+    para = [];
+  };
+  const flushList = () => {
+    if (!list) return;
+    html += `<${list.type}>${list.items.map((item) => `<li>${inline(esc(item))}</li>`).join('')}</${list.type}>`;
+    list = null;
+  };
+  for (const line of lines) {
+    if (fence !== null) {
+      if (/^```/.test(line)) { html += `<pre><code>${esc(fence.join('\n'))}</code></pre>`; fence = null; }
+      else fence.push(line);
+      continue;
     }
-    if (/^#{1,6}\s/.test(lines[0])) {
-const level = lines[0].match(/^#+/)[0].length;
-return `<h${level}>${inline(esc(lines[0].replace(/^#+\s*/, '')))}</h${level}>`;
+    if (/^```/.test(line)) { flushPara(); flushList(); fence = []; continue; }
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (heading) {
+      flushPara(); flushList();
+      const level = heading[1].length;
+      html += `<h${level}>${inline(esc(heading[2]))}</h${level}>`;
+      continue;
     }
-    if (/^>\s?/.test(lines[0])) {
-return `<blockquote>${inline(esc(lines.map((l) => l.replace(/^>\s?/, '')).join('\n')))}</blockquote>`;
+    if (/^\s*[-*]\s+/.test(line)) {
+      flushPara();
+      if (!list || list.type !== 'ul') { flushList(); list = { type: 'ul', items: [] }; }
+      list.items.push(line.replace(/^\s*[-*]\s+/, ''));
+      continue;
     }
-    if (lines.every((l) => /^\s*[-*]\s/.test(l))) {
-return `<ul>${lines.map((l) => `<li>${inline(esc(l.replace(/^\s*[-*]\s/, '')))}</li>`).join('')}</ul>`;
+    if (/^\s*\d+\.\s+/.test(line)) {
+      flushPara();
+      if (!list || list.type !== 'ol') { flushList(); list = { type: 'ol', items: [] }; }
+      list.items.push(line.replace(/^\s*\d+\.\s+/, ''));
+      continue;
     }
-    if (lines.every((l) => /^\s*\d+\.\s/.test(l))) {
-return `<ol>${lines.map((l) => `<li>${inline(esc(l.replace(/^\s*\d+\.\s/, '')))}</li>`).join('')}</ol>`;
+    if (/^>\s?/.test(line)) {
+      flushPara(); flushList();
+      html += `<blockquote>${inline(esc(line.replace(/^>\s?/, '')))}</blockquote>`;
+      continue;
     }
-    return `<p>${inline(esc(block))}</p>`;
-  }).join('');
+    if (/^\s*$/.test(line)) { flushPara(); flushList(); continue; }
+    flushList();
+    para.push(line.trim());
+  }
+  flushPara(); flushList();
+  if (fence !== null) html += `<pre><code>${esc(fence.join('\n'))}</code></pre>`;
+  return html;
 }
 
 function editorShell(opts) {
@@ -493,13 +524,16 @@ function buildFileTree(files) {
 
 function renderFileTree(node, prefix, target, depth) {
   let html = '';
+  const files = [...node.files].sort((a, b) => a.name.localeCompare(b.name));
+  const entries = files.filter((file) => fileRole(file.path) === '入口');
+  const rest = files.filter((file) => fileRole(file.path) !== '入口');
+  const fileHtml = (file) => `<button type="button" class="tree-file ${file.path === target ? 'on' : ''}" style="padding-left:${10 + depth * 14}px" data-lib-file="${esc(file.path)}"><span class="tree-file-name">${esc(file.name)}</span><span class="tree-role">${esc(fileRole(file.path))}</span></button>`;
+  html += entries.map(fileHtml).join('');
   for (const [name, child] of [...node.dirs.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     html += `<div class="tree-dir" style="padding-left:${10 + depth * 14}px">${esc(name)}/</div>`;
     html += renderFileTree(child, `${prefix}${name}/`, target, depth + 1);
   }
-  for (const file of [...node.files].sort((a, b) => a.name.localeCompare(b.name))) {
-    html += `<button type="button" class="tree-file ${file.path === target ? 'on' : ''}" style="padding-left:${10 + depth * 14}px" data-lib-file="${esc(file.path)}"><span class="tree-file-name">${esc(file.name)}</span><span class="tree-role">${esc(fileRole(file.path))}</span></button>`;
-  }
+  html += rest.map(fileHtml).join('');
   return html;
 }
 
@@ -564,7 +598,7 @@ function resourceView() {
   </div>`;
 }
 
-async function openLibraryItem(kind, id, path) {
+async function openLibraryItem(kind, id, path, asSheet) {
   const scroll = document.querySelector('.canvas')?.scrollTop ?? 0;
   const entry = await api(`/api/library/item?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
   if (!entry.data.ok) { toast(entry.data.issues?.[0]?.message || '打不开这个资源', true); return false; }
@@ -589,7 +623,13 @@ async function openLibraryItem(kind, id, path) {
   }
   const prev = S.libItem ? `${S.libItem.kind}:${S.libItem.id}` : '';
   S.libItem = { kind, id, item, target, text, command, readmeFile, readmeText };
-  S.page = 'resource';
+  if (asSheet) {
+    S.page = 'library';
+    S.libSheet = true;
+  } else {
+    S.page = 'resource';
+    S.libSheet = false;
+  }
   if (S.routeReady && prev !== `${kind}:${id}`) history.pushState(null, '', currentRoute());
   render();
   requestAnimationFrame(() => { const c = document.querySelector('.canvas'); if (c) c.scrollTop = scroll; });
@@ -743,7 +783,13 @@ function renderCanvas() {
   if (S.open) { $('#canvas-body').innerHTML = S.originOn ? originView() : (S.compareOn ? compareView() : focusView()); return; }
   if (S.page === 'home') { $('#canvas-body').innerHTML = homePage(); return; }
   if (S.page === 'resource' && S.libItem) { $('#canvas-body').innerHTML = resourceView(); return; }
-  if (S.page === 'library') { $('#canvas-body').innerHTML = libraryPage(); return; }
+  if (S.page === 'library') {
+    $('#canvas-body').innerHTML = libraryPage();
+    if (S.libSheet && S.libItem) {
+      $('#canvas-body').innerHTML += `<div class="resource-sheet">${resourceView()}<button class="sheet-close" type="button" data-sheet-close aria-label="关闭">×</button></div>`;
+    }
+    return;
+  }
   if (S.page === 'versions') { $('#canvas-body').innerHTML = versionsPage(); loadVersions(); return; }
   $('#canvas-body').innerHTML = `<div class="page">
     <div class="hero">
@@ -1557,6 +1603,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     if (failed.length) toast(failed.slice(0, 2).join('；'), true);
     return;
   }
+  if (event.target.closest('[data-sheet-close]')) { S.libSheet = false; S.libItem = null; render(); return; }
   const crumb = event.target.closest('[data-crumb]');
   if (crumb) {
     S.libItem = null;
@@ -1578,7 +1625,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const raw = libOpen.dataset.libOpen;
     const at = raw.indexOf(':');
     S.libReturn = S.fromHome ? 'library' : 'pack';
-    await openLibraryItem(raw.slice(0, at), raw.slice(at + 1));
+    await openLibraryItem(raw.slice(0, at), raw.slice(at + 1), undefined, S.fromHome);
     return;
   }
   const libFile = event.target.closest('[data-lib-file]');
