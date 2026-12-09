@@ -17,6 +17,7 @@ const S = {
   library: [],
   highlightLib: '',
   packView: 'capability',
+  trial: null,
   addDrawer: false,
   drawerQuery: '',
   sideTab: 'library',
@@ -795,6 +796,39 @@ function addResourceDrawer() {
   </aside>`;
 }
 
+let trialTimer = null;
+
+function trialOrder() {
+  const graph = packGraph();
+  return [...graph.columns.entries()]
+    .sort(([a], [b]) => a - b)
+    .flatMap(([, list]) => list.map((part) => part.id));
+}
+
+function startTrial() {
+  stopTrial();
+  const order = trialOrder();
+  if (!order.length) return;
+  S.trial = { order, index: 0 };
+  render();
+  trialTimer = setTimeout(trialStep, 700);
+}
+
+function trialStep() {
+  if (!S.trial) return;
+  S.trial.index += 1;
+  if (S.trial.index >= S.trial.order.length) { S.trial.done = true; render(); return; }
+  render();
+  trialTimer = setTimeout(trialStep, 700);
+}
+
+function stopTrial() {
+  if (trialTimer) clearTimeout(trialTimer);
+  trialTimer = null;
+  S.trial = null;
+  render();
+}
+
 function packGraph() {
   const parts = S.parts || [];
   const byId = new Map(parts.map((p) => [p.id, p]));
@@ -867,7 +901,7 @@ function capabilityView() {
     </div>
     <div class="cap-toolbar">
       <div class="cap-views"><button class="on" type="button" data-pack-view="capability">能力</button><button type="button" data-pack-view="files">文件</button></div>
-      <button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button>
+      <div class="cap-actions"><button class="btn btn-ghost btn-small" type="button" data-trial>${S.trial ? '停止' : '试跑'}</button><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
     </div>
     ${graph.parts.length ? `<div class="cap-layout">
       <div class="cap-scroll"><section class="cap-canvas" style="width:${graph.width}px;height:${graph.height}px">
@@ -878,7 +912,9 @@ function capabilityView() {
         ${graph.parts.map((part) => {
           const pos = graph.positions.get(part.id);
           const needs = (part.needs || []).filter((n) => partOf(n));
-          return `<button class="cap-card" type="button" data-part="${esc(part.id)}" style="left:${pos.x}px;top:${pos.y}px">
+          const trialIndex = S.trial ? S.trial.order.indexOf(part.id) : -1;
+          const trialClass = S.trial && trialIndex === S.trial.index ? 'trial-active' : (S.trial && trialIndex >= 0 && trialIndex < S.trial.index ? 'trial-done' : '');
+          return `<button class="cap-card ${trialClass}" type="button" data-part="${esc(part.id)}" style="left:${pos.x}px;top:${pos.y}px">
             <span class="cap-kind">${esc(ROLE[part.kind] || part.kind)}</span>
             <span class="cap-id">${esc(part.id)}</span>
             ${needs.length ? `<span class="cap-needs">需要 ${needs.map((n) => esc(n)).join('、')}</span>` : '<span class="cap-needs muted">不依赖其他资源</span>'}
@@ -886,6 +922,10 @@ function capabilityView() {
         }).join('')}
       </section></div>
       <aside class="cap-side">
+        ${S.trial ? `<section class="section">
+          <div class="section-head"><h2>试跑</h2><span class="section-note">接线演练，不是真实执行</span></div>
+          <ol class="cap-flow">${S.trial.order.map((id, i) => `<li class="${i === S.trial.index ? 'on' : ''}">${i + 1}. ${esc(id)}${i < S.trial.index ? ' ✓' : ''}</li>`).join('')}</ol>
+        </section>` : ''}
         <section class="section">
           <div class="section-head"><h2>动线</h2><span class="section-note">agent 从哪进、经过什么</span></div>
           <ol class="cap-flow">${layers.map(([d, list]) => `<li><span>第 ${d + 1} 层</span>${list.map((p) => esc(p.id)).join('、')}</li>`).join('')}</ol>
@@ -1066,9 +1106,10 @@ function renderStatus() {
   } else if (S.page === 'home' || (S.page === 'library' && S.fromHome)) {
     main.innerHTML = '<strong id="pack-title">Pack Studio</strong>';
   } else {
+    const state = S.dirty ? '有改动未构建' : (S.built ? '已构建' : '未构建');
     main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong>
       <button class="ver-chip" type="button" data-versions title="版本记录">v${esc(S.pack.version)} ⌄</button>
-      <span class="meta">${esc(S.pack.name)} · ${esc(S.pack.visibility)}</span>`;
+      <span class="meta">${esc(S.pack.name)} · ${esc(S.pack.visibility)} · ${state}</span>`;
   }
 }
 
@@ -1726,6 +1767,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     if (added.length === 1) await openLibraryItem(added[0].kind, added[0].id);
     return;
   }
+  if (event.target.closest('[data-trial]')) { if (S.trial) stopTrial(); else startTrial(); return; }
   const packViewBtn = event.target.closest('[data-pack-view]');
   if (packViewBtn) { S.packView = packViewBtn.dataset.packView; render(); return; }
   if (event.target.closest('[data-add-drawer]')) { S.addDrawer = !S.addDrawer; render(); return; }
