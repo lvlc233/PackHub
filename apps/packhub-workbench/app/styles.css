@@ -953,3 +953,59 @@ body.resource-mode .canvas-body { height: 100%; }
   .resource-spec { border-left: 0; border-top: 1px solid var(--hairline); }
   .resource-title-row { flex-direction: column; align-items: flex-start; }
 }
+
+/* 装配面 */
+body.pack-mode .canvas { padding: 0; overflow: hidden; }
+body.pack-mode .canvas-body { height: 100%; }
+.assembly { height: 100%; display: grid; grid-template-rows: 52px minmax(0, 1fr) auto; background: var(--canvas); }
+.object-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 24px; border-bottom: 1px solid var(--hairline); }
+.obj-main { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.obj-main h1 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+.obj-about { font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.obj-meta { display: flex; align-items: center; gap: 12px; }
+.evidence { display: flex; gap: 3px; }
+.evidence i { width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--ink-4); }
+.evidence i.on { background: var(--ink); border-color: var(--ink); }
+.obj-name { font-size: 11px; color: var(--ink-3); }
+.assembly-bands { position: relative; display: grid; grid-template-columns: 1fr 1.15fr 1fr; min-height: 0; overflow: hidden; }
+.band { display: grid; grid-template-rows: auto 1fr; min-height: 0; border-right: 1px solid var(--hairline); }
+.band:last-child { border-right: 0; }
+.band header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 16px 8px; }
+.band header h2 { margin: 0; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+.band header span { font-size: 10px; color: var(--ink-4); }
+.band-body { padding: 8px 16px 16px; overflow: auto; display: grid; gap: 8px; align-content: start; }
+.band-empty { border: 1px dashed var(--hairline); border-radius: 8px; padding: 22px 12px; color: var(--ink-4); font-size: 12px; text-align: center; }
+.node { position: relative; z-index: 2; display: grid; gap: 4px; text-align: left; padding: 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--raised); cursor: pointer; }
+.node:hover { border-color: var(--hairline-strong); }
+.node-role { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.node-id { font-size: 15px; font-weight: 600; color: var(--ink); }
+.node-trigger { font-size: 11px; line-height: 1.45; color: var(--ink-3); }
+.node-trigger.empty { color: var(--ink-4); }
+.node-ports { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--ink-3); }
+.port-in i { font-style: normal; border: 1px solid var(--hairline); border-radius: 999px; padding: 0 5px; margin-right: 3px; }
+.port-in i.broken { border-color: var(--danger); color: var(--danger); }
+.node-foot { font-size: 9px; color: var(--ink-4); }
+.entry-node { background: var(--chrome); }
+.edge-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.edge { fill: none; stroke: var(--ink-4); stroke-width: 1.2; }
+.runway { border-top: 1px solid var(--hairline); background: var(--chrome); }
+.runway-bar { display: flex; align-items: center; gap: 16px; padding: 8px 20px; }
+.runway-toggle { border: 0; background: transparent; font-size: 12px; color: var(--ink-3); cursor: pointer; }
+.runway-actions { display: flex; gap: 8px; }
+.runway-actions button { border: 1px solid var(--hairline); background: var(--raised); border-radius: 999px; padding: 4px 12px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.runway-actions button:hover { border-color: var(--hairline-strong); color: var(--ink); }
+.runway-note { margin-left: auto; font-size: 11px; color: var(--ink-3); }
+.runway-panel { max-height: 220px; overflow: auto; padding: 0 20px 14px; display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.inspector { position: fixed; top: 56px; right: 0; bottom: 0; width: 380px; z-index: 35; background: var(--raised); border-left: 1px solid var(--hairline-strong); box-shadow: -24px 0 48px rgba(40, 36, 30, .08); padding: 22px 22px 48px; overflow: auto; }
+.insp-close { position: absolute; top: 12px; right: 14px; border: 0; background: transparent; font-size: 20px; color: var(--ink-3); cursor: pointer; }
+.insp-role { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+.inspector h2 { margin: 6px 0 4px; font-size: 24px; }
+.insp-trigger { margin: 0 0 18px; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+.insp-block { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--hairline); }
+.insp-block h3 { margin: 0; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+.need-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.need-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--hairline); border-radius: 999px; padding: 2px 8px; font-size: 11px; color: var(--ink-2); }
+.need-chip button { border: 0; background: transparent; color: var(--ink-3); cursor: pointer; padding: 0; }
+.insp-file { text-align: left; border: 0; background: transparent; color: var(--ink-2); font-size: 12px; padding: 3px 0; cursor: pointer; }
+.insp-file:hover { color: var(--ink); }
+.insp-path { font-size: 11px; color: var(--ink-3); }

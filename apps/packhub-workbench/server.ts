@@ -441,6 +441,8 @@ function state() {
   const provides = new Map((compiled.parts ?? []).map((p) => [p.id, p.tokens]));
   const parts = (intent.parts ?? []).map((part) => ({
     id: part.id ?? '', kind: part.kind, from: part.from, needs: part.needs ?? [],
+    ...(part.role ? { role: part.role } : {}),
+    ...(part.optional ? { optional: true } : {}),
     provides: provides.get(part.id ?? '') ?? [], files: filesFor(part.from),
     description: part.from.startsWith('./') ? describeSource(resolve(packDir, part.from)) : '',
     mode: part.from.startsWith('./') ? modeOf(part.id, part.from.slice(2)) : 'overlay',
@@ -1125,7 +1127,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/needs' && req.method === 'POST') {
       const input = await body(req);
       const needs = Array.isArray(input.needs) ? input.needs.map(String) : [];
-      const result = wirePart({ dir: packDir, consumer: String(input.part ?? ''), needs });
+      const result = wirePart({ dir: packDir, consumer: String(input.part ?? ''), needs, mode: input.mode === 'set' ? 'set' : 'merge' });
       json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }

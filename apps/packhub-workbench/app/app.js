@@ -18,6 +18,10 @@ const S = {
   highlightLib: '',
   packView: 'capability',
   trial: null,
+  selectedPart: '',
+  runway: null,
+  runwayOpen: false,
+  evidence: {},
   addDrawer: false,
   drawerQuery: '',
   sideTab: 'library',
@@ -123,6 +127,7 @@ function openPath() {
 function renderPackTree() {
   const roots = treeModel();
   const resList = S.parts.length ? `<div class="side-res"><div class="side-res-head"><span>资源</span><button type="button" data-add-drawer title="添加资源">+</button></div>${S.parts.map((p) => `<div class="side-res-row" data-part="${esc(p.id)}" tabindex="0" role="button"><span>${esc(p.id)}</span><i>${esc(ROLE[p.kind] || p.kind)}</i></div>`).join('')}</div>` : '';
+  if (S.page === 'edit' && !S.open) { $('#tree').innerHTML = resList || '<div class="sg-empty">还没有资源</div>'; return; }
   const lines = [];
   const current = openPath();
   const walk = (nodes, depth) => {
@@ -882,65 +887,166 @@ function packGraph() {
   return { parts, positions, edges, width, height, columns, cycle, cardW, cardH };
 }
 
-function capabilityView() {
-  const graph = packGraph();
-  const layers = [...graph.columns.entries()].sort(([a], [b]) => a - b);
-  const edges = graph.edges.map((edge) => {
-    const x1 = edge.from.x + graph.cardW;
-    const y1 = edge.from.y + graph.cardH / 2;
-    const x2 = edge.to.x;
-    const y2 = edge.to.y + graph.cardH / 2;
-    const mid = (x1 + x2) / 2;
-    return `<path d="M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}" class="cap-edge" marker-end="url(#cap-arrow)" />`;
-  }).join('');
-  return `<div class="page cap-page">
-    <div class="hero">
-      <h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
-      <p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
-      <div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div>
+function landingPath(part) {
+  if (part.kind === 'skill') return `.packhub/skills/${part.id}`;
+  if (part.kind === 'command') return `.packhub/commands/${part.id}`;
+  if (part.kind === 'doc') return `.packhub/docs/${part.id}.md`;
+  if (part.kind === 'config') return `.packhub/config/${part.id}`;
+  return `.packhub/${part.kind}/${part.id}`;
+}
+
+function triggerOf(part) {
+  return String(part.description || (part.commands && part.commands[0] && part.commands[0].usage) || '').trim();
+}
+
+function bandOf(part) {
+  if (part.kind === 'skill' || part.kind === 'command' || part.kind === 'mcp') return 'call';
+  return 'supply';
+}
+
+function nodeHtml(part, outgoing) {
+  const needs = (part.needs || []).filter((id) => partOf(id));
+  const broken = (part.needs || []).filter((id) => !partOf(id));
+  const trigger = triggerOf(part);
+  return `<button class="node" type="button" data-node-part="${esc(part.id)}">
+    <span class="node-role">${esc(ROLE[part.kind] || part.kind)}${part.optional ? ' · 可选' : ''}</span>
+    <span class="node-id">${esc(part.id)}</span>
+    <span class="node-trigger ${trigger ? '' : 'empty'}">${esc(trigger || '没有触发句')}</span>
+    <span class="node-ports">
+      <span class="port-in">${needs.length ? needs.map((id) => `<i>${esc(id)}</i>`).join('') : '<i class="muted">无入</i>'}${broken.map((id) => `<i class="broken">${esc(id)}</i>`).join('')}</span>
+      <span class="port-out">${outgoing ? `${outgoing} 出` : '空缰绳'}</span>
+    </span>
+    <span class="node-foot mono">${esc(landingPath(part))}</span>
+  </button>`;
+}
+
+function assemblyView() {
+  const call = S.parts.filter((p) => bandOf(p) === 'call');
+  const supply = S.parts.filter((p) => bandOf(p) === 'supply');
+  const outgoing = new Map();
+  for (const part of S.parts) for (const need of part.needs || []) outgoing.set(need, (outgoing.get(need) || 0) + 1);
+  const evidence = [
+    S.evidence && S.evidence.trial,
+    !!S.built,
+    S.evidence && S.evidence.check,
+    S.evidence && S.evidence.published,
+  ];
+  const selected = S.selectedPart ? partOf(S.selectedPart) : null;
+  const runway = S.runway;
+  return `<div class="assembly">
+    <div class="object-bar">
+      <div class="obj-main"><h1 data-edit-title tabindex="0" role="button">${esc(S.pack.title || S.pack.name)}</h1><span class="obj-about" data-edit-about tabindex="0" role="button">${esc(S.pack.about || '还没有一句话说明')}</span></div>
+      <div class="obj-meta">
+        <button class="ver-chip" type="button" data-versions>v${esc(S.pack.version)} ⌄</button>
+        <span class="evidence" title="证据阶梯">${evidence.map((on) => `<i class="${on ? 'on' : ''}"></i>`).join('')}</span>
+        <span class="obj-name mono">${esc(S.pack.name)}</span>
+        <button class="btn btn-primary btn-small" type="button" data-publish>发布</button>
+      </div>
     </div>
-    <div class="cap-toolbar">
-      <div class="cap-views"><button class="on" type="button" data-pack-view="capability">能力</button><button type="button" data-pack-view="files">文件</button></div>
-      <div class="cap-actions"><button class="btn btn-ghost btn-small" type="button" data-trial>${S.trial ? '停止' : '试跑'}</button><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
+    <div class="assembly-bands">
+      <svg class="edge-layer" data-edge-layer></svg>
+      <section class="band">
+        <header><h2>入口</h2><span>安装后写进 AGENTS.md</span></header>
+        <div class="band-body"><div class="node entry-node"><span class="node-role">托管块</span><span class="node-id">AGENTS.md</span><span class="node-trigger">${esc(S.pack.about || '写一句话，agent 睁开眼先读到它')}</span><span class="node-foot mono">.packhub/AGENTS.md</span></div></div>
+      </section>
+      <section class="band">
+        <header><h2>可调用</h2><span>技能 / 命令 / MCP</span></header>
+        <div class="band-body">${call.length ? call.map((p) => nodeHtml(p, outgoing.get(p.id) || 0)).join('') : '<div class="band-empty">空槽</div>'}</div>
+      </section>
+      <section class="band">
+        <header><h2>供给</h2><span>知识 / 提示词 / 配置</span></header>
+        <div class="band-body">${supply.length ? supply.map((p) => nodeHtml(p, outgoing.get(p.id) || 0)).join('') : '<div class="band-empty">空槽</div>'}</div>
+      </section>
     </div>
-    ${graph.parts.length ? `<div class="cap-layout">
-      <div class="cap-scroll"><section class="cap-canvas" style="width:${graph.width}px;height:${graph.height}px">
-        <svg class="cap-lines" width="${graph.width}" height="${graph.height}" aria-hidden="true">
-          <defs><marker id="cap-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--ink-4)"></path></marker></defs>
-          ${edges}
-        </svg>
-        ${graph.parts.map((part) => {
-          const pos = graph.positions.get(part.id);
-          const needs = (part.needs || []).filter((n) => partOf(n));
-          const trialIndex = S.trial ? S.trial.order.indexOf(part.id) : -1;
-          const trialClass = S.trial && trialIndex === S.trial.index ? 'trial-active' : (S.trial && trialIndex >= 0 && trialIndex < S.trial.index ? 'trial-done' : '');
-          return `<button class="cap-card ${trialClass}" type="button" data-part="${esc(part.id)}" style="left:${pos.x}px;top:${pos.y}px">
-            <span class="cap-kind">${esc(ROLE[part.kind] || part.kind)}</span>
-            <span class="cap-id">${esc(part.id)}</span>
-            ${needs.length ? `<span class="cap-needs">需要 ${needs.map((n) => esc(n)).join('、')}</span>` : '<span class="cap-needs muted">不依赖其他资源</span>'}
-          </button>`;
-        }).join('')}
-      </section></div>
-      <aside class="cap-side">
-        ${S.trial ? `<section class="section">
-          <div class="section-head"><h2>试跑</h2><span class="section-note">接线演练，不是真实执行</span></div>
-          <ol class="cap-flow">${S.trial.order.map((id, i) => `<li class="${i === S.trial.index ? 'on' : ''}">${i + 1}. ${esc(id)}${i < S.trial.index ? ' ✓' : ''}</li>`).join('')}</ol>
-        </section>` : ''}
-        <section class="section">
-          <div class="section-head"><h2>动线</h2><span class="section-note">agent 从哪进、经过什么</span></div>
-          <ol class="cap-flow">${layers.map(([d, list]) => `<li><span>第 ${d + 1} 层</span>${list.map((p) => esc(p.id)).join('、')}</li>`).join('')}</ol>
-        </section>
-        <section class="section">
-          <div class="section-head"><h2>核心循环</h2><span class="section-note">依赖是否成环</span></div>
-          <div class="cap-loop">${graph.cycle ? `发现循环：${graph.cycle.map((id) => esc(id)).join(' → ')}` : '没有循环依赖'}</div>
-        </section>
-        <section class="section">
-          <div class="section-head"><h2>状态</h2><span class="section-note">能不能发</span></div>
-          <div class="status-grid" id="status-body">检查中…</div>
-        </section>
-      </aside>
-    </div>` : '<div class="cap-empty">这个包还没有资源。先添加一个，能力图才会出现。</div>'}
-  </div>${S.addDrawer ? addResourceDrawer() : ''}`;
+    <div class="runway ${S.runwayOpen ? 'open' : ''}">
+      <div class="runway-bar">
+        <button class="runway-toggle" type="button" data-runway-toggle>${S.runwayOpen ? '收起跑道' : '跑道'}</button>
+        <div class="runway-actions"><button type="button" data-run="walk">走一遍</button><button type="button" data-run="build">装一次</button><button type="button" data-run="check">验一次</button></div>
+        <span class="runway-note">${runway ? esc(runway.title) : '演练不写盘 · 构建才写世界'}</span>
+      </div>
+      ${S.runwayOpen && runway ? `<div class="runway-panel">${runway.lines.map((line) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
+    </div>
+    ${selected ? `<aside class="inspector">
+      <button class="insp-close" type="button" data-insp-close>×</button>
+      <div class="insp-role">${esc(ROLE[selected.kind] || selected.kind)}</div>
+      <h2>${esc(selected.id)}</h2>
+      <p class="insp-trigger">${esc(triggerOf(selected) || '没有触发句')}</p>
+      <div class="insp-block"><h3>需要</h3>
+        <div class="need-list">${(selected.needs || []).length ? (selected.needs || []).map((id) => `<span class="need-chip">${esc(id)}<button type="button" data-need-remove="${esc(id)}" aria-label="删除">×</button></span>`).join('') : '<span class="muted">不依赖其他资源</span>'}</div>
+        <select class="input" data-need-add><option value="">加一个依赖…</option>${S.parts.filter((p) => p.id !== selected.id && !(selected.needs || []).includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)}</option>`).join('')}</select>
+      </div>
+      <div class="insp-block"><h3>文件</h3>${(selected.files || []).map((f) => `<button class="insp-file" type="button" data-insp-file="${esc(f)}">${esc(f)}</button>`).join('') || '<span class="muted">没有文件</span>'}</div>
+      <div class="insp-block"><h3>落地</h3><div class="mono insp-path">${esc(landingPath(selected))}</div></div>
+      <button class="btn btn-ghost btn-small" type="button" data-insp-open>打开编辑</button>
+    </aside>` : ''}
+    ${S.addDrawer ? addResourceDrawer() : ''}
+  </div>`;
+}
+
+function drawEdges() {
+  const layer = document.querySelector('[data-edge-layer]');
+  if (!layer) return;
+  const host = layer.parentElement;
+  const rect = host.getBoundingClientRect();
+  layer.setAttribute('width', String(rect.width));
+  layer.setAttribute('height', String(rect.height));
+  const nodes = new Map([...document.querySelectorAll('[data-node-part]')].map((el) => [el.dataset.nodePart, el.getBoundingClientRect()]));
+  let paths = '';
+  for (const part of S.parts) {
+    for (const need of part.needs || []) {
+      const a = nodes.get(need);
+      const b = nodes.get(part.id);
+      if (!a || !b) continue;
+      const x1 = a.right - rect.left;
+      const y1 = a.top + a.height / 2 - rect.top;
+      const x2 = b.left - rect.left;
+      const y2 = b.top + b.height / 2 - rect.top;
+      const mid = (x1 + x2) / 2;
+      paths += `<path d="M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}" class="edge" />`;
+    }
+  }
+  layer.innerHTML = `<defs><marker id="edge-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--ink-4)"></path></marker></defs>${paths}`;
+}
+
+async function runWay(kind) {
+  if (kind === 'walk') {
+    const order = trialOrder();
+    S.runway = {
+      title: `走一遍 · ${order.length} 步 · 演练不写盘`,
+      lines: order.map((id, i) => {
+        const part = partOf(id);
+        const needs = (part?.needs || []).filter((n) => partOf(n));
+        return `${i + 1}. ${id}${needs.length ? ` · 需要 ${needs.join('、')}` : ''}`;
+      }),
+    };
+    S.runwayOpen = true;
+    S.evidence = { ...S.evidence, trial: true };
+    render();
+    return;
+  }
+  if (kind === 'build') {
+    const { data } = await api('/api/build', { method: 'POST', body: '{}' });
+    S.runway = {
+      title: data.ok ? '装一次 · 成功' : '装一次 · 失败',
+      lines: data.ok
+        ? [`产物 ${data.artifact || ''}`, `版本 ${data.stamp?.version || ''}`]
+        : (data.issues || []).map((i) => i.message),
+    };
+    S.runwayOpen = true;
+    await refresh();
+    render();
+    return;
+  }
+  if (kind === 'check') {
+    const { data } = await api('/api/check', { method: 'POST', body: '{}' });
+    S.runway = {
+      title: data.ok ? '验一次 · 通过' : '验一次 · 有问题',
+      lines: data.ok ? ['所有宿主检查通过'] : (data.issues || []).map((i) => `${i.host || ''} ${i.message || ''}`),
+    };
+    S.runwayOpen = true;
+    S.evidence = { ...S.evidence, check: !!data.ok };
+    render();
+  }
 }
 
 function renderCanvas() {
@@ -955,37 +1061,8 @@ function renderCanvas() {
     return;
   }
   if (S.page === 'versions') { S.page = 'edit'; }
-  if (S.packView === 'capability') { $('#canvas-body').innerHTML = capabilityView(); requestAnimationFrame(loadStatus); return; }
-  $('#canvas-body').innerHTML = `<div class="page pack-page">
-    <div class="hero">
-<h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
-<p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
-<div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div>
-    </div>
-    <div class="cap-toolbar">
-      <div class="cap-views"><button type="button" data-pack-view="capability">能力</button><button class="on" type="button" data-pack-view="files">文件</button></div>
-      <button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button>
-    </div>
-    <div class="pack-columns">
-      <main class="pack-main">
-        <section class="section" data-drop="pack">
-<div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑</span><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
-<div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。从资源库拿一个。</div>'}</div>
-        </section>
-        ${plainFiles().length ? `<section class="section">
-<div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
-<div class="resources">${plainFiles().map((n) => `<div class="row" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>`).join('')}</div>
-        </section>` : ''}
-      </main>
-      <aside class="pack-side">
-        <section class="section">
-<div class="section-head"><h2>状态</h2><span class="section-note">能不能发</span></div>
-<div class="status-grid" id="status-body">检查中…</div>
-        </section>
-      </aside>
-    </div>
-  </div>${S.addDrawer ? addResourceDrawer() : ''}`;
-  requestAnimationFrame(loadStatus);
+  $('#canvas-body').innerHTML = assemblyView();
+  requestAnimationFrame(() => { drawEdges(); });
 }
 
 async function loadStatus() {
@@ -1132,11 +1209,13 @@ function render() {
   document.body.classList.toggle('editing-mode', !!S.open);
   document.body.classList.toggle('home-mode', (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) && !S.open);
   document.body.classList.toggle('resource-mode', S.page === 'resource' && !S.open);
+  document.body.classList.toggle('pack-mode', S.page === 'edit' && !S.open);
   const badge = document.querySelector('[data-open-count]');
   if (badge) badge.textContent = S.opened.length ? String(S.opened.length) : '';
   renderTree();
   renderRemotes();
   renderCanvas();
+  if (S.page === 'edit' && !S.open) requestAnimationFrame(drawEdges);
   renderStatus();
   mountEditor();
   mountResourceCode();
@@ -1768,6 +1847,24 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     return;
   }
   if (event.target.closest('[data-trial]')) { if (S.trial) stopTrial(); else startTrial(); return; }
+  const nodeEl = event.target.closest('[data-node-part]');
+  if (nodeEl) { S.selectedPart = nodeEl.dataset.nodePart; render(); return; }
+  if (event.target.closest('[data-insp-close]')) { S.selectedPart = ''; render(); return; }
+  const needRemove = event.target.closest('[data-need-remove]');
+  if (needRemove && S.selectedPart) {
+    const part = partOf(S.selectedPart);
+    const needs = (part?.needs || []).filter((n) => n !== needRemove.dataset.needRemove);
+    const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: S.selectedPart, needs, mode: 'set' }) });
+    await refresh(data.ok ? '已断开' : (data.issues?.[0]?.message || '断开失败'));
+    render();
+    return;
+  }
+  const inspFile = event.target.closest('[data-insp-file]');
+  if (inspFile && S.selectedPart) { await openPartFile(S.selectedPart, inspFile.dataset.inspFile); return; }
+  if (event.target.closest('[data-insp-open]') && S.selectedPart) { await openPart(S.selectedPart); return; }
+  if (event.target.closest('[data-runway-toggle]')) { S.runwayOpen = !S.runwayOpen; render(); return; }
+  const runBtn = event.target.closest('[data-run]');
+  if (runBtn) { await runWay(runBtn.dataset.run); return; }
   const packViewBtn = event.target.closest('[data-pack-view]');
   if (packViewBtn) { S.packView = packViewBtn.dataset.packView; render(); return; }
   if (event.target.closest('[data-add-drawer]')) { S.addDrawer = !S.addDrawer; render(); return; }
@@ -2027,6 +2124,15 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', async (event) => {
   const target = event.target;
+  const needAdd = target.closest('[data-need-add]');
+  if (needAdd && target.value && S.selectedPart) {
+    const part = partOf(S.selectedPart);
+    const needs = [...new Set([...(part?.needs || []), target.value])];
+    const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: S.selectedPart, needs, mode: 'set' }) });
+    await refresh(data.ok ? '已接上' : (data.issues?.[0]?.message || '接线失败'));
+    render();
+    return;
+  }
   const roleEl = target.closest('[data-part-role]');
   if (roleEl) {
     const { data } = await api('/api/part', { method: 'POST', body: JSON.stringify({ id: roleEl.dataset.partRole, role: roleEl.value }) });

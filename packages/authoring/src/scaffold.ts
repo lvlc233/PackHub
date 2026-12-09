@@ -190,6 +190,7 @@ export interface WireOptions {
   dir: string;
   consumer: string;
   needs: string[];
+  mode?: 'merge' | 'set';
 }
 
 export function wirePart(opts: WireOptions): MutationResult {
@@ -206,7 +207,7 @@ export function wirePart(opts: WireOptions): MutationResult {
       found = true;
       const current = item.get('needs');
       const values = isSeq(current) ? current.items.map((n) => String(n)) : [];
-      const merged = [...new Set([...values, ...opts.needs])];
+      const merged = opts.mode === 'set' ? [...new Set(opts.needs)] : [...new Set([...values, ...opts.needs])];
       item.set('needs', merged);
     }
   }
