@@ -27,6 +27,7 @@ const S = {
   packs: [],
   sheetOpen: false,
   importQuery: '',
+  libFilter: 'all',
   compareOn: false,
   originOn: false,
   activeFile: '',
@@ -414,41 +415,54 @@ function importView() {
   </div>`;
 }
 
-function libraryBoard() {
+const LIB_KINDS = { skill: '技能', doc: '资料', command: '命令', config: '配置' };
+
+function libraryItems() {
   const q = String(S.importQuery || '').toLowerCase();
-  const items = (S.library || []).filter((i) => !q || i.id.toLowerCase().includes(q) || String(i.source || '').toLowerCase().includes(q));
-  if (!items.length) return '<div class="empty">资源库是空的。添加一个文件夹或文件。</div>';
-  const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
-  return groups.map(([kind, label]) => {
-    const list = items.filter((i) => i.kind === kind);
-    if (!list.length) return '';
-    return `<div class="lib-group"><div class="lib-head">${label} · ${list.length}</div>
-      ${list.map((i) => {
-        const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
-        return `<div class="lib-card">
-          <div class="lib-card-main">
-            <span class="lib-name">${esc(i.id)}</span>
-            <span class="lib-meta">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.map((u) => esc(u)).join('、')}` : '还没被任何包用'}</span>
-            <span class="lib-source mono" title="${esc(i.source || '')}">${esc(i.source || '资源库')}</span>
-          </div>
-          <div class="lib-card-actions">
-            <button class="btn btn-ghost btn-small" type="button" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '用进当前包'}</button>
-            <button class="btn btn-ghost btn-small" type="button" data-lib-remove="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">移除</button>
-          </div>
-        </div>`;
-      }).join('')}</div>`;
-  }).join('');
+  return (S.library || []).filter((i) => (S.libFilter === 'all' || i.kind === S.libFilter)
+    && (!q || i.id.toLowerCase().includes(q) || String(i.source || '').toLowerCase().includes(q)));
+}
+
+function libraryCards() {
+  const items = libraryItems();
+  if (!items.length) {
+    return `<div class="library-empty"><p>这里还没有资源。</p><button class="btn btn-primary" type="button" data-lib-add-open>添加资源</button><span>本机文件夹、npm 包或 GitHub 仓库都可以。</span></div>`;
+  }
+  return `<div class="library-grid">${items.map((i) => {
+    const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
+    const desc = String(i.description || '').replace(/^---\s*/, '').trim();
+    return `<article class="library-card">
+      <div class="library-card-top"><span class="library-kind">${LIB_KINDS[i.kind] || i.kind}</span><span class="library-used">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.length} 个包` : '未使用'}</span></div>
+      <h3 class="library-name">${esc(i.id)}</h3>
+      <p class="library-desc">${esc(desc || '没有说明')}</p>
+      <div class="library-card-foot">
+        <span class="library-source mono" title="${esc(i.source || '')}">${esc(i.source || '资源库')}</span>
+        <div class="library-actions">
+          <button class="btn btn-ghost btn-small" type="button" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '用进包'}</button>
+          <button class="btn btn-ghost btn-small" type="button" data-lib-remove="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">移除</button>
+        </div>
+      </div>
+    </article>`;
+  }).join('')}</div>`;
 }
 
 function libraryPage() {
   const entry = S.fromHome;
-  return `<div class="page">
-    <div class="hero">${entry ? '<div class="entry-back"><button class="btn btn-ghost btn-small" type="button" data-home>← 起点</button></div>' : ''}<h1>资源</h1><p class="tagline">${entry ? '这台机器上能拿到的资源。' : '包里的资源，和能拿到的资源。'}</p></div>
-    ${entry ? '' : `<section class="section"><div class="section-head"><h2>包内资源</h2><span class="section-note">${S.parts.length} 个</span></div>
-    <div class="resources">${resourceRows() || '<div class="empty">还没有资源。</div>'}</div></section>`}
-    <section class="section"><div class="section-head"><h2>资源库</h2><button class="btn btn-ghost btn-small" type="button" data-lib-add-open>添加资源</button></div>
-    <input id="import-search" class="input" type="search" placeholder="搜资源或来源" value="${esc(S.importQuery)}" />
-    <div class="lib-board">${libraryBoard()}</div></section></div>`;
+  const counts = (S.library || []).reduce((acc, i) => { acc[i.kind] = (acc[i.kind] || 0) + 1; return acc; }, {});
+  const filters = [['all', '全部', (S.library || []).length], ...Object.entries(LIB_KINDS).map(([k, label]) => [k, label, counts[k] || 0])];
+  return `<div class="library-page">
+    ${entry ? '<div class="entry-back"><button class="btn btn-ghost btn-small" type="button" data-home>← 起点</button></div>' : ''}
+    <header class="library-head">
+      <div><h1>资源库</h1><p class="tagline">${entry ? '这台机器上能拿到的资源。' : '这个包能用的资源，和这台机器上所有的资源。'}</p></div>
+      <button class="btn btn-primary" type="button" data-lib-add-open>添加资源</button>
+    </header>
+    ${entry ? '' : `<section class="library-pack"><span class="library-pack-label">当前包</span><div class="library-pack-row">${S.parts.length ? S.parts.map((p) => `<span class="library-pack-item">${esc(p.id)}<i>${LIB_KINDS[p.kind] || p.kind}</i></span>`).join('') : '<span class="library-pack-empty">还没有资源</span>'}</div></section>`}
+    <div class="library-tools">
+      <input id="import-search" class="input" type="search" placeholder="搜资源或来源" value="${esc(S.importQuery)}" />
+      <div class="library-filters">${filters.map(([k, label, n]) => `<button type="button" class="${S.libFilter === k ? 'on' : ''}" data-lib-filter="${k}">${label}<span>${n}</span></button>`).join('')}</div>
+    </div>
+    ${libraryCards()}
+  </div>`;
 }
 function versionsPage() {
   return `<div class="page"><div class="hero"><h1>版本</h1><p class="tagline">发布即打一个版本；这里是记录，也能回到某一版。</p></div>
@@ -1276,6 +1290,8 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     await refresh('已创建');
     return;
   }
+  const libFilter = event.target.closest('[data-lib-filter]');
+  if (libFilter) { S.libFilter = libFilter.dataset.libFilter; renderCanvas(); return; }
   if (event.target.closest('[data-import-any]')) { S.importKind = ''; S.importQuery = ''; openImport(); return; }
   if (event.target.closest('[data-lib-add-open]')) {
     S.sheetOpen = true;

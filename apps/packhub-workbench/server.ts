@@ -127,7 +127,7 @@ function describeSource(abs: string): string {
     try {
       if (!existsSync(file) || !statSync(file).isFile()) continue;
       const text = readFileSync(file, 'utf8');
-      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+      const fm = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text);
       if (fm) {
         const line = /^description:\s*(.+)$/m.exec(fm[1] ?? '');
         if (line) return line[1]!.trim();
