@@ -447,7 +447,7 @@ function importView() {
   </div>`;
 }
 
-const LIB_KINDS = { skill: '技能', doc: '资料', command: '命令', config: '配置' };
+const LIB_KINDS = { skill: '技能', doc: '资料', command: '命令', config: '配置', other: '其他' };
 
 function libraryItems() {
   const q = String(S.importQuery || '').toLowerCase();
@@ -663,13 +663,14 @@ async function importToPack(dir, kind, id) {
 function libraryPage() {
   const entry = S.fromHome;
   const counts = (S.library || []).reduce((acc, i) => { acc[i.kind] = (acc[i.kind] || 0) + 1; return acc; }, {});
-  const filters = [['all', '全部', (S.library || []).length], ...Object.entries(LIB_KINDS).map(([k, label]) => [k, label, counts[k] || 0])];
+  const kinds = [...new Set((S.library || []).map((i) => i.kind))].sort();
+  const filters = [['all', '全部', (S.library || []).length], ...kinds.map((k) => [k, LIB_KINDS[k] || k, counts[k] || 0])];
   const usedPacks = new Set((S.library || []).flatMap((i) => i.usedBy || [])).size;
   return `<div class="library-page">
     <aside class="library-rail">
       <h1>资源库</h1>
       <p class="tagline">${entry ? '这台机器上能拿到的资源。' : '这个包能用的资源，和这台机器上所有的资源。'}</p>
-      <button class="btn btn-primary library-add" type="button" data-lib-add-open>添加资源</button>
+      <button class="btn btn-primary library-add" type="button" data-lib-add-open>导入资源</button>
       <nav class="library-filters">${filters.map(([k, label, n]) => `<button type="button" class="${S.libFilter === k ? 'on' : ''}" data-lib-filter="${k}"><span class="filter-label">${label}</span><span class="filter-count">${n}</span></button>`).join('')}</nav>
       <div class="library-rail-meta">${(S.library || []).length} 个资源<br />${usedPacks} 个包在用</div>
     </aside>

@@ -218,6 +218,11 @@ function scanLibrary(): LibraryItem[] {
           items.push({ kind: 'command', id: slug(entry), path: abs, name: entry, description: describeSource(abs) });
           continue;
         }
+        const hasFiles = readdirSync(abs).some((child) => { try { return statSync(join(abs, child)).isFile(); } catch { return false; } });
+        if (hasFiles && depth > 0) {
+          items.push({ kind: 'other', id: slug(entry), path: abs, name: entry, description: describeSource(abs) });
+          continue;
+        }
         walk(abs, depth + 1);
         continue;
       }
