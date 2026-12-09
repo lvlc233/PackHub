@@ -461,7 +461,6 @@ function libraryCards() {
     return `<div class="library-empty"><p>这里还没有资源。</p><button class="btn btn-primary" type="button" data-lib-add-open>添加资源</button><span>本机文件夹、npm 包或 GitHub 仓库都可以。</span></div>`;
   }
   return `<div class="library-grid">${items.map((i) => {
-    const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
     const desc = String(i.description || '').replace(/^---\s*/, '').trim();
     return `<article class="library-card" data-lib-open="${esc(i.kind)}:${esc(i.id)}">
       <div class="library-card-top"><span class="library-kind">${LIB_KINDS[i.kind] || i.kind}</span><span class="library-used">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.length} 个包` : '未使用'}</span></div>
@@ -469,10 +468,7 @@ function libraryCards() {
       <p class="library-desc">${esc(desc || '没有说明')}</p>
       <div class="library-card-foot">
         <span class="library-source mono" title="${esc(i.source || '')}">${esc(i.source || '本机')}</span>
-        <div class="library-actions">
-          <button class="btn btn-ghost btn-small" type="button" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '在包里打开' : '用进包'}</button>
-          <button class="btn btn-ghost btn-small" type="button" data-lib-remove="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">从库移除</button>
-        </div>
+        <span class="library-open-hint">查看</span>
       </div>
     </article>`;
   }).join('')}
