@@ -686,11 +686,6 @@ function libraryPage() {
     </main>
   </div>`;
 }
-function versionsPage() {
-  return `<div class="page"><div class="hero"><h1>版本</h1><p class="tagline">发布即打一个版本；这里是记录，也能回到某一版。</p></div>
-    <section class="section"><div class="section-head"><h2>记录</h2><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div><div id="versions" class="versions">读版本…</div></section></div>`;
-}
-
 async function loadVersions() {
   const box = document.querySelector('#versions');
   if (!box) return;
@@ -810,25 +805,31 @@ function renderCanvas() {
     }
     return;
   }
-  if (S.page === 'versions') { $('#canvas-body').innerHTML = versionsPage(); loadVersions(); return; }
-  $('#canvas-body').innerHTML = `<div class="page">
+  if (S.page === 'versions') { S.page = 'edit'; }
+  $('#canvas-body').innerHTML = `<div class="page pack-page">
     <div class="hero">
 <h1 data-edit-title tabindex="0" role="button" title="改包名">${esc(S.pack.title || S.pack.name)}</h1>
 <p class="tagline" data-edit-about tabindex="0" role="button" title="改一句话说明">${esc(S.pack.about || '还没有一句话说明。点这里写一句。')}</p>
-<div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">v${esc(S.pack.version)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div>
+<div class="meta-line"><span class="chip">${esc(S.pack.visibility)}</span><span class="chip">${S.parts.length} 个资源</span><span class="chip mono">pal install ${esc(S.pack.name)}</span><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div>
     </div>
-    <section class="section">
-<div class="section-head"><h2>状态</h2><span class="section-note">能不能发，按真实检查</span></div>
-<div class="status-grid" id="status-body">检查中…</div>
-    </section>
-    <section class="section" data-drop="pack">
+    <div class="pack-columns">
+      <main class="pack-main">
+        <section class="section" data-drop="pack">
 <div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑</span><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
 <div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。从资源库拿一个。</div>'}</div>
-    </section>
-    ${plainFiles().length ? `<section class="section">
+        </section>
+        ${plainFiles().length ? `<section class="section">
 <div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
 <div class="resources">${plainFiles().map((n) => `<div class="row" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>`).join('')}</div>
-    </section>` : ''}
+        </section>` : ''}
+      </main>
+      <aside class="pack-side">
+        <section class="section">
+<div class="section-head"><h2>状态</h2><span class="section-note">能不能发</span></div>
+<div class="status-grid" id="status-body">检查中…</div>
+        </section>
+      </aside>
+    </div>
   </div>${S.addDrawer ? addResourceDrawer() : ''}`;
   requestAnimationFrame(loadStatus);
 }
@@ -957,10 +958,6 @@ function renderStatus() {
   }
 }
 
-function syncNav() {
-  const key = S.page === 'library' ? 'library' : S.page === 'versions' ? 'versions' : 'edit';
-  document.querySelectorAll('.pages [data-page]').forEach((el) => el.classList.toggle('on', el.dataset.page === key));
-}
 let codePreview = null;
 function destroyCodePreview() {
   if (codePreview) { codePreview.destroy(); codePreview = null; }
@@ -986,7 +983,6 @@ function render() {
   renderRemotes();
   renderCanvas();
   renderStatus();
-  syncNav();
   mountEditor();
   mountResourceCode();
   syncHash('replace');
@@ -1296,15 +1292,6 @@ document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
   if (event.target.closest('[data-home]')) { if (S.open) await leaveEditor(); if (location.hash === '#/' || !location.hash) { S.page = 'home'; S.fromHome = false; render(); } else location.hash = '#/'; return; }
   if (event.target.closest('[data-home-library]')) { if (S.open) await leaveEditor(); if (location.hash === '#/library') { S.page = 'library'; S.fromHome = true; render(); } else location.hash = '#/library'; return; }
-  const pageBtn = event.target.closest('[data-page]');
-  if (pageBtn) {
-    if (S.open) await leaveEditor();
-    S.page = pageBtn.dataset.page;
-    S.fromHome = false;
-    document.querySelectorAll('[data-page]').forEach((el) => el.classList.toggle('on', el.dataset.page === S.page));
-    render();
-    return;
-  }
   if (event.target.id === 'sheet') { closeImport(); return; }
   const libRow = event.target.closest('[data-lib-kind]');
   if (libRow && libRow.dataset.inPack) { await openPart(libRow.dataset.libId || libRow.dataset.libAdd); return; }
@@ -1979,8 +1966,8 @@ async function applyRoute() {
       return;
     }
     if (segments[3] === 'resources') { location.hash = '#/library'; return; }
-    const tab = segments[3];
-    S.page = tab === 'versions' ? 'versions' : 'edit';
+    if (segments[3] === 'versions') { location.hash = `#/p/${name}`; return; }
+    S.page = 'edit';
     render();
     return;
   }
