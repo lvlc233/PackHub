@@ -787,17 +787,24 @@ function homePage() {
 function addResourceDrawer() {
   const q = String(S.drawerQuery || '').toLowerCase();
   const items = (S.library || []).filter((i) => !q || i.id.toLowerCase().includes(q) || String(i.description || '').toLowerCase().includes(q));
+  const groups = new Map();
+  for (const item of items) {
+    const list = groups.get(item.kind) || [];
+    list.push(item);
+    groups.set(item.kind, list);
+  }
+  const sections = [...groups.entries()].sort(([a], [b]) => String(LIB_KINDS[a] || a).localeCompare(String(LIB_KINDS[b] || b)));
   return `<aside class="add-drawer">
-    <div class="drawer-head"><h2>添加资源</h2><button class="drawer-close" type="button" data-drawer-close aria-label="关闭">×</button></div>
-    <input id="drawer-search" class="input" type="search" placeholder="搜资源" value="${esc(S.drawerQuery || '')}" />
-    <div class="drawer-list">${items.map((i) => {
+    <header class="drawer-head"><div><h2>添加资源</h2><p>从资源库加入，或从外部导入</p></div><button class="drawer-close" type="button" data-drawer-close aria-label="关闭">×</button></header>
+    <div class="drawer-search"><input id="drawer-search" type="search" placeholder="搜索资源" value="${esc(S.drawerQuery || '')}" /></div>
+    <div class="drawer-body">${sections.map(([kind, list]) => `<section class="drawer-section"><div class="drawer-label">${esc(LIB_KINDS[kind] || kind)}</div>${list.map((i) => {
       const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
       return `<div class="drawer-row">
-        <div class="drawer-info"><b>${esc(i.id)}</b><span>${esc(LIB_KINDS[i.kind] || i.kind)}${i.usedBy && i.usedBy.length ? ` · 用于 ${i.usedBy.length} 个包` : ''}</span><p>${esc(String(i.description || '').replace(/^---\s*/, '').slice(0, 90))}</p></div>
-        <button class="btn ${inPack ? 'btn-ghost' : 'btn-primary'} btn-small" type="button" data-drawer-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '加入'}</button>
+        <div class="drawer-info"><div class="drawer-name">${esc(i.id)}</div><p>${esc(String(i.description || '没有说明').replace(/^---\s*/, '').slice(0, 120))}</p></div>
+        ${inPack ? '<span class="drawer-in">已加入</span>' : `<button class="drawer-add" type="button" data-drawer-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">加入</button>`}
       </div>`;
-    }).join('') || '<div class="drawer-empty">没有匹配的资源</div>'}</div>
-    <div class="drawer-foot"><button class="drawer-import" type="button" data-import-open>从本机 / npm / GitHub 导入</button></div>
+    }).join('')}</section>`).join('') || '<div class="drawer-empty">没有匹配的资源</div>'}</div>
+    <footer class="drawer-foot"><button class="drawer-import" type="button" data-import-open><span>从本机 / npm / GitHub 导入</span><span>→</span></button></footer>
   </aside>`;
 }
 

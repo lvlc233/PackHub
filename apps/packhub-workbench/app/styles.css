@@ -928,17 +928,25 @@ body.resource-mode .canvas-body { height: 100%; }
 .side-res-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 5px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
 .side-res-row:hover { background: var(--chrome); color: var(--ink); }
 .side-res-row i { font-style: normal; font-size: 10px; color: var(--ink-3); }
-.add-drawer { position: fixed; top: 56px; right: 0; bottom: 0; width: 360px; z-index: 40; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 12px; padding: 16px; background: var(--raised); border-left: 1px solid var(--hairline-strong); box-shadow: -20px 0 40px rgba(40, 36, 30, .08); }
-.drawer-head { display: flex; align-items: center; justify-content: space-between; }
-.drawer-head h2 { margin: 0; font-size: 13px; }
-.drawer-close { border: 0; background: transparent; color: var(--ink-3); font-size: 18px; cursor: pointer; }
-.drawer-list { overflow: auto; display: grid; align-content: start; gap: 2px; }
-.drawer-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 9px 6px; border-bottom: 1px solid var(--hairline); }
-.drawer-info b { font-size: 13px; color: var(--ink); }
-.drawer-info span { display: block; font-size: 10px; color: var(--ink-3); margin-top: 2px; }
-.drawer-info p { margin: 3px 0 0; font-size: 11px; color: var(--ink-3); line-height: 1.5; }
-.drawer-foot { border-top: 1px solid var(--hairline); padding-top: 10px; }
-.drawer-import { border: 0; background: transparent; color: var(--ink-3); font-size: 12px; cursor: pointer; padding: 0; }
+.add-drawer { position: fixed; top: 56px; right: 0; bottom: 0; width: 400px; z-index: 40; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; background: var(--raised); border-left: 1px solid var(--hairline-strong); box-shadow: -20px 0 40px rgba(40, 36, 30, .08); }
+.drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 20px 10px; }
+.drawer-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.drawer-head p { margin: 4px 0 0; font-size: 12px; color: var(--ink-3); }
+.drawer-close { border: 0; background: transparent; color: var(--ink-3); font-size: 18px; line-height: 1; cursor: pointer; padding: 0; }
+.drawer-search { padding: 0 20px 10px; }
+.drawer-search input { width: 100%; height: 34px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--canvas); padding: 0 10px; font-size: 12px; color: var(--ink); outline: 0; }
+.drawer-search input:focus { border-color: var(--hairline-strong); }
+.drawer-body { overflow: auto; padding: 0 20px 12px; }
+.drawer-label { padding: 10px 0 4px; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+.drawer-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.drawer-name { font-size: 14px; font-weight: 600; color: var(--ink); }
+.drawer-info p { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.drawer-add { flex-shrink: 0; border: 1px solid var(--hairline); background: transparent; color: var(--ink); font-size: 12px; border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.drawer-add:hover { border-color: var(--ink); }
+.drawer-in { flex-shrink: 0; font-size: 11px; color: var(--ink-3); padding-top: 4px; }
+.drawer-empty { padding: 24px 0; font-size: 12px; color: var(--ink-3); }
+.drawer-foot { padding: 12px 20px; border-top: 1px solid var(--hairline); }
+.drawer-import { width: 100%; display: flex; align-items: center; justify-content: space-between; border: 0; background: transparent; color: var(--ink-2); font-size: 12px; cursor: pointer; padding: 6px 0; }
 .drawer-import:hover { color: var(--ink); }
 .pack-pick { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border: 0; background: transparent; text-align: left; padding: 8px; border-radius: 6px; cursor: pointer; }
 .pack-pick:hover { background: var(--chrome); }
