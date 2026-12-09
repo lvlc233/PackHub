@@ -786,7 +786,7 @@ function renderCanvas() {
   if (S.page === 'library') {
     $('#canvas-body').innerHTML = libraryPage();
     if (S.libSheet && S.libItem) {
-      $('#canvas-body').innerHTML += `<div class="resource-sheet">${resourceView()}<button class="sheet-close" type="button" data-sheet-close aria-label="关闭">×</button></div>`;
+      $('#canvas-body').innerHTML += `<div class="resource-sheet">${resourceView()}<div class="sheet-actions"><button class="sheet-expand" type="button" data-sheet-expand>独立页</button><button class="sheet-close" type="button" data-sheet-close aria-label="关闭">×</button></div></div>`;
     }
     return;
   }
@@ -1603,6 +1603,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     if (failed.length) toast(failed.slice(0, 2).join('；'), true);
     return;
   }
+  if (event.target.closest('[data-sheet-expand]')) { S.libSheet = false; S.page = 'resource'; render(); return; }
   if (event.target.closest('[data-sheet-close]')) { S.libSheet = false; S.libItem = null; render(); return; }
   const crumb = event.target.closest('[data-crumb]');
   if (crumb) {

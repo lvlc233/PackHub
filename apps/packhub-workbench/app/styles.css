@@ -797,7 +797,10 @@ body.resource-mode .canvas { padding: 0; overflow: hidden; }
 body.resource-mode .canvas-body { height: 100%; }
 .resource-page { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .resource-sheet { position: fixed; top: 56px; right: 0; bottom: 0; width: min(940px, 74vw); background: var(--canvas); border-left: 1px solid var(--hairline-strong); box-shadow: -24px 0 48px rgba(40, 36, 30, .08); z-index: 30; overflow: hidden; }
-.sheet-close { position: absolute; top: 10px; right: 12px; border: 0; background: transparent; color: var(--ink-3); font-size: 20px; cursor: pointer; z-index: 2; }
+.sheet-actions { position: absolute; top: 10px; right: 12px; display: flex; align-items: center; gap: 12px; z-index: 2; }
+.sheet-expand { border: 0; background: transparent; color: var(--ink-3); font-size: 12px; cursor: pointer; padding: 0; }
+.sheet-expand:hover { color: var(--ink); }
+.sheet-close { border: 0; background: transparent; color: var(--ink-3); font-size: 20px; line-height: 1; cursor: pointer; padding: 0; }
 .resource-head { display: grid; gap: 10px; padding: 28px 48px 22px; border-bottom: 1px solid var(--hairline); }
 .resource-kicker { display: flex; align-items: center; gap: 10px; }
 .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
