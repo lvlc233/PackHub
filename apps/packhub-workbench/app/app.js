@@ -462,29 +462,50 @@ function groupLibraryFiles(files) {
   return [...groups.entries()];
 }
 
-function libItemSheet() {
-  const { item, target, text, editing } = S.libItem;
+function resourceView() {
+  const { item, target, text, editing, view } = S.libItem;
   const isMarkdown = /\.md$/i.test(target || '');
   const body = String(text || '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
   const when = /##\s*什么时候用\s*\n([\s\S]*?)(?=\n##\s|$)/.exec(body);
-  return `<div class="packs-view lib-profile">
-    <div class="packs-head"><h2>${esc(item.id)}</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
-    <p class="lib-lead">${item.description ? esc(item.description) : '这个资源还没有写介绍。'}</p>
-    <div class="lib-byline"><span>${LIB_KINDS[item.kind] || item.kind}</span><span class="mono">${esc(item.source || '资源库')}</span>${item.addedAt ? `<span>${esc(String(item.addedAt).slice(0, 10))} 导入</span>` : ''}${item.usedBy && item.usedBy.length ? `<span>用于 ${item.usedBy.map((u) => esc(u)).join('、')}</span>` : '<span>还没有被包使用</span>'}</div>
-    ${when ? `<section class="lib-when"><h3>什么时候用</h3><p>${esc(when[1].trim())}</p></section>` : ''}
-    ${!target ? '' : isMarkdown ? `<div class="lib-doc">${mdRender(body)}</div>` : `<pre class="lib-view">${esc(text || '（空文件）')}</pre>`}
-    <div class="lib-files-inline">${groupLibraryFiles(item.files).map(([group, files]) => `<span class="lib-files-group"><i>${esc(group)}</i>${files.map((f) => `<button type="button" class="${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">${esc(group === '文件' ? f : f.slice(group.length))}</button>`).join('')}</span>`).join('')}</div>
-    <details class="lib-raw">
-      <summary>源码 · 编辑</summary>
-      <div class="lib-profile-tools"><span class="mono">${esc(target || '')}</span>${target ? `<button class="btn btn-ghost btn-small" type="button" data-lib-edit>${editing ? '取消编辑' : '编辑文件'}</button>` : ''}</div>
-      ${editing
-        ? `<textarea id="lib-edit-text" class="input lib-edit" spellcheck="false">${esc(text)}</textarea><div class="row"><button class="btn btn-primary btn-small" type="button" data-lib-save>保存文件</button></div>`
-        : `<pre class="lib-view">${esc(text || '（空文件）')}</pre>`}
-    </details>
+  const inPack = S.parts.some((p) => p.id === item.id && p.kind === item.kind);
+  const reading = view !== 'source';
+  return `<div class="resource-page">
+    <header class="resource-bar">
+      <button class="resource-back" type="button" data-lib-back>← 资源库</button>
+      <div class="resource-id"><h1>${esc(item.id)}</h1><p>${item.description ? esc(item.description) : '没有介绍'}</p></div>
+      <div class="resource-actions">
+        <button class="btn ${inPack ? 'btn-ghost' : 'btn-primary'} btn-small" type="button" data-lib-add="${esc(item.id)}" data-lib-kind="${esc(item.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '用进包'}</button>
+        <button class="btn btn-ghost btn-small" type="button" data-lib-remove="${esc(item.id)}" data-lib-kind="${esc(item.kind)}">移除</button>
+      </div>
+    </header>
+    <div class="resource-body">
+      <aside class="resource-side">
+        <div class="resource-side-label">文件</div>
+        ${groupLibraryFiles(item.files).map(([group, files]) => `<div class="resource-file-group"><div class="resource-file-label">${esc(group)}</div>${files.map((f) => `<button type="button" class="${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">${esc(group === '根' ? f : f.slice(group.length))}</button>`).join('')}</div>`).join('')}
+        <div class="resource-meta">
+          <div><span>来源</span><b class="mono" title="${esc(item.source || '')}">${esc(item.source || '资源库')}</b></div>
+          ${item.addedAt ? `<div><span>导入</span><b>${esc(String(item.addedAt).slice(0, 10))}</b></div>` : ''}
+          <div><span>使用</span><b>${item.usedBy && item.usedBy.length ? item.usedBy.map((u) => esc(u)).join('、') : '还没有被包使用'}</b></div>
+        </div>
+      </aside>
+      <main class="resource-main">
+        <div class="resource-main-bar">
+          <div class="resource-tabs"><button type="button" class="${reading ? 'on' : ''}" data-lib-mode="doc">文档</button><button type="button" class="${reading ? '' : 'on'}" data-lib-mode="source">源码</button></div>
+          ${!reading && target ? `<button class="btn btn-ghost btn-small" type="button" data-lib-edit>${editing ? '取消编辑' : '编辑'}</button>` : ''}
+        </div>
+        ${reading
+          ? `<section class="resource-when">${when ? `<h2>什么时候用</h2><p>${esc(when[1].trim())}</p>` : (item.kind === 'skill' || item.kind === 'doc' ? '<h2>什么时候用</h2><p class="resource-muted">资源里没有写这一段。</p>' : '')}</section>
+             <article class="resource-doc">${isMarkdown ? mdRender(body) : `<pre>${esc(text || '')}</pre>`}</article>`
+          : (editing
+            ? `<textarea id="lib-edit-text" class="input lib-edit" spellcheck="false">${esc(text)}</textarea><div class="row"><button class="btn btn-primary btn-small" type="button" data-lib-save>保存文件</button></div>`
+            : `<pre class="resource-source">${esc(text || '（空文件）')}</pre>`)}
+      </main>
+    </div>
   </div>`;
 }
 
 async function openLibraryItem(kind, id, path) {
+  const scroll = document.querySelector('.canvas')?.scrollTop ?? 0;
   const entry = await api(`/api/library/item?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
   if (!entry.data.ok) { toast(entry.data.issues?.[0]?.message || '打不开这个资源', true); return; }
   const item = { ...entry.data.item, files: entry.data.files || [] };
@@ -494,11 +515,10 @@ async function openLibraryItem(kind, id, path) {
     const file = await api(`/api/library/file?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}&path=${encodeURIComponent(target)}`);
     text = file.data.ok ? file.data.text : '';
   }
-  S.libItem = { kind, id, item, target, text, editing: false, editingIntro: false, raw: false };
-  S.sheetOpen = true;
-  const sheet = document.querySelector('#sheet');
-  sheet.hidden = false;
-  document.querySelector('#sheet-panel').innerHTML = libItemSheet();
+  S.libItem = { kind, id, item, target, text, editing: false, view: 'doc' };
+  S.page = 'resource';
+  render();
+  requestAnimationFrame(() => { const c = document.querySelector('.canvas'); if (c) c.scrollTop = scroll; });
 }
 
 function libraryPage() {
@@ -602,6 +622,7 @@ function homePage() {
 function renderCanvas() {
   if (S.open) { $('#canvas-body').innerHTML = S.originOn ? originView() : (S.compareOn ? compareView() : focusView()); return; }
   if (S.page === 'home') { $('#canvas-body').innerHTML = homePage(); return; }
+  if (S.page === 'resource' && S.libItem) { $('#canvas-body').innerHTML = resourceView(); return; }
   if (S.page === 'library') { $('#canvas-body').innerHTML = libraryPage(); return; }
   if (S.page === 'versions') { $('#canvas-body').innerHTML = versionsPage(); loadVersions(); return; }
   $('#canvas-body').innerHTML = `<div class="page">
@@ -731,7 +752,7 @@ function renderStatus() {
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.originOn ? 'on' : ''}" type="button" data-origin>${S.originOn ? '回到编辑' : '原件'}</button>` : ''}
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.compareOn ? 'on' : ''}" type="button" data-compare>${S.compareOn ? '回到编辑' : '对比'}</button>` : ''}
       ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}`;
-  } else if (S.page === 'home' || (S.page === 'library' && S.fromHome)) {
+  } else if (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) {
     main.innerHTML = '<strong id="pack-title">Pack Studio</strong>';
   } else {
     main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong>
@@ -744,7 +765,8 @@ function render() {
   if (!S.pack) return;
   hideTip();
   document.body.classList.toggle('editing-mode', !!S.open);
-  document.body.classList.toggle('home-mode', (S.page === 'home' || (S.page === 'library' && S.fromHome)) && !S.open);
+  document.body.classList.toggle('home-mode', (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) && !S.open);
+  document.body.classList.toggle('resource-mode', S.page === 'resource' && !S.open);
   const badge = document.querySelector('[data-open-count]');
   if (badge) badge.textContent = S.opened.length ? String(S.opened.length) : '';
   renderTree();
@@ -1380,6 +1402,19 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     closeImport();
     await refresh(added.length ? `已加入 ${added.join('、')}` : '没有加入任何资源');
     if (failed.length) toast(failed.slice(0, 2).join('；'), true);
+    return;
+  }
+  if (event.target.closest('[data-lib-back]')) {
+    S.page = 'library';
+    S.libItem = null;
+    render();
+    return;
+  }
+  const libMode = event.target.closest('[data-lib-mode]');
+  if (libMode && S.libItem) {
+    S.libItem.view = libMode.dataset.libMode;
+    S.libItem.editing = false;
+    render();
     return;
   }
   const libOpen = event.target.closest('[data-lib-open]');
