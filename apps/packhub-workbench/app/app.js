@@ -909,7 +909,6 @@ function nodeHtml(part, outgoing) {
   const broken = (part.needs || []).filter((id) => !partOf(id));
   const trigger = triggerOf(part);
   return `<div class="node" role="button" tabindex="0" data-node-part="${esc(part.id)}">
-    <button class="node-more" type="button" data-node-more="${esc(part.id)}" title="更多">⋯</button>
     <span class="node-role">${esc(ROLE[part.kind] || part.kind)}${part.optional ? ' · 可选' : ''}</span>
     <span class="node-id">${esc(part.id)}</span>
     <span class="node-trigger ${trigger ? '' : 'empty'}">${esc(trigger || '没有触发句')}</span>
@@ -918,6 +917,7 @@ function nodeHtml(part, outgoing) {
       <span class="port-out">${outgoing ? `${outgoing} 出` : '空缰绳'}</span>
     </span>
     <span class="node-foot mono">${esc(landingPath(part))}</span>
+    <span class="node-actions"><button type="button" data-node-open="${esc(part.id)}">编辑</button><button type="button" class="danger" data-node-ask-remove="${esc(part.id)}">移除</button></span>
   </div>`;
 }
 
