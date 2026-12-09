@@ -1309,20 +1309,27 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     sheet.hidden = false;
     document.querySelector('#sheet-panel').innerHTML = `<div class="packs-view">
       <div class="packs-head"><h2>添加资源</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
-      <div class="field"><span>目录或文件路径</span><input class="input" id="lib-add-path" placeholder="C:\\…\\my-skill" /></div>
-      <div class="attr-hint">会复制进资源库，不改原目录。</div>
+      <div class="field"><span>来源（一行一个）</span><textarea class="input" id="lib-add-path" rows="4" placeholder="C:\\…\\my-skill&#10;npm:left-pad@1.3.0&#10;github:owner/repo"></textarea></div>
+      <div class="attr-hint">本机文件夹 / 文件、npm:包名@版本、github:owner/repo、https 仓库地址。也可以把 GitHub 链接直接拖到资源库页。</div>
       <div class="row"><button class="btn btn-primary" type="button" data-lib-add-go>添加</button></div>
     </div>`;
     setTimeout(() => document.querySelector('#lib-add-path')?.focus(), 30);
     return;
   }
   if (event.target.closest('[data-lib-add-go]')) {
-    const path = (document.querySelector('#lib-add-path').value || '').trim();
-    if (!path) return toast('先填路径', true);
-    const { data } = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ source: path }) });
-    if (!data.ok) { toast(data.issues?.[0]?.message || '添加失败', true); return; }
+    const raw = (document.querySelector('#lib-add-path').value || '').trim();
+    if (!raw) return toast('先填来源', true);
+    const sources = raw.split('\n').map((s) => s.trim()).filter(Boolean);
+    const added = [];
+    const failed = [];
+    for (const source of sources) {
+      const { data } = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ source }) });
+      if (data.ok) added.push(data.item.id);
+      else failed.push(`${source}：${data.issues?.[0]?.message || '失败'}`);
+    }
     closeImport();
-    await refresh('已加入资源库');
+    await refresh(added.length ? `已加入 ${added.join('、')}` : '没有加入任何资源');
+    if (failed.length) toast(failed.slice(0, 2).join('；'), true);
     return;
   }
   const libRemove = event.target.closest('[data-lib-remove]');
@@ -1422,6 +1429,29 @@ document.addEventListener('dragstart', (event) => {
 document.addEventListener('dragend', (event) => {
   event.target.closest('[data-lib-kind]')?.classList.remove('dragging');
   document.querySelectorAll('[data-drop]').forEach((el) => el.classList.remove('drop-over'));
+});
+function normalizeSource(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  if (text.startsWith('npm:')) return text;
+  const gh = /^https?:\/\/github\.com\/([^/]+)\/([^/?#]+)/i.exec(text);
+  if (gh) return `github:${gh[1]}/${gh[2].replace(/\.git$/i, '')}`;
+  if (/^https?:\/\/.+\.git$/i.test(text) || text.startsWith('git+')) return text;
+  if (text.startsWith('github:')) return text;
+  return '';
+}
+document.addEventListener('dragover', (event) => {
+  if (event.dataTransfer && Array.from(event.dataTransfer.types).includes('text/uri-list')) event.preventDefault();
+});
+document.addEventListener('drop', async (event) => {
+  const uri = event.dataTransfer?.getData('text/uri-list') || '';
+  if (!uri) return;
+  const source = normalizeSource(uri.split('\n')[0].trim());
+  if (!source) return;
+  event.preventDefault();
+  const { data } = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ source }) });
+  await refresh(data.ok ? `已加入 ${data.item?.id || source}` : (data.issues?.[0]?.message || '添加失败'));
+  if (!data.ok) toast(data.issues?.[0]?.message || '添加失败', true);
 });
 document.addEventListener('dragover', (event) => {
   const drop = event.target.closest('[data-drop]');
