@@ -947,7 +947,7 @@ function destroyCodePreview() {
 }
 function mountResourceCode() {
   destroyCodePreview();
-  if (S.page !== 'resource' || !S.libItem) return;
+  if (!(S.page === 'resource' || S.libSheet) || !S.libItem) return;
   const host = document.querySelector('[data-code-host]');
   if (!host) return;
   const language = langOf(S.libItem.target || '');
@@ -998,6 +998,7 @@ async function refresh(notice) {
 
 async function openPart(id) {
   closeImport();
+  S.libSheet = false;
   const part = partOf(id);
   if (!part) return;
   const first = part.files && part.files[0];
@@ -1631,7 +1632,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   const libFile = event.target.closest('[data-lib-file]');
   if (libFile && S.libItem) {
-    await openLibraryItem(S.libItem.kind, S.libItem.id, libFile.dataset.libFile);
+    await openLibraryItem(S.libItem.kind, S.libItem.id, libFile.dataset.libFile, S.libSheet);
     return;
   }
   const libRemove = event.target.closest('[data-lib-remove]');
@@ -1648,6 +1649,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const { data } = await api('/api/library/remove', { method: 'POST', body: JSON.stringify({ id: el.dataset.libRemoveGo, kind: el.dataset.libKind }) });
     if (!data.ok) { toast(data.issues?.[0]?.message || '移除失败', true); return; }
     closePopover();
+    if (S.libSheet && S.libItem && S.libItem.id === el.dataset.libRemoveGo && S.libItem.kind === el.dataset.libKind) { S.libSheet = false; S.libItem = null; }
     await refresh('已移除');
     return;
   }
