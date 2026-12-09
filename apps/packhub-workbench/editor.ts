@@ -4,6 +4,7 @@ import { EditorState } from '@codemirror/state';
 import { history, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { searchKeymap } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
+import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language';
 import { json } from '@codemirror/lang-json';
 import { yaml } from '@codemirror/lang-yaml';
 import { javascript } from '@codemirror/lang-javascript';
@@ -24,6 +25,17 @@ export interface MountOptions {
   onSave?: () => void;
 }
 
+export function mountPreview(parent: HTMLElement, options: { doc: string; language: string }) {
+  const view = new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: options.doc,
+      extensions: [EditorState.readOnly.of(true), EditorView.editable.of(false), lineNumbers(), EditorView.lineWrapping, language(options.language), syntaxHighlighting(defaultHighlightStyle, { fallback: true })],
+    }),
+  });
+  return { destroy: () => view.destroy() };
+}
+
 export function mount(parent: HTMLElement, options: MountOptions) {
   const view = new EditorView({
     parent,
@@ -34,6 +46,7 @@ export function mount(parent: HTMLElement, options: MountOptions) {
         highlightActiveLine(),
         highlightActiveLineGutter(),
         drawSelection(),
+        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab, { key: 'Mod-s', run: () => { options.onSave?.(); return true; } }]),
         EditorView.lineWrapping,

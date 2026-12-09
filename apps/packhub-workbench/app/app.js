@@ -476,6 +476,33 @@ function prettyText(text, file) {
   return text;
 }
 
+function buildFileTree(files) {
+  const root = { dirs: new Map(), files: [] };
+  for (const path of files) {
+    const parts = String(path).split('/');
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      const dir = parts[i];
+      if (!node.dirs.has(dir)) node.dirs.set(dir, { dirs: new Map(), files: [] });
+      node = node.dirs.get(dir);
+    }
+    node.files.push({ name: parts[parts.length - 1], path });
+  }
+  return root;
+}
+
+function renderFileTree(node, prefix, target, depth) {
+  let html = '';
+  for (const [name, child] of [...node.dirs.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    html += `<div class="tree-dir" style="padding-left:${10 + depth * 14}px">${esc(name)}/</div>`;
+    html += renderFileTree(child, `${prefix}${name}/`, target, depth + 1);
+  }
+  for (const file of [...node.files].sort((a, b) => a.name.localeCompare(b.name))) {
+    html += `<button type="button" class="tree-file ${file.path === target ? 'on' : ''}" style="padding-left:${10 + depth * 14}px" data-lib-file="${esc(file.path)}"><span class="tree-file-name">${esc(file.name)}</span><span class="tree-role">${esc(fileRole(file.path))}</span></button>`;
+  }
+  return html;
+}
+
 function resourceView() {
   const { item, target, text, command } = S.libItem;
   const files = orderedFiles(item);
@@ -494,7 +521,7 @@ function resourceView() {
   const showLead = !!desc && !(command && readmeBody.trim());
   const content = isMarkdown
     ? `<article class="resource-doc">${when ? `<section class="resource-when"><h2>什么时候用</h2><p>${esc(when[1].trim())}</p></section>` : ''}${mdRender(body)}</article>`
-    : `<pre class="resource-code">${esc(prettyText(text, target) || '（空文件）')}</pre>`;
+    : `<div class="code-host" data-code-host></div>`;
   return `<div class="resource-page">
     <header class="resource-head">
       <div class="resource-kicker">
@@ -510,6 +537,17 @@ function resourceView() {
       ${showLead ? `<p class="resource-lead">${esc(desc)}</p>` : ''}
     </header>
     <div class="resource-body">
+      <aside class="resource-tree">
+        <div class="tree-head">目录</div>
+        <div class="tree-list">${renderFileTree(buildFileTree(files), '', target, 0)}</div>
+        <div class="tree-meta">
+          <div class="tree-head">来源</div>
+          <div class="spec-value mono" title="${esc(source)}">${esc(source)}</div>
+          ${item.addedAt ? `<div class="tree-head">导入</div><div class="spec-value">${esc(String(item.addedAt).slice(0, 10))}</div>` : ''}
+          <div class="tree-head">在用的包</div>
+          ${used.length ? `<div class="use-list">${used.map((u) => `<button class="use-chip" type="button" data-open-pack="${esc(u.name)}">${esc(u.title)}</button>`).join('')}</div>` : '<div class="spec-value">还没有被包使用</div>'}
+        </div>
+      </aside>
       <main class="resource-content">
         <div class="content-bar"><span class="mono">${esc(target || '没有文件')}</span><span class="content-role">${esc(fileRole(target))}</span></div>
         <div class="content-scroll">
@@ -522,21 +560,6 @@ function resourceView() {
           <section class="content-section">${command ? '<h2>入口代码</h2>' : ''}${content}</section>
         </div>
       </main>
-      <aside class="resource-spec">
-        <section class="spec-block">
-          <h2>文件</h2>
-          ${files.map((f) => `<button type="button" class="spec-file ${f === target ? 'on' : ''}" data-lib-file="${esc(f)}"><span class="spec-file-name">${esc(f)}</span><span class="spec-file-role">${esc(fileRole(f) || '文件')}</span></button>`).join('')}
-        </section>
-        <section class="spec-block">
-          <h2>来源</h2>
-          <div class="spec-value mono" title="${esc(source)}">${esc(source)}</div>
-          ${item.addedAt ? `<h2>导入</h2><div class="spec-value">${esc(String(item.addedAt).slice(0, 10))}</div>` : ''}
-        </section>
-        <section class="spec-block">
-          <h2>在用的包</h2>
-          ${used.length ? `<div class="use-list">${used.map((u) => `<button class="use-chip" type="button" data-open-pack="${esc(u.name)}">${esc(u.title)}</button>`).join('')}</div>` : '<div class="spec-value">还没有被包使用</div>'}
-        </section>
-      </aside>
     </div>
   </div>`;
 }
@@ -872,6 +895,19 @@ function syncNav() {
   const key = S.page === 'library' ? 'library' : S.page === 'versions' ? 'versions' : 'edit';
   document.querySelectorAll('.pages [data-page]').forEach((el) => el.classList.toggle('on', el.dataset.page === key));
 }
+let codePreview = null;
+function destroyCodePreview() {
+  if (codePreview) { codePreview.destroy(); codePreview = null; }
+}
+function mountResourceCode() {
+  destroyCodePreview();
+  if (S.page !== 'resource' || !S.libItem) return;
+  const host = document.querySelector('[data-code-host]');
+  if (!host) return;
+  const language = langOf(S.libItem.target || '');
+  codePreview = window.PackHubEditor?.mountPreview(host, { doc: S.libItem.text || '', language });
+}
+
 function render() {
   if (!S.pack) return;
   hideTip();
@@ -886,6 +922,7 @@ function render() {
   renderStatus();
   syncNav();
   mountEditor();
+  mountResourceCode();
   syncHash('replace');
 }
 
