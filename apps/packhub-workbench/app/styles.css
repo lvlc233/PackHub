@@ -736,3 +736,17 @@ body { font-size: 15px; line-height: 1.6; }
 .library-add-card button span { font-size: 24px; line-height: 1; color: var(--ink-4); }
 .library-add-card p { margin: 0; font-size: 11px; color: var(--ink-4); }
 .library-add-card:hover { border-color: var(--ink-3); }
+
+/* 资源详情 */
+.library-card { cursor: pointer; }
+.lib-detail { max-height: 84vh; display: flex; flex-direction: column; gap: 12px; }
+.lib-detail-meta { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--ink-3); padding: 0 2px; }
+.lib-detail-body { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; min-height: 380px; }
+.lib-detail-files { display: grid; align-content: start; gap: 2px; border-right: 1px solid var(--hairline); padding-right: 12px; max-height: 56vh; overflow: auto; }
+.lib-detail-files button { text-align: left; border: 0; background: transparent; padding: 6px 8px; border-radius: 5px; font-size: 12px; color: var(--ink-3); cursor: pointer; }
+.lib-detail-files button:hover { background: var(--chrome); color: var(--ink); }
+.lib-detail-files button.on { background: var(--chrome); color: var(--ink); }
+.lib-detail-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lib-detail-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--ink-3); }
+.lib-view { margin: 0; overflow: auto; background: var(--canvas); border: 1px solid var(--hairline); border-radius: 8px; padding: 12px 14px; font-family: var(--mono); font-size: 12px; line-height: 1.65; white-space: pre-wrap; max-height: 52vh; }
+.lib-edit { min-height: 320px; font-family: var(--mono); font-size: 12px; line-height: 1.6; }

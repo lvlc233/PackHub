@@ -671,6 +671,54 @@ const server = createServer(async (req, res) => {
       json(res, 200, { ok: true });
       return;
     }
+    if (url.pathname === '/api/library/item' && req.method === 'GET') {
+      const kind = String(url.searchParams.get('kind') ?? '');
+      const id = String(url.searchParams.get('id') ?? '');
+      const item = scanLibrary().find((i) => i.id === id && i.kind === kind);
+      if (!item) return fail(res, 404, 'library-missing', '资源库里没有这个资源');
+      const files: string[] = [];
+      const walk = (dir: string, prefix: string): void => {
+        for (const entry of readdirSync(dir).sort()) {
+          if (entry.startsWith('.')) continue;
+          const abs = join(dir, entry);
+          const rel = prefix ? `${prefix}/${entry}` : entry;
+          if (statSync(abs).isDirectory()) walk(abs, rel);
+          else files.push(rel);
+        }
+      };
+      if (statSync(item.path).isDirectory()) walk(item.path, '');
+      else files.push(item.name);
+      json(res, 200, { ok: true, item: { kind: item.kind, id: item.id, source: item.source, addedAt: item.addedAt, usedBy: item.usedBy, description: item.description }, files });
+      return;
+    }
+    if (url.pathname === '/api/library/file' && req.method === 'GET') {
+      const kind = String(url.searchParams.get('kind') ?? '');
+      const id = String(url.searchParams.get('id') ?? '');
+      const rel = String(url.searchParams.get('path') ?? '');
+      const item = scanLibrary().find((i) => i.id === id && i.kind === kind);
+      if (!item) return fail(res, 404, 'library-missing', '资源库里没有这个资源');
+      const abs = resolve(item.path, rel || '.');
+      if (abs !== item.path && !abs.startsWith(item.path + sep)) return fail(res, 400, 'library-outside', '路径不在这个资源里');
+      if (!existsSync(abs) || !statSync(abs).isFile()) return fail(res, 404, 'library-file', '没有这个文件');
+      const buf = readFileSync(abs);
+      if (buf.includes(0)) return fail(res, 415, 'binary', '二进制文件不能在这里看');
+      json(res, 200, { ok: true, text: buf.toString('utf8') });
+      return;
+    }
+    if (url.pathname === '/api/library/file' && req.method === 'POST') {
+      const input = await body(req);
+      const kind = String(input.kind ?? '');
+      const id = String(input.id ?? '');
+      const rel = String(input.path ?? '');
+      const item = scanLibrary().find((i) => i.id === id && i.kind === kind);
+      if (!item) return fail(res, 404, 'library-missing', '资源库里没有这个资源');
+      const abs = resolve(item.path, rel || '.');
+      if (abs !== item.path && !abs.startsWith(item.path + sep)) return fail(res, 400, 'library-outside', '路径不在这个资源里');
+      if (!existsSync(abs) || !statSync(abs).isFile()) return fail(res, 404, 'library-file', '没有这个文件');
+      writeFileSync(abs, String(input.text ?? ''), 'utf8');
+      json(res, 200, { ok: true });
+      return;
+    }
     if (url.pathname === '/api/library/import' && req.method === 'POST') {
       const input = await body(req);
       const item = scanLibrary().find((i) => i.id === String(input.id ?? '') && i.kind === String(input.kind ?? ''));

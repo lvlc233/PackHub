@@ -431,7 +431,7 @@ function libraryCards() {
   return `<div class="library-grid">${items.map((i) => {
     const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
     const desc = String(i.description || '').replace(/^---\s*/, '').trim();
-    return `<article class="library-card">
+    return `<article class="library-card" data-lib-open="${esc(i.kind)}:${esc(i.id)}">
       <div class="library-card-top"><span class="library-kind">${LIB_KINDS[i.kind] || i.kind}</span><span class="library-used">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.length} 个包` : '未使用'}</span></div>
       <h3 class="library-name">${esc(i.id)}</h3>
       <p class="library-desc">${esc(desc || '没有说明')}</p>
@@ -449,6 +449,40 @@ function libraryCards() {
       <p>本机文件夹、npm 包、GitHub 仓库</p>
     </article>
   </div>`;
+}
+
+function libItemSheet() {
+  const { item, target, text, editing } = S.libItem;
+  return `<div class="packs-view lib-detail">
+    <div class="packs-head"><h2>${esc(item.id)}</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
+    <div class="lib-detail-meta"><span>${LIB_KINDS[item.kind] || item.kind}</span><span class="mono">${esc(item.source || '资源库')}</span>${item.usedBy && item.usedBy.length ? `<span>用于 ${item.usedBy.map((u) => esc(u)).join('、')}</span>` : ''}</div>
+    <div class="lib-detail-body">
+      <div class="lib-detail-files">${item.files.map((f) => `<button type="button" class="${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">${esc(f)}</button>`).join('') || '<span class="attr-hint">没有文件</span>'}</div>
+      <div class="lib-detail-main">
+        <div class="lib-detail-toolbar"><span class="mono">${esc(target || '')}</span>${target ? `<button class="btn btn-ghost btn-small" type="button" data-lib-edit>${editing ? '取消编辑' : '编辑'}</button>` : ''}</div>
+        ${!target ? '<div class="attr-hint">选一个文件查看</div>' : editing
+          ? `<textarea id="lib-edit-text" class="input lib-edit" spellcheck="false">${esc(text)}</textarea><div class="row"><button class="btn btn-primary btn-small" type="button" data-lib-save>保存</button></div>`
+          : `<pre class="lib-view">${esc(text || '（空文件）')}</pre>`}
+      </div>
+    </div>
+  </div>`;
+}
+
+async function openLibraryItem(kind, id, path) {
+  const entry = await api(`/api/library/item?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
+  if (!entry.data.ok) { toast(entry.data.issues?.[0]?.message || '打不开这个资源', true); return; }
+  const item = { ...entry.data.item, files: entry.data.files || [] };
+  const target = path || item.files[0] || '';
+  let text = '';
+  if (target) {
+    const file = await api(`/api/library/file?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}&path=${encodeURIComponent(target)}`);
+    text = file.data.ok ? file.data.text : '';
+  }
+  S.libItem = { kind, id, item, target, text, editing: false };
+  S.sheetOpen = true;
+  const sheet = document.querySelector('#sheet');
+  sheet.hidden = false;
+  document.querySelector('#sheet-panel').innerHTML = libItemSheet();
 }
 
 function libraryPage() {
@@ -1330,6 +1364,31 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     closeImport();
     await refresh(added.length ? `已加入 ${added.join('、')}` : '没有加入任何资源');
     if (failed.length) toast(failed.slice(0, 2).join('；'), true);
+    return;
+  }
+  const libOpen = event.target.closest('[data-lib-open]');
+  if (libOpen && !event.target.closest('[data-lib-add],[data-lib-remove]')) {
+    const raw = libOpen.dataset.libOpen;
+    const at = raw.indexOf(':');
+    await openLibraryItem(raw.slice(0, at), raw.slice(at + 1));
+    return;
+  }
+  const libFile = event.target.closest('[data-lib-file]');
+  if (libFile && S.libItem) {
+    await openLibraryItem(S.libItem.kind, S.libItem.id, libFile.dataset.libFile);
+    return;
+  }
+  if (event.target.closest('[data-lib-edit]') && S.libItem) {
+    S.libItem.editing = !S.libItem.editing;
+    document.querySelector('#sheet-panel').innerHTML = libItemSheet();
+    return;
+  }
+  if (event.target.closest('[data-lib-save]') && S.libItem) {
+    const text = document.querySelector('#lib-edit-text').value;
+    const { data } = await api('/api/library/file', { method: 'POST', body: JSON.stringify({ kind: S.libItem.kind, id: S.libItem.id, path: S.libItem.target, text }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '保存失败', true); return; }
+    await openLibraryItem(S.libItem.kind, S.libItem.id, S.libItem.target);
+    toast('已保存');
     return;
   }
   const libRemove = event.target.closest('[data-lib-remove]');
