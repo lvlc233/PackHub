@@ -24,6 +24,7 @@ const S = {
   importing: false,
   page: 'home',
   fromHome: false,
+  routeReady: false,
   packs: [],
   sheetOpen: false,
   importQuery: '',
@@ -545,6 +546,27 @@ function versionsPage() {
   return `<div class="page"><div class="hero"><h1>版本</h1><p class="tagline">发布即打一个版本；这里是记录，也能回到某一版。</p></div>
     <section class="section"><div class="section-head"><h2>记录</h2><button class="btn btn-primary btn-small" type="button" data-publish>发布</button></div><div id="versions" class="versions">读版本…</div></section></div>`;
 }
+
+async function loadVersions() {
+  const box = document.querySelector('#versions');
+  if (!box) return;
+  const { data } = await api('/api/versions');
+  if (!data.ok) { box.textContent = '读不到版本'; return; }
+  const gitRows = (data.git || []).map((c) => `<div class="ver-row">
+    <div class="ver-main"><span class="mono">${esc(c.short)}</span><span class="ver-sub">${esc(c.date)} · ${esc(c.subject)}</span></div>
+    <button class="btn btn-ghost btn-small" type="button" data-version-view="${esc(c.hash)}">文件</button>
+    <button class="btn btn-ghost btn-small" type="button" data-restore="${esc(c.hash)}">切回</button>
+  </div>`).join('');
+  const regRows = (data.registry || []).map((v) => `<div class="ver-row"><div class="ver-main"><span class="mono">v${esc(v)}</span><span class="ver-sub">已发布</span></div></div>`).join('');
+  box.innerHTML = `${gitRows || `<div class="attr-hint">${data.tracked ? '这个包里还没有提交。' : '这个包不在 git 仓库里；把它放进仓库后这里会出现版本历史。'}</div>`}
+    ${regRows ? `<div class="attr-hint">已发布</div>${regRows}` : ''}`;
+}
+
+async function openVersions(anchor) {
+  openPopover('<h3>版本</h3><div id="versions" class="versions">读版本…</div>', anchor);
+  await loadVersions();
+}
+
 async function openPacksSheet() {
   const { data } = await api('/api/packs');
   const packs = data.packs || [];
@@ -758,6 +780,10 @@ function renderStatus() {
   }
 }
 
+function syncNav() {
+  const key = S.page === 'library' ? 'library' : S.page === 'versions' ? 'versions' : 'edit';
+  document.querySelectorAll('.pages [data-page]').forEach((el) => el.classList.toggle('on', el.dataset.page === key));
+}
 function render() {
   if (!S.pack) return;
   hideTip();
@@ -770,7 +796,9 @@ function render() {
   renderRemotes();
   renderCanvas();
   renderStatus();
+  syncNav();
   mountEditor();
+  syncHash('replace');
 }
 
 /* ---------- 数据 ---------- */
@@ -1074,8 +1102,8 @@ function importPopover(kind, anchor) {
 /* ---------- 事件 ---------- */
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
-  if (event.target.closest('[data-home]')) { if (S.open) await leaveEditor(); S.page = 'home'; S.fromHome = false; render(); return; }
-  if (event.target.closest('[data-home-library]')) { if (S.open) await leaveEditor(); S.page = 'library'; S.fromHome = true; render(); return; }
+  if (event.target.closest('[data-home]')) { if (S.open) await leaveEditor(); if (location.hash === '#/' || !location.hash) { S.page = 'home'; S.fromHome = false; render(); } else location.hash = '#/'; return; }
+  if (event.target.closest('[data-home-library]')) { if (S.open) await leaveEditor(); if (location.hash === '#/library') { S.page = 'library'; S.fromHome = true; render(); } else location.hash = '#/library'; return; }
   const pageBtn = event.target.closest('[data-page]');
   if (pageBtn) {
     if (S.open) await leaveEditor();
@@ -1702,4 +1730,70 @@ document.addEventListener('keydown', async (event) => {
   if (event.key === 'Enter' && event.target.matches('[data-part],[data-plain],[data-pack-root]')) event.target.click();
 });
 
-refresh();
+/* ---------- URL 路由 ---------- */
+function currentRoute() {
+  if (S.page === 'home') return '#/';
+  if (S.page === 'library') return S.fromHome || !S.pack ? '#/library' : `#/p/${S.pack.name}/resources`;
+  if (S.page === 'resource' && S.libItem) return `#/library/${encodeURIComponent(S.libItem.kind)}/${encodeURIComponent(S.libItem.id)}`;
+  if (S.pack) {
+    const base = `#/p/${S.pack.name}`;
+    if (S.page === 'resources') return `${base}/resources`;
+    if (S.page === 'versions') return `${base}/versions`;
+    return base;
+  }
+  return '#/';
+}
+function syncHash(mode) {
+  if (!S.routeReady) return;
+  const route = currentRoute();
+  if (location.hash === route) return;
+  if (mode === 'push') location.hash = route;
+  else history.replaceState(null, '', route);
+}
+function pushRoute() { syncHash('push'); }
+
+async function applyRoute() {
+  const segments = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((s) => decodeURIComponent(s));
+  if (segments[0] === 'library' && segments[1] && segments[2]) {
+    S.fromHome = true;
+    if (!(await openLibraryItem(segments[1], segments[2]))) { location.hash = '#/library'; }
+    return;
+  }
+  if (segments[0] === 'library') {
+    S.page = 'library';
+    S.fromHome = true;
+    S.open = null;
+    S.libItem = null;
+    render();
+    return;
+  }
+  if (segments[0] === 'p' && segments[1] && segments[2]) {
+    const name = `${segments[1]}/${segments[2]}`;
+    if (!S.pack || S.pack.name !== name) {
+      const pack = (S.packs || []).find((p) => p.name === name);
+      if (!pack) { location.hash = '#/'; return; }
+      const { data } = await api('/api/packs/open', { method: 'POST', body: JSON.stringify({ dir: pack.dir }) });
+      if (!data.ok) { toast(data.issues?.[0]?.message || '打不开这个包', true); location.hash = '#/'; return; }
+      await refresh();
+    }
+    S.open = null;
+    S.fromHome = false;
+    const tab = segments[3];
+    S.page = tab === 'resources' ? 'library' : tab === 'versions' ? 'versions' : 'edit';
+    render();
+    return;
+  }
+  S.page = 'home';
+  S.fromHome = false;
+  S.open = null;
+  S.libItem = null;
+  render();
+}
+window.addEventListener('hashchange', () => { applyRoute(); });
+
+(async () => {
+  await refresh();
+  S.routeReady = true;
+  if (location.hash && location.hash !== '#/') await applyRoute();
+  else syncHash('replace');
+})();
