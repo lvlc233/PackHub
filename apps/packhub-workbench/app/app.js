@@ -466,17 +466,14 @@ function libraryCards() {
   }
   return `<div class="library-grid">${items.map((i) => {
     const desc = String(i.description || '').replace(/^---\s*/, '').trim();
-    const inPack = !S.fromHome && S.parts.some((p) => p.id === i.id && p.kind === i.kind);
     const hit = S.highlightLib === `${i.kind}:${i.id}`;
-    return `<article class="library-card ${hit ? 'hit' : ''}" data-lib-open="${esc(i.kind)}:${esc(i.id)}" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" draggable="true" data-lib-drag="${esc(i.kind)}:${esc(i.id)}" ${inPack ? 'data-in-pack="1"' : ''}>
+    return `<article class="library-card ${hit ? 'hit' : ''}" data-lib-open="${esc(i.kind)}:${esc(i.id)}" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}">
       <div class="library-card-top"><span class="library-kind">${LIB_KINDS[i.kind] || i.kind}</span><span class="library-used">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.length} 个包` : '未使用'}</span></div>
       <h3 class="library-name">${esc(i.id)}</h3>
       <p class="library-desc">${esc(desc || '没有说明')}</p>
       <div class="library-card-foot">
         <span class="library-source mono" title="${esc(i.source || '')}">${esc(i.source || '本机')}</span>
-        ${S.fromHome
-          ? '<span class="library-open-hint">查看</span>'
-          : `<div class="library-actions"><button class="btn btn-ghost btn-small" type="button" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '用进包'}</button></div>`}
+        <span class="library-open-hint">查看</span>
       </div>
     </article>`;
   }).join('')}
@@ -667,7 +664,7 @@ async function importToPack(dir, kind, id) {
 }
 
 function libraryPage() {
-  const entry = S.fromHome;
+  const entry = true;
   const counts = (S.library || []).reduce((acc, i) => { acc[i.kind] = (acc[i.kind] || 0) + 1; return acc; }, {});
   const kinds = [...new Set((S.library || []).map((i) => i.kind))].sort();
   const filters = [['all', '全部', (S.library || []).length], ...kinds.map((k) => [k, LIB_KINDS[k] || k, counts[k] || 0])];
@@ -675,13 +672,12 @@ function libraryPage() {
   return `<div class="library-page">
     <aside class="library-rail">
       <h1>资源库</h1>
-      <p class="tagline">${entry ? '这台机器上能拿到的资源。' : '这个包能用的资源，和这台机器上所有的资源。'}</p>
+      <p class="tagline">这台机器上能拿到的资源。</p>
       <button class="btn btn-primary library-add" type="button" data-lib-add-open>导入资源</button>
       <nav class="library-filters">${filters.map(([k, label, n]) => `<button type="button" class="${S.libFilter === k ? 'on' : ''}" data-lib-filter="${k}"><span class="filter-label">${label}</span><span class="filter-count">${n}</span></button>`).join('')}</nav>
       <div class="library-rail-meta">${(S.library || []).length} 个资源<br />${usedPacks} 个包在用</div>
     </aside>
     <main class="library-main">
-      ${entry ? '' : `<div class="library-pack"><span class="library-pack-label">当前包</span><div class="library-pack-row">${S.parts.length ? S.parts.map((p) => `<span class="library-pack-item">${esc(p.id)}<i>${LIB_KINDS[p.kind] || p.kind}</i></span>`).join('') : '<span class="library-pack-empty">还没有资源</span>'}</div></div>`}
       <div class="library-tools">
         <input id="import-search" class="input" type="search" placeholder="搜资源或来源" value="${esc(S.importQuery)}" />
         <span class="library-count">${libraryItems().length} 个</span>
@@ -1926,7 +1922,7 @@ document.addEventListener('keydown', async (event) => {
 /* ---------- URL 路由 ---------- */
 function currentRoute() {
   if (S.page === 'home') return '#/';
-  if (S.page === 'library') return S.fromHome || !S.pack ? '#/library' : `#/p/${S.pack.name}/resources`;
+  if (S.page === 'library') return '#/library';
   if (S.page === 'resource' && S.libItem) {
     const kind = encodeURIComponent(S.libItem.kind);
     const id = encodeURIComponent(S.libItem.id);
@@ -1982,8 +1978,9 @@ async function applyRoute() {
       await openLibraryItem(segments[4], segments[5]);
       return;
     }
+    if (segments[3] === 'resources') { location.hash = '#/library'; return; }
     const tab = segments[3];
-    S.page = tab === 'resources' ? 'library' : tab === 'versions' ? 'versions' : 'edit';
+    S.page = tab === 'versions' ? 'versions' : 'edit';
     render();
     return;
   }
