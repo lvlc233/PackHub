@@ -444,10 +444,6 @@ function libraryCards() {
       </div>
     </article>`;
   }).join('')}
-    <article class="library-card library-add-card">
-      <button type="button" data-lib-add-open><span>+</span>添加资源</button>
-      <p>本机文件夹、npm 包、GitHub 仓库</p>
-    </article>
   </div>`;
 }
 
@@ -481,7 +477,7 @@ function resourceView() {
     <div class="resource-body">
       <aside class="resource-side">
         <div class="resource-side-label">文件</div>
-        ${groupLibraryFiles(item.files).map(([group, files]) => `<div class="resource-file-group"><div class="resource-file-label">${esc(group)}</div>${files.map((f) => `<button type="button" class="${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">${esc(group === '根' ? f : f.slice(group.length))}</button>`).join('')}</div>`).join('')}
+        ${groupLibraryFiles(item.files).map(([group, files]) => `<div class="resource-file-group"><div class="resource-file-label">${esc(group)}</div>${files.map((f) => `<button type="button" class="${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">${esc(group.endsWith('/') ? f.slice(group.length) : f)}</button>`).join('')}</div>`).join('')}
         <div class="resource-meta">
           <div><span>来源</span><b class="mono" title="${esc(item.source || '')}">${esc(item.source || '资源库')}</b></div>
           ${item.addedAt ? `<div><span>导入</span><b>${esc(String(item.addedAt).slice(0, 10))}</b></div>` : ''}
@@ -507,7 +503,7 @@ function resourceView() {
 async function openLibraryItem(kind, id, path) {
   const scroll = document.querySelector('.canvas')?.scrollTop ?? 0;
   const entry = await api(`/api/library/item?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
-  if (!entry.data.ok) { toast(entry.data.issues?.[0]?.message || '打不开这个资源', true); return; }
+  if (!entry.data.ok) { toast(entry.data.issues?.[0]?.message || '打不开这个资源', true); return false; }
   const item = { ...entry.data.item, files: entry.data.files || [] };
   const target = path || item.files[0] || '';
   let text = '';
@@ -519,6 +515,7 @@ async function openLibraryItem(kind, id, path) {
   S.page = 'resource';
   render();
   requestAnimationFrame(() => { const c = document.querySelector('.canvas'); if (c) c.scrollTop = scroll; });
+  return true;
 }
 
 function libraryPage() {
@@ -1095,7 +1092,12 @@ document.addEventListener('click', async (event) => {
   if (event.target.closest('[data-pack-root]')) { if (S.open) { await leaveEditor(); return; } S.relation = false;
   S.originOpen = false; render(); return; }
   const row = event.target.closest('[data-part]');
-  if (row) { await openPart(row.dataset.part); return; }
+  if (row) {
+    const part = partOf(row.dataset.part);
+    if (part && await openLibraryItem(part.kind, part.id)) return;
+    await openPart(row.dataset.part);
+    return;
+  }
   const plain = event.target.closest('[data-plain]');
   if (plain) { await openPlain(plain.dataset.plain); return; }
   if (event.target.closest('[data-save]')) { await saveOpen(); return; }

@@ -240,7 +240,7 @@ interface Node {
 interface Derived { id: string; kind: string; from: string; commands?: { name: string; run: string; usage: string }[] }
 
 function readText(abs: string): string {
-  return readFileSync(abs, 'utf8');
+  return readFileSync(abs, 'utf8').replace(/^\uFEFF/, '');
 }
 function hasSkillDir(abs: string): boolean {
   return existsSync(join(abs, 'SKILL.md'));
@@ -396,7 +396,7 @@ function filesFor(from: string): { path: string; text: string }[] {
   const stat = statSync(abs);
   if (!stat.isDirectory()) {
     if (!TEXT_EXT.has(extname(abs).toLowerCase()) || stat.size > 256 * 1024) return [];
-    return [{ path: abs.split(/[\\/]/).pop() ?? 'file', text: readFileSync(abs, 'utf8') }];
+    return [{ path: abs.split(/[\\/]/).pop() ?? 'file', text: readText(abs) }];
   }
   const out: { path: string; text: string }[] = [];
   const collect = (dir: string, base: string, depth = 0): void => {
@@ -702,7 +702,7 @@ const server = createServer(async (req, res) => {
       if (!existsSync(abs) || !statSync(abs).isFile()) return fail(res, 404, 'library-file', '没有这个文件');
       const buf = readFileSync(abs);
       if (buf.includes(0)) return fail(res, 415, 'binary', '二进制文件不能在这里看');
-      json(res, 200, { ok: true, text: buf.toString('utf8') });
+      json(res, 200, { ok: true, text: buf.toString('utf8').replace(/^\uFEFF/, '') });
       return;
     }
     if (url.pathname === '/api/library/file' && req.method === 'POST') {
@@ -810,7 +810,7 @@ const server = createServer(async (req, res) => {
       try {
         const buf = versionBlob(commit, path);
         if (buf.includes(0)) return fail(res, 415, 'binary', '二进制文件不能在这里看');
-        json(res, 200, { ok: true, text: buf.toString('utf8') });
+        json(res, 200, { ok: true, text: buf.toString('utf8').replace(/^\uFEFF/, '') });
       } catch (err) {
         return fail(res, 404, 'version-file', `读不到：${(err as Error).message}`);
       }
@@ -896,7 +896,7 @@ const server = createServer(async (req, res) => {
       if (!abs) return fail(res, 400, 'fs-outside', `路径在包外：${rel}`);
       if (!existsSync(abs) || !statSync(abs).isFile()) return fail(res, 404, 'fs-missing', `没有这个文件：${rel}`);
       if (!TEXT_EXT.has(extname(abs).toLowerCase())) return fail(res, 400, 'fs-binary', `不是文本文件：${rel}`);
-      json(res, 200, { ok: true, path: rel, text: readFileSync(abs, 'utf8') });
+      json(res, 200, { ok: true, path: rel, text: readText(abs) });
       return;
     }
     if (url.pathname === '/api/fs/write' && req.method === 'POST') {
