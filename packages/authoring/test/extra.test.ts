@@ -36,12 +36,12 @@ describe('id 推导与冲突', () => {
 });
 
 describe('about 与 data', () => {
-  it('about 编译成 context，data 编译成 state', () => {
+  it('about 编译成 metadata.description，data 编译成 state', () => {
     const { compiled } = compile(
       header(`about: 这个包做什么\nparts:\n  - kind: doc\n    from: ./docs/rubric.md\ndata:\n  - id: memory\n    retain: keep\n`),
     );
     expect(compiled.issues.errors).toEqual([]);
-    expect(compiled.manifest!.context).toBe('这个包做什么');
+    expect(compiled.manifest!.metadata.description).toBe('这个包做什么');
     expect(compiled.manifest!.state).toEqual([{ id: 'memory', retain: 'keep' }]);
   });
 });
@@ -72,7 +72,7 @@ describe('G2 回填：about 模板、data 校验、元数据上限', () => {
       header(`about: 资料在 {{parts.rubric.file}}\nparts:\n  - id: rubric\n    kind: doc\n    from: ./docs/rubric.md\n`),
     );
     expect([...loaded.issues.errors, ...compiled.issues.errors]).toEqual([]);
-    expect(compiled.manifest!.context).toBe('资料在 ${layout.knowledgeDir}/rubric.md');
+    expect(compiled.manifest!.metadata.description).toBe('资料在 ${layout.knowledgeDir}/rubric.md');
   });
 
   it('about 引用不存在的部件会报错', () => {

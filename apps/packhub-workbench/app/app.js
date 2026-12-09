@@ -16,7 +16,6 @@ const S = {
   expandedParts: new Set(),
   library: [],
   highlightLib: '',
-  experience: '',
   packView: 'capability',
   trial: null,
   selectedPart: '',
@@ -1088,11 +1087,6 @@ function packSimpleView() {
         <button class="btn btn-primary btn-small" type="button" data-publish>发布</button>
       </div>
     </header>
-    <section class="ps-exp">
-      <div class="ps-exp-head"><h2>体验</h2><span>这个包要让人经历什么</span></div>
-      <textarea id="exp-text" class="ps-exp-text" spellcheck="false" placeholder="写下这个包要带来的体验">${esc(S.experience || '')}</textarea>
-      <div class="ps-exp-foot"><button class="btn btn-ghost btn-small" type="button" data-save-exp>保存体验</button><span class="ps-exp-status" data-exp-status></span></div>
-    </section>
     <div class="ps-bar">
       <button class="btn btn-primary" type="button" data-add-drawer>添加资源</button>
       <button class="btn btn-ghost" type="button" data-simple-build>构建</button>
@@ -1291,7 +1285,6 @@ async function refresh(notice) {
   S.parts = data.parts || [];
   S.edits = data.edits || [];
   S.built = data.built;
-  S.experience = data.experience || '';
   S.dirty = !!data.dirty;
   S.preview = data.preview || { content: '', files: [] };
   S.issues = data.issues || [];
@@ -1909,16 +1902,6 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     if (S.parts.length <= 1) { toast('包里至少要留一个资源；先加新的，再移除这个'); return; }
     const id = resRemove.dataset.resRemove;
     openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上；依赖它的资源会断开。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, resRemove);
-    return;
-  }
-  if (event.target.closest('[data-save-exp]')) {
-    const text = document.querySelector('#exp-text').value;
-    const { data } = await api('/api/experience', { method: 'POST', body: JSON.stringify({ text }) });
-    if (!data.ok) { toast(data.issues?.[0]?.message || '保存失败', true); return; }
-    S.experience = text;
-    const status = document.querySelector('[data-exp-status]');
-    if (status) status.textContent = '已保存';
-    toast('体验已保存');
     return;
   }
   if (event.target.closest('[data-simple-build]')) { await runWay('build'); return; }

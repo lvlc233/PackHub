@@ -1,10 +1,22 @@
-// 意图 → v0 清单：来源检查、id 推导、接线解析、资源映射、检查命令里的路径变量。
+// 意图 → v0 清单：来源检查、id 推导、接线解析、整合层（排除 / 调参 / 桥接 / 补丁 / 指南）。
 // 只产出内存里的 Manifest；写盘 / 锁 / 打包在 build 层。
 
 import { existsSync, statSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
-import type { Manifest, ResourceSpec, StateDirSpec, VerifyCheck } from '@packhub/kernel';
-import type { CapabilityForm, Intent, IntentPart, ResolvedPart } from './types.ts';
+import type {
+  BridgeSpec,
+  ExcludeSpec,
+  GuideSpec,
+  IntegrationSpec,
+  Manifest,
+  ModifySpec,
+  PatchSpec,
+  ResourceSpec,
+  StateDirSpec,
+  TuneSpec,
+  VerifyCheck,
+} from '@packhub/kernel';
+import type { CapabilityForm, Intent, IntentPart, IntentPatch, PartKind, ResolvedPart } from './types.ts';
 import { IssueList } from './errors.ts';
 
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
@@ -24,10 +36,24 @@ export interface CompileOptions {
 
 export interface CompileResult {
   manifest?: Manifest;
+  /** 作者写的全部部件（含被排除的；explain / diff 用） */
   parts: ResolvedPart[];
+  /** 真正装进包里的部件（排除之后；build / 计划用） */
+  installed: ResolvedPart[];
   issues: IssueList;
-  /** 作者可读的说明（id 被自动改、令牌推导结果等） */
+  /** 作者可读的说明（id 被自动改、桥接自动加的依赖等） */
   notices: string[];
+}
+
+/** 整合层解析出来的东西：既是清单里的事实，也是编译资源时要用的输入。 */
+interface IntegrationFacts {
+  excluded: Set<string>;
+  excludeSpecs: ExcludeSpec[];
+  tuneSpecs: TuneSpec[];
+  tuneConfigs: Map<string, Record<string, unknown>>;
+  bridges: BridgeSpec[];
+  patchSpecs: PatchSpec[];
+  modify: ModifySpec[];
 }
 
 export function compileIntent(intent: Intent, opts: CompileOptions): CompileResult {
@@ -36,13 +62,32 @@ export function compileIntent(intent: Intent, opts: CompileOptions): CompileResu
   const notices: string[] = [];
 
   const parts = resolveParts(intent, issues, file, opts.line, notices);
-  checkSources(parts, opts, issues, file);
-  checkWiring(parts, issues, file, opts.line);
+  // 选择与桥接先解析：来源检查要知道哪些部件不装，接线要知道桥接补了哪些依赖。
+  const exclude = resolveExclude(intent.integration?.exclude ?? [], parts, opts, issues, file);
+  const bridges = resolveBridge(parts, exclude.excluded, opts, issues, file, notices);
+  const installed = parts.filter((part) => !exclude.excluded.has(part.id));
 
-  if (!issues.ok) return { parts, issues, notices };
+  checkSources(parts, exclude.excluded, opts, issues, file);
+  if (!issues.ok) return { parts, installed, issues, notices };
+  checkWiring(parts, issues, file, opts.line);
+  if (!issues.ok) return { parts, installed, issues, notices };
+
+  // 调参与补丁放在接线之后：它们要按「已存在的部件」解释。
+  const tune = resolveTune(intent.integration?.tune ?? [], parts, exclude.excluded, opts, issues, file);
+  const patch = resolvePatch(intent.integration?.patch ?? [], parts, exclude.excluded, opts, issues, file);
+  const facts: IntegrationFacts = {
+    excluded: exclude.excluded,
+    excludeSpecs: exclude.specs,
+    tuneSpecs: tune.specs,
+    tuneConfigs: tune.configs,
+    bridges,
+    patchSpecs: patch.specs,
+    modify: patch.modify,
+  };
+
   const about = resolveAbout(intent.about, parts, issues, file, opts.line);
-  const manifest = toManifest(intent, parts, opts, issues, file, about);
-  return { manifest, parts, issues, notices };
+  const manifest = toManifest(intent, parts, installed, facts, about, opts, issues, file);
+  return { manifest, parts, installed, issues, notices };
 }
 
 function resolveParts(
@@ -140,8 +185,252 @@ function fileNameOf(locator: string): string {
   return last.includes('.') ? last : `${slug(last)}.md`;
 }
 
-function checkSources(parts: ResolvedPart[], opts: CompileOptions, issues: IssueList, file: string): void {
+/** 选择：不装哪些部件。规则先于资源生成，装出来的清单里就没有它们。 */
+function resolveExclude(
+  list: ExcludeSpec[],
+  parts: ResolvedPart[],
+  opts: CompileOptions,
+  issues: IssueList,
+  file: string,
+): { excluded: Set<string>; specs: ExcludeSpec[] } {
+  const byId = new Map(parts.map((part) => [part.id, part]));
+  const neededBy = new Map<string, string[]>();
+  for (const part of parts) {
+    for (const need of part.needs ?? []) {
+      neededBy.set(need, [...(neededBy.get(need) ?? []), part.id]);
+    }
+  }
+  const excluded = new Set<string>();
+  const specs: ExcludeSpec[] = [];
+  list.forEach((item, index) => {
+    const line = opts.line(`integration.exclude.${index}.part`);
+    const field = `integration.exclude[${index}].part`;
+    const part = byId.get(item.part);
+    if (!part) {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `排除指向不存在的部件：${item.part}`,
+        fix: `可用的部件：${[...byId.keys()].join(' / ') || '（还没有部件）'}`,
+      });
+      return;
+    }
+    if (part.entry) {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `入口指南不能排除：${part.id}（先把它的 entry 去掉）`,
+      });
+      return;
+    }
+    if ((part.bridge ?? []).length > 0) {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `桥接部件不能排除：${part.id}（它把 ${(part.bridge ?? []).join('、')} 接在一起）`,
+      });
+      return;
+    }
+    const users = neededBy.get(part.id) ?? [];
+    if (users.length > 0) {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `部件 ${part.id} 还被 ${users.join('、')} 需要，不能排除`,
+        fix: '先改掉那些部件的 needs，再来排除',
+      });
+      return;
+    }
+    excluded.add(part.id);
+    specs.push({ part: part.id, ...(item.reason ? { reason: item.reason } : {}) });
+  });
+  return { excluded, specs };
+}
+
+/**
+ * 桥接：桥自己是一份材料，`bridge` 指出它接的是哪两端。
+ * 编译期给桥加上两端的能力依赖，保证「两端先装、桥后装」。
+ */
+function resolveBridge(
+  parts: ResolvedPart[],
+  excluded: Set<string>,
+  opts: CompileOptions,
+  issues: IssueList,
+  file: string,
+  notices: string[],
+): BridgeSpec[] {
+  const byId = new Map(parts.map((part) => [part.id, part]));
+  const bridges: BridgeSpec[] = [];
   parts.forEach((part, index) => {
+    const between = part.bridge;
+    if (!between || between.length < 2) return;
+    const line = opts.line(`parts.${index}.bridge`);
+    const field = `parts[${index}].bridge`;
+    const ends: string[] = [];
+    for (const id of between) {
+      if (id === part.id) {
+        issues.error({
+          code: 'integration', file, line, field,
+          message: `桥接 ${part.id} 不能把自己当端点`,
+        });
+        continue;
+      }
+      const end = byId.get(id);
+      if (!end) {
+        issues.error({
+          code: 'integration', file, line, field,
+          message: `桥接 ${part.id} 指向不存在的部件：${id}`,
+          fix: `可用的部件：${[...byId.keys()].join(' / ')}`,
+        });
+        continue;
+      }
+      if (excluded.has(id)) {
+        issues.error({
+          code: 'integration', file, line, field,
+          message: `桥接 ${part.id} 的端点 ${id} 已被排除：桥接需要两端都装`,
+        });
+        continue;
+      }
+      ends.push(id);
+    }
+    if (ends.length < 2) return;
+    part.needs = [...new Set([...(part.needs ?? []), ...ends])];
+    bridges.push({ part: part.id, between: ends, ...(part.note ? { note: part.note } : {}) });
+    notices.push(`部件 ${part.id} 是桥接：自动把 ${ends.join('、')} 记进它的安装依赖`);
+  });
+  return bridges;
+}
+
+/** 调参：只并资源参数（ResourceSpec.config），不改正文。 */
+function resolveTune(
+  list: TuneSpec[],
+  parts: ResolvedPart[],
+  excluded: Set<string>,
+  opts: CompileOptions,
+  issues: IssueList,
+  file: string,
+): { specs: TuneSpec[]; configs: Map<string, Record<string, unknown>> } {
+  const byId = new Map(parts.map((part) => [part.id, part]));
+  const specs: TuneSpec[] = [];
+  const configs = new Map<string, Record<string, unknown>>();
+  list.forEach((item, index) => {
+    const line = opts.line(`integration.tune.${index}.part`);
+    const field = `integration.tune[${index}].part`;
+    const part = byId.get(item.part);
+    if (!part) {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `调参指向不存在的部件：${item.part}`,
+        fix: `可用的部件：${[...byId.keys()].join(' / ') || '（还没有部件）'}`,
+      });
+      return;
+    }
+    if (excluded.has(part.id)) {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `部件 ${part.id} 已被排除，不用再调参`,
+      });
+      return;
+    }
+    if (part.kind !== 'mcp') {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `只有 MCP 部件能调参：${part.id} 是 ${part.kind}`,
+        fix: '要改正文请写 integration.patch',
+      });
+      return;
+    }
+    specs.push({
+      part: part.id,
+      config: { ...item.config },
+      ...(item.note ? { note: item.note } : {}),
+    });
+    configs.set(part.id, { ...(configs.get(part.id) ?? {}), ...item.config });
+  });
+  return { specs, configs };
+}
+
+/** 补丁：改资源正文（整文件 / 一段 / 删掉）；参数不从这里走。 */
+function resolvePatch(
+  list: IntentPatch[],
+  parts: ResolvedPart[],
+  excluded: Set<string>,
+  opts: CompileOptions,
+  issues: IssueList,
+  file: string,
+): { specs: PatchSpec[]; modify: ModifySpec[] } {
+  const byId = new Map(parts.map((part) => [part.id, part]));
+  const specs: PatchSpec[] = [];
+  const modify: ModifySpec[] = [];
+  list.forEach((edit, index) => {
+    const partId = edit.part;
+    const line = opts.line(`integration.patch.${index}.part`);
+    const field = `integration.patch[${index}].part`;
+    const part = byId.get(partId);
+    if (!part) {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `补丁指向不存在的部件：${partId}`,
+        fix: `可用的部件：${[...byId.keys()].join(' / ') || '（还没有部件）'}`,
+      });
+      return;
+    }
+    if (excluded.has(part.id)) {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `部件 ${part.id} 已被排除，不用再补丁`,
+      });
+      return;
+    }
+    const value: unknown = edit.with;
+    if (!(typeof value === 'string' || value === null)) {
+      issues.error({
+        code: 'integration', file, line: opts.line(`integration.patch.${index}.with`), field: `integration.patch[${index}].with`,
+        message: 'with 只能写文本或 null（删掉）：参数请写进 integration.tune',
+      });
+      return;
+    }
+    if (!part.from.startsWith('./')) {
+      issues.error({
+        code: 'integration', file, line, field,
+        message: `远程来源不能覆盖修改：${part.id} 来自 ${part.from}`,
+        fix: '要改正文就把它复制进包（from: ./resources/…）再改',
+      });
+      return;
+    }
+    const local = resolve(opts.dir, part.from);
+    if (existsSync(local) && statSync(local).isDirectory() && !edit.file) {
+      issues.error({
+        code: 'integration', file, line: opts.line(`integration.patch.${index}.file`), field: `integration.patch[${index}].file`,
+        message: `${part.id} 是目录资源，要写 file 指明改哪个文件`,
+        fix: '例如 file: SKILL.md',
+      });
+      return;
+    }
+    modify.push({
+      resource: part.id,
+      ...(edit.file ? { file: edit.file } : {}),
+      ...(edit.at ? { at: edit.at } : {}),
+      ...(edit.nth ? { nth: edit.nth } : {}),
+      ...(edit.where ? { where: edit.where } : {}),
+      with: value,
+    });
+    specs.push({
+      part: part.id,
+      ...(edit.file ? { file: edit.file } : {}),
+      ...(edit.at ? { at: edit.at } : {}),
+      ...(edit.note ? { note: edit.note } : {}),
+    });
+  });
+  return { specs, modify };
+}
+
+function checkSources(
+  parts: ResolvedPart[],
+  excluded: Set<string>,
+  opts: CompileOptions,
+  issues: IssueList,
+  file: string,
+): void {
+  parts.forEach((part, index) => {
+    // 不装的部件不校验来源：它的字节不会进包，也不该拿摘要去卡作者。
+    if (excluded.has(part.id)) return;
     const path = `parts.${index}`;
     const line = (p: string): number => opts.line(p);
     if (part.from.startsWith('./')) {
@@ -256,14 +545,16 @@ function checkWiring(parts: ResolvedPart[], issues: IssueList, file: string, lin
 function toManifest(
   intent: Intent,
   parts: ResolvedPart[],
+  installed: ResolvedPart[],
+  integration: IntegrationFacts,
+  about: string | undefined,
   opts: CompileOptions,
   issues: IssueList,
   file: string,
-  about: string | undefined,
 ): Manifest | undefined {
   const byId = new Map(parts.map((p) => [p.id, p]));
   const resources: ResourceSpec[] = [];
-  for (const part of parts) {
+  for (const part of installed) {
     const needs = [...new Set((part.needs ?? []).flatMap((id) => byId.get(id)?.tokens ?? []))];
     const base: ResourceSpec = {
       id: part.id,
@@ -301,11 +592,12 @@ function toManifest(
       });
       continue;
     }
-    // mcp
+    // mcp：作者写的参数先铺上，再把整合层调的参数并进去
     const transport = part.transport ?? (part.from.startsWith('https://') ? 'http' : 'stdio');
     const config: Record<string, unknown> = {};
     if (part.args) config.args = part.args;
     if (part.env) config.env = part.env;
+    Object.assign(config, integration.tuneConfigs.get(part.id) ?? {});
     resources.push({
       ...base,
       type: 'mcp',
@@ -321,72 +613,25 @@ function toManifest(
     verify.push({ type: 'command', run });
   }
 
-  const modify = [];
-  for (const [index, edit] of (intent.edits ?? []).entries()) {
-    const part = byId.get(edit.part);
-    if (!part) {
-      issues.error({
-        code: 'edits',
-        file,
-        line: opts.line(`edits.${index}.part`),
-        field: `edits[${index}].part`,
-        message: `edits 指向不存在的部件：${edit.part}`,
-        fix: `可用的部件：${[...byId.keys()].join(' / ') || '（还没有部件）'}`,
-      });
-      continue;
-    }
-    const isParamPatch = typeof edit.with === 'object' && edit.with !== null;
-    if (isParamPatch && part.kind !== 'mcp' && part.kind !== 'command') {
-      issues.error({
-        code: 'edits',
-        file,
-        line: opts.line(`edits.${index}.with`),
-        field: `edits[${index}].with`,
-        message: `只有 mcp / command 能按参数改；${part.id} 是 ${part.kind}，改正文请用 file / at`,
-      });
-      continue;
-    }
-    if (!isParamPatch) {
-      if (!part.from.startsWith('./')) {
-        issues.error({
-          code: 'edits',
-          file,
-          line: opts.line(`edits.${index}.part`),
-          field: `edits[${index}].part`,
-          message: `远程来源不能覆盖修改：${part.id} 来自 ${part.from}`,
-          fix: '要改正文就把它复制进包（from: ./resources/…）再改',
-        });
-        continue;
-      }
-      const local = resolve(opts.dir, part.from);
-      if (existsSync(local) && statSync(local).isDirectory() && !edit.file) {
-        issues.error({
-          code: 'edits',
-          file,
-          line: opts.line(`edits.${index}.file`),
-          field: `edits[${index}].file`,
-          message: `${part.id} 是目录资源，要写 file 指明改哪个文件`,
-          fix: '例如 file: SKILL.md',
-        });
-        continue;
-      }
-    }
-    modify.push({
-      resource: edit.part,
-      ...(edit.file ? { file: edit.file } : {}),
-      ...(edit.at ? { at: edit.at } : {}),
-      ...(edit.nth ? { nth: edit.nth } : {}),
-      ...(edit.where ? { where: edit.where } : {}),
-      with: edit.with,
-    });
-  }
-
   const state: StateDirSpec[] | undefined = intent.data?.map((d) => ({
     id: d.id,
     ...(d.path ? { path: d.path } : {}),
     ...(d.retain ? { retain: d.retain } : {}),
     ...(d.description ? { description: d.description } : {}),
   }));
+
+  const integrationSpec: IntegrationSpec = {
+    ...(integration.excludeSpecs.length > 0 ? { exclude: integration.excludeSpecs } : {}),
+    ...(integration.tuneSpecs.length > 0 ? { tune: integration.tuneSpecs } : {}),
+    ...(integration.bridges.length > 0 ? { bridge: integration.bridges } : {}),
+    ...(integration.patchSpecs.length > 0 ? { patch: integration.patchSpecs } : {}),
+  };
+  const hasIntegration = Object.keys(integrationSpec).length > 0;
+
+  const entry = parts.find((part) => part.entry === true);
+  const guide: GuideSpec = entry
+    ? { part: entry.id }
+    : { content: renderGuide(intent, installed, integration, about) };
 
   return {
     apiVersion: 'packhub.dev/v0',
@@ -396,19 +641,74 @@ function toManifest(
       version: intent.pack.version,
       ...(intent.pack.title ? { title: intent.pack.title } : {}),
       ...(about || intent.pack.description ? { description: about ?? intent.pack.description } : {}),
-      ...(intent.experience ? { experience: intent.experience } : {}),
       ...(intent.pack.license ? { license: intent.pack.license } : {}),
       ...(intent.pack.visibility ? { visibility: intent.pack.visibility } : {}),
       ...(intent.pack.keywords ? { keywords: intent.pack.keywords } : {}),
       ...(intent.pack.authors ? { authors: intent.pack.authors } : {}),
       ...(intent.pack.homepage ? { homepage: intent.pack.homepage } : {}),
     },
-    ...(about ? { context: about } : {}),
     resources,
-    ...(modify.length > 0 ? { modify } : {}),
+    ...(hasIntegration ? { integration: integrationSpec } : {}),
+    guide,
+    ...(integration.modify.length > 0 ? { modify: integration.modify } : {}),
     ...(state && state.length > 0 ? { state } : {}),
     ...(verify.length > 0 ? { verify } : {}),
   } as Manifest;
+}
+
+const KIND_LABELS: Record<PartKind, string> = {
+  skill: '技能',
+  mcp: 'MCP',
+  doc: '资料',
+  command: '命令',
+  config: '配置',
+};
+
+/**
+ * 没有入口部件时生成的指南正文。
+ * 只写「装了什么、怎么用、整合时做了哪些取舍」；不评体验，也不写评分。
+ */
+function renderGuide(
+  intent: Intent,
+  installed: ResolvedPart[],
+  integration: IntegrationFacts,
+  about: string | undefined,
+): string {
+  const lines: string[] = [`# ${intent.pack.title ?? intent.pack.name}`, ''];
+  const lead = about ?? intent.pack.description;
+  if (lead) lines.push(lead, '');
+  lines.push('从这里开始：先读这份指南——它先说清这个包整合了什么，再列出装了哪些部件、各部件怎么用。', '');
+  lines.push('## 部件', '');
+  for (const part of installed) {
+    lines.push(`- \`${part.id}\`（${KIND_LABELS[part.kind]}）${part.note ? `：${part.note}` : ''}`);
+    for (const cmd of part.commands ?? []) lines.push(`  - 命令 \`${cmd.usage}\``);
+  }
+  const facts: string[] = [];
+  for (const item of integration.excludeSpecs) {
+    facts.push(`- 排除 \`${item.part}\`${item.reason ? `：${item.reason}` : '（不装这个部件）'}`);
+  }
+  for (const item of integration.tuneSpecs) {
+    facts.push(`- 调参 \`${item.part}\`：${JSON.stringify(item.config)}${item.note ? `（${item.note}）` : ''}`);
+  }
+  for (const item of integration.bridges) {
+    const ends = item.between.map((id) => `\`${id}\``).join(' 与 ');
+    facts.push(`- 桥接 \`${item.part}\`：把 ${ends} 接起来${item.note ? `（${item.note}）` : ''}`);
+  }
+  for (const item of integration.patchSpecs) {
+    const target = [item.file, item.at ? `锚点 \`${item.at}\`` : ''].filter(Boolean).join(' · ');
+    facts.push(`- 补丁 \`${item.part}\`${target ? `（${target}）` : ''}${item.note ? `：${item.note}` : ''}`);
+  }
+  if (facts.length > 0) lines.push('', '## 整合事实', '', ...facts);
+  const dirs = intent.data ?? [];
+  if (dirs.length > 0) {
+    lines.push('', '## 状态目录', '');
+    for (const dir of dirs) {
+      const path = dir.path ?? `.packhub/state/${dir.id}`;
+      const retain = dir.retain === 'remove' ? '卸载时一起删除' : '卸载时保留';
+      lines.push(`- \`${dir.id}\`：${path}（${retain}）${dir.description ? `——${dir.description}` : ''}`);
+    }
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
 }
 
 function resolveAbout(
@@ -419,7 +719,6 @@ function resolveAbout(
   line: (path: string) => number,
 ): string | undefined {
   if (!about) return undefined;
-  if (about.startsWith('./')) return about;
   return about.replace(VAR_PATTERN, (_all, id: string, key: 'dir' | 'file' | 'entry' | 'config') => {
     const part = parts.find((p) => p.id === id);
     if (!part) {
@@ -463,9 +762,3 @@ function interpolateCheck(
 }
 
 export { fileNameOf };
-
-
-
-
-
-

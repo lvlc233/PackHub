@@ -1,5 +1,5 @@
-// 覆盖修改的作者面：explain 列出 edits、diff 与上次 build 的 v0 modify 对比、
-// 以及 edits 字段与 v0 清单 modify 的镜像（schema 是权威）。
+// 整合层补丁的作者面：explain 列出补丁、diff 与上次 build 的 v0 modify 对比、
+// 以及 IntentPatch / IntentIntegration 与 v0 清单的镜像（schema 是权威）。
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function temp(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'packhub-edits-surface-'));
+  const dir = mkdtempSync(join(tmpdir(), 'packhub-integration-surface-'));
   temps.push(dir);
   return dir;
 }
@@ -37,7 +37,7 @@ parts:
     from: ./docs/a.md
 `;
 
-/** 一个只有本地 doc 的包；edits 直接从文本追加。 */
+/** 一个只有本地 doc 的包；整合层直接从文本追加。 */
 function makePack(extra = ''): string {
   const dir = temp();
   mkdirSync(join(dir, 'docs'), { recursive: true });
@@ -46,153 +46,151 @@ function makePack(extra = ''): string {
   return dir;
 }
 
-describe('explain 接覆盖修改', () => {
-  it('没有 edits 时明说「没有覆盖修改」，edits 是空数组', () => {
+describe('explain 接补丁', () => {
+  it('没有补丁时明说「没有补丁」，patch 是空数组', () => {
     const result = explainPack(makePack());
     expect(result.ok).toBe(true);
-    expect(result.edits).toEqual([]);
-    expect(result.lines.join('\n')).toContain('没有覆盖修改');
+    expect(result.patch).toEqual([]);
+    expect(result.lines.join('\n')).toContain('没有补丁');
   });
 
-  it('有 edits 时逐条列出 part/file/at/with 摘要，并原样给调用方', () => {
+  it('有补丁时逐条列出 part/file/at/with 摘要，并原样给调用方', () => {
     const dir = makePack();
     expect(editPart({ dir, part: 'doc', at: '# 标题', with: '# 我的标题' }).ok).toBe(true);
     expect(editPart({ dir, part: 'doc', at: '正文', where: 'after', with: '补一句' }).ok).toBe(true);
 
     const result = explainPack(dir);
     const text = result.lines.join('\n');
-    expect(text).toContain('覆盖修改：2 条');
+    expect(text).toContain('入口指南：编译期生成');
+    expect(text).toContain('补丁：2 条');
     expect(text).toContain('doc · # 标题 → 替换为 "# 我的标题"');
     expect(text).toContain('doc · 正文 → 替换为 "补一句"');
-    expect(result.edits).toHaveLength(2);
-    expect(result.edits[0]).toMatchObject({ part: 'doc', at: '# 标题', with: '# 我的标题' });
+    expect(result.patch).toHaveLength(2);
+    expect(result.patch[0]).toMatchObject({ part: 'doc', at: '# 标题', with: '# 我的标题' });
   });
 
   it('同一个 part/file/at 再写一次是替换，不是追加', () => {
     const dir = makePack();
     expect(editPart({ dir, part: 'doc', at: '# 标题', with: 'A' }).ok).toBe(true);
     expect(editPart({ dir, part: 'doc', at: '# 标题', with: 'B' }).ok).toBe(true);
-    const edits = explainPack(dir).edits;
-    expect(edits).toHaveLength(1);
-    expect(edits[0]?.with).toBe('B');
+    const patch = explainPack(dir).patch;
+    expect(patch).toHaveLength(1);
+    expect(patch[0]?.with).toBe('B');
   });
 
-  it('对象补丁在 explain 里显示成「并参数」', () => {
-    const dir = temp();
-    mkdirSync(join(dir, 'docs'), { recursive: true });
-    writeFileSync(join(dir, 'docs', 'a.md'), '# 标题\n');
-    writeFileSync(join(dir, 'pack.yaml'), `apiVersion: packhub.dev/author/v0
-pack: { name: acme/surface, version: "0.1.0" }
-parts:
-  - id: lint
-    kind: mcp
-    from: npm:lint@1.0.0
-edits:
-  - part: lint
-    with:
-      args: [--fix]
-`, 'utf8');
+  it('被排除的部件在 explain 里标出来', () => {
+    const dir = makePack(`integration:
+  exclude:
+    - part: doc
+      reason: 有更好的入口指南
+`);
     const result = explainPack(dir);
-    expect(result.lines.join('\n')).toContain('并参数 {"args":["--fix"]}');
+    expect(result.ok).toBe(true);
+    expect(result.lines.join('\n')).toContain('已排除');
   });
 });
 
-describe('diff 接覆盖修改：当前 edits vs 上次 build 的 v0 modify', () => {
-  it('build 后新增 edits → added 有明细，removed/changed 为空', async () => {
+describe('diff 接补丁：当前 integration.patch vs 上次 build 的 v0 modify', () => {
+  it('build 后新增补丁 → added 有明细，removed/changed 为空', async () => {
     const dir = makePack();
     expect((await build({ dir })).ok).toBe(true);
     expect(editPart({ dir, part: 'doc', at: '# 标题', with: '# 新标题' }).ok).toBe(true);
 
     const result = diffPack(dir);
     expect(result.ok).toBe(true);
-    expect(result.edits.added).toHaveLength(1);
-    expect(result.edits.added[0]).toContain('doc · # 标题');
-    expect(result.edits.removed).toEqual([]);
-    expect(result.edits.changed).toEqual([]);
+    expect(result.patch.added).toHaveLength(1);
+    expect(result.patch.added[0]).toContain('doc · # 标题');
+    expect(result.patch.removed).toEqual([]);
+    expect(result.patch.changed).toEqual([]);
   });
 
   it('同一个定位改了 with → changed；删一条、加一条分别进 removed / added', async () => {
-    const dir = makePack(`edits:
-  - part: doc
-    at: "# 标题"
-    with: "旧标题"
-  - part: doc
-    at: "正文"
-    with: "旧正文"
+    const dir = makePack(`integration:
+  patch:
+    - part: doc
+      at: "# 标题"
+      with: "旧标题"
+    - part: doc
+      at: "正文"
+      with: "旧正文"
 `);
     expect((await build({ dir })).ok).toBe(true);
 
-    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}edits:
-  - part: doc
-    at: "# 标题"
-    with: "新标题"
-  - part: doc
-    at: "新段"
-    where: after
-    with: "新增"
+    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}integration:
+  patch:
+    - part: doc
+      at: "# 标题"
+      with: "新标题"
+    - part: doc
+      at: "新段"
+      where: after
+      with: "新增"
 `, 'utf8');
 
     const result = diffPack(dir);
     expect(result.ok).toBe(true);
-    expect(result.edits.changed).toHaveLength(1);
-    expect(result.edits.changed[0]).toContain('doc · # 标题');
-    expect(result.edits.changed[0]).toContain('替换为 "旧标题"');
-    expect(result.edits.changed[0]).toContain('替换为 "新标题"');
-    expect(result.edits.removed).toHaveLength(1);
-    expect(result.edits.removed[0]).toContain('doc · 正文');
-    expect(result.edits.added).toHaveLength(1);
-    expect(result.edits.added[0]).toContain('doc · 新段');
+    expect(result.patch.changed).toHaveLength(1);
+    expect(result.patch.changed[0]).toContain('doc · # 标题');
+    expect(result.patch.changed[0]).toContain('替换为 "旧标题"');
+    expect(result.patch.changed[0]).toContain('替换为 "新标题"');
+    expect(result.patch.removed).toHaveLength(1);
+    expect(result.patch.removed[0]).toContain('doc · 正文');
+    expect(result.patch.added).toHaveLength(1);
+    expect(result.patch.added[0]).toContain('doc · 新段');
   });
 
-  it('上次 build 没有 edits、当前也没有 → 三类都空（不误报）', async () => {
+  it('上次 build 没有补丁、当前也没有 → 三类都空（不误报）', async () => {
     const dir = makePack();
     expect((await build({ dir })).ok).toBe(true);
     const result = diffPack(dir);
-    expect(result.edits).toEqual({ added: [], removed: [], changed: [] });
+    expect(result.patch).toEqual({ added: [], removed: [], changed: [] });
   });
 
-  it('同一目标上的重复修改按条数比较，不会互相覆盖', async () => {
-    const dir = makePack(`edits:
-  - part: doc
-    at: "# 标题"
-    with: "v1"
+  it('同一目标上的重复补丁按条数比较，不会互相覆盖', async () => {
+    const dir = makePack(`integration:
+  patch:
+    - part: doc
+      at: "# 标题"
+      with: "v1"
 `);
     expect((await build({ dir })).ok).toBe(true);
 
-    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}edits:
-  - part: doc
-    at: "# 标题"
-    with: "v1"
-  - part: doc
-    at: "# 标题"
-    with: "v2"
+    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}integration:
+  patch:
+    - part: doc
+      at: "# 标题"
+      with: "v1"
+    - part: doc
+      at: "# 标题"
+      with: "v2"
 `, 'utf8');
     const addedSecond = diffPack(dir);
-    expect(addedSecond.edits.added).toHaveLength(1);
-    expect(addedSecond.edits.added[0]).toContain('替换为 "v2"');
-    expect(addedSecond.edits.changed).toEqual([]);
+    expect(addedSecond.patch.added).toHaveLength(1);
+    expect(addedSecond.patch.added[0]).toContain('替换为 "v2"');
+    expect(addedSecond.patch.changed).toEqual([]);
 
-    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}edits:
-  - part: doc
-    at: "# 标题"
-    with: "v2"
+    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}integration:
+  patch:
+    - part: doc
+      at: "# 标题"
+      with: "v2"
 `, 'utf8');
     const changedOne = diffPack(dir);
-    expect(changedOne.edits.changed).toHaveLength(1);
-    expect(changedOne.edits.changed[0]).toContain('替换为 "v1"');
-    expect(changedOne.edits.changed[0]).toContain('替换为 "v2"');
-    expect(changedOne.edits.added).toEqual([]);
-    expect(changedOne.edits.removed).toEqual([]);
+    expect(changedOne.patch.changed).toHaveLength(1);
+    expect(changedOne.patch.changed[0]).toContain('替换为 "v1"');
+    expect(changedOne.patch.changed[0]).toContain('替换为 "v2"');
+    expect(changedOne.patch.added).toEqual([]);
+    expect(changedOne.patch.removed).toEqual([]);
   });
 
-  it('没有 build/v0 清单时不失败，当前 edits 按新增算', async () => {
+  it('没有 build/v0 清单时不失败，当前补丁按新增算', async () => {
     const dir = makePack();
     expect((await build({ dir })).ok).toBe(true);
     rmSync(join(dir, 'build', 'v0'), { recursive: true, force: true });
     expect(editPart({ dir, part: 'doc', at: '# 标题', with: '# 新' }).ok).toBe(true);
     const result = diffPack(dir);
     expect(result.ok).toBe(true);
-    expect(result.edits.added).toHaveLength(1);
+    expect(result.patch.added).toHaveLength(1);
   });
 });
 
@@ -244,30 +242,58 @@ function categoriesOf(node: ts.TypeNode | undefined): Set<string> {
   return out;
 }
 
-describe('edits 字段与 v0 modify 的镜像（schema 是权威）', () => {
-  const schema = packhubSchema as unknown as {
-    definitions: { modify: { items: { required: string[]; properties: Record<string, unknown> } } };
+describe('整合字段与 v0 清单的镜像（schema 是权威）', () => {
+  type SchemaNode = Record<string, unknown> & {
+    $ref?: string;
+    properties?: Record<string, SchemaNode>;
+    required?: string[];
   };
-  const modify = schema.definitions.modify.items;
+  const root = packhubSchema as unknown as SchemaNode & { definitions?: Record<string, SchemaNode> };
 
-  it('IntentEdit 的字段（part 除外）与 modify 的属性一一对应，note 是 v0 独有', () => {
-    const fields = interfaceFields('IntentEdit');
+  /** 顺着 $ref 走到底：schema 把定义放在 definitions 还是就地写，都能取到。 */
+  function deref(node: SchemaNode | undefined): SchemaNode {
+    let current = node;
+    while (current && typeof current.$ref === 'string') {
+      const path = current.$ref.replace(/^#\//, '').split('/');
+      current = path.reduce<SchemaNode | undefined>(
+        (acc, key) => (acc?.[key] as SchemaNode | undefined),
+        root,
+      );
+    }
+    if (!current) throw new Error('schema 引用解析不到');
+    return current;
+  }
+
+  const modify = (deref(root.definitions?.modify) as unknown as {
+    items: { required: string[]; properties: Record<string, unknown> };
+  }).items;
+
+  it('IntentPatch 的字段（part 除外）与 modify 的属性一一对应', () => {
+    const fields = interfaceFields('IntentPatch');
     const mapped = [...fields.keys()].map((key) => (key === 'part' ? 'resource' : key)).sort();
-    expect(mapped).toEqual(Object.keys(modify.properties).filter((key) => key !== 'note').sort());
-    // required 归属：modify.required 正好是 IntentEdit 里没标 ? 的两个字段
+    expect(mapped).toEqual(Object.keys(modify.properties).sort());
+    // required 归属：modify.required 正好是 IntentPatch 里没标 ? 的两个字段
     expect([...modify.required].sort()).toEqual(
       [...fields.entries()].filter(([, field]) => !field.optional).map(([key]) => (key === 'part' ? 'resource' : key)).sort(),
     );
   });
 
-  it('where 的枚举两边一致；with 都允许 string / null / object', () => {
-    const fields = interfaceFields('IntentEdit');
+  it('where 的枚举两边一致；作者的 with 只写文本 / null（参数走 tune）', () => {
+    const fields = interfaceFields('IntentPatch');
     const where = modify.properties.where as { enum: string[] };
     expect([...literalsOf(fields.get('where')?.node)].sort()).toEqual([...where.enum].sort());
 
+    // 清单能表达对象参数（内核的 modify 支持），作者面不写：作者面的参数改动一律走 tune。
     const withValue = modify.properties.with as { oneOf: { type: string }[] };
     expect(new Set(withValue.oneOf.map((item) => item.type))).toEqual(new Set(['string', 'null', 'object']));
-    expect([...categoriesOf(fields.get('with')?.node)].sort()).toEqual(['null', 'object', 'string']);
+    expect([...categoriesOf(fields.get('with')?.node)].sort()).toEqual(['null', 'string']);
+  });
+
+  it('IntentIntegration 的三类事实与 schema 的 integration 对齐，bridge 不在其中', () => {
+    const fields = interfaceFields('IntentIntegration');
+    expect([...fields.keys()].sort()).toEqual(['exclude', 'patch', 'tune']);
+    const integration = deref(root.properties?.integration);
+    expect(Object.keys(integration.properties ?? {}).sort()).toEqual(['bridge', 'exclude', 'patch', 'tune']);
   });
 
   it('六种字段都能编译成 schema 接受的 modify（compiled keys ⊆ schema properties）', () => {
@@ -286,13 +312,14 @@ parts:
       - name: do
         run: do.mjs
         usage: do
-edits:
-  - part: tool
-    file: do.mjs
-    at: "// anchor"
-    nth: 2
-    where: after
-    with: "// patched"
+integration:
+  patch:
+    - part: tool
+      file: do.mjs
+      at: "// anchor"
+      nth: 2
+      where: after
+      with: "// patched"
 `, 'utf8');
     const loaded = loadIntentFile(join(dir, 'pack.yaml'));
     const compiled = compileIntent(loaded.intent, { dir, mode: 'check', line: loaded.line });

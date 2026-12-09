@@ -75,6 +75,8 @@ function flatTargets(ctx: PackContext): Set<string> {
   const planned = planFor(ctx, {});
   const targets = new Set<string>();
   for (const action of planned.plan?.actions ?? []) {
+    // 入口指南是作者管线新加的产物（v0 包可能根本没有），不算「落点变了」。
+    if ('resource' in action && action.resource === 'guide') continue;
     const from = 'from' in action && typeof action.from === 'string' ? action.from : '';
     const to = 'to' in action && typeof action.to === 'string' ? action.to : '';
     if (to) targets.add(`${action.op}:${to}`);

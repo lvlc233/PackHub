@@ -1,5 +1,5 @@
 // 作者面的类型：只属于 @packhub/authoring，不进 kernel。
-// 作者写的是「部件 + 接线 + 检查」，路径 / 令牌 / 宿主落点由编译器产出。
+// 作者写的是「部件 + 整合 + 检查」，路径 / 令牌 / 宿主落点由编译器产出。
 
 export const AUTHOR_API_VERSION = 'packhub.dev/author/v0';
 
@@ -25,18 +25,40 @@ export interface IntentPack {
   homepage?: string;
 }
 
-export interface IntentEdit {
+/** 补丁：改资源的正文（整文件 / 一段 / 删掉）。 */
+export interface IntentPatch {
   /** 被修改的部件 id */
   part: string;
   /** 资源内的相对路径（目录资源才需要） */
   file?: string;
   /** 锚点：`#` 开头是整节，否则按整行匹配；必须唯一命中 */
   at?: string;
-  /** 命中多处时取第几个（从 1 起） */
+  /** 命中多处时取第几个（按文档顺序，从 1 起） */
   nth?: number;
   where?: 'replace' | 'before' | 'after';
-  /** 文本替换 / null 删除 / 对象并参数 */
-  with: string | null | Record<string, unknown>;
+  /** 文本替换 / null 删除；补丁不并参数（参数走 tune） */
+  with: string | null;
+  note?: string;
+}
+
+/** 排除：不装某个部件（删 mod），并记下理由。 */
+export interface IntentExclude {
+  part: string;
+  reason?: string;
+}
+
+/** 调参：只并资源参数，不改正文。 */
+export interface IntentTune {
+  part: string;
+  config: Record<string, unknown>;
+  note?: string;
+}
+
+/** 整合层：选择（exclude）、调参（tune）、补丁（patch）。桥接写在部件上。 */
+export interface IntentIntegration {
+  exclude?: IntentExclude[];
+  tune?: IntentTune[];
+  patch?: IntentPatch[];
 }
 
 export interface IntentCommand {
@@ -58,6 +80,12 @@ export interface IntentPart {
   provides?: string[];
   needs?: string[];
   optional?: boolean;
+  /** 入口指南：整个包最多一个；不写就由编译期生成 */
+  entry?: boolean;
+  /** 桥接：这个部件把哪两个部件接起来（≥2 个 id），编译期自动加安装依赖 */
+  bridge?: string[];
+  /** 给人看的说明，写进指南 */
+  note?: string;
   // mcp
   args?: string[];
   env?: Record<string, string>;
@@ -82,13 +110,11 @@ export interface Intent {
   apiVersion: typeof AUTHOR_API_VERSION;
   pack: IntentPack;
   about?: string;
-  /** 作者写下的体验：这个包要让人/agent 经历什么 */
-  experience?: string;
+  /** 整合层：对材料做的选择、调参与补丁 */
+  integration?: IntentIntegration;
   parts: IntentPart[];
   data?: IntentDataDir[];
   checks?: IntentCheck[];
-  /** 覆盖式修改：不碰原资源，只记录改了哪一段 */
-  edits?: IntentEdit[];
 }
 
 /** 编译期从意图推导出来的部件视图（含 id、能力令牌）。 */
@@ -99,4 +125,3 @@ export interface ResolvedPart extends IntentPart {
   /** `{{parts.<id>.dir|file|entry|config}}` 的替换值（v0 的 `${layout.*}` 写法） */
   vars: Partial<Record<'dir' | 'file' | 'entry' | 'config', string>>;
 }
-

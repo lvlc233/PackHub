@@ -72,7 +72,17 @@ export function loadManifest(file: string): LoadResult {
  *
  * 形如 `{ where, keys, message }`：where 决定去哪一层找键。只列已删除、且曾经有人写过的字段。
  */
-const REMOVED_FIELDS: { where: 'top' | 'resource' | 'requires'; keys: string[]; message: string }[] = [
+const REMOVED_FIELDS: { where: 'top' | 'resource' | 'requires' | 'metadata'; keys: string[]; message: string }[] = [
+  {
+    where: 'top',
+    keys: ['context'],
+    message: '已删除：作者手写的宿主上下文会把整合包退化成 AGENTS.md。改用 integration（选择/调参/桥接/补丁）与 guide（入口指南）。',
+  },
+  {
+    where: 'metadata',
+    keys: ['experience'],
+    message: '已删除：体验是整合的结果，不可评，内核不存这个字段。把想表达的写进 guide，或写进 integration 的选择里。',
+  },
   {
     where: 'top',
     keys: ['alternatives', 'pick'],
@@ -128,6 +138,22 @@ function findRemovedFields(data: unknown): Issue[] {
               severity: 'error',
               message: `requires.${key}：${rule.message}`,
               path: `/requires/${key}`,
+            });
+          }
+        }
+      }
+      continue;
+    }
+    if (rule.where === 'metadata') {
+      const metadata = root.metadata;
+      if (metadata && typeof metadata === 'object') {
+        for (const key of rule.keys) {
+          if (key in (metadata as Record<string, unknown>)) {
+            issues.push({
+              code: ISSUE_CODES.removedField,
+              severity: 'error',
+              message: `metadata.${key}：${rule.message}`,
+              path: `/metadata/${key}`,
             });
           }
         }

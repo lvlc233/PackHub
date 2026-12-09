@@ -20,7 +20,7 @@ export interface Graph {
   /** 安装顺序（needs 拓扑 + 清单顺序） */
   order: string[];
   resources: Map<string, ResourceSpec>;
-  /** 没进计划的资源：为什么这次不装（只有 optional 裁剪与宿主托管两种） */
+  /** 没进计划的资源：optional 裁剪、宿主托管，或 integration.exclude 明确排除 */
   excluded: { resource: string; reason: string }[];
 }
 
@@ -102,6 +102,96 @@ export function validateGraph(manifest: Manifest): { graph: Graph; issues: Issue
     const parsed = parseSource(res.source);
     issues.push(...checkSource(parsed, res.integrity, `${at}.source`));
   });
+
+  // 整合层：内核自己解释 exclude / tune / bridge，不依赖作者编译器的产出。
+  // 手工写的清单也要能表达并生效；否则 integration 只是说明文字。
+  const integration = manifest.integration;
+  if (integration) {
+    for (const [i, item] of (integration.exclude ?? []).entries()) {
+      if (manifest.guide?.part === item.part) {
+        issues.push({
+          code: ISSUE_CODES.integrationInvalid,
+          severity: 'error',
+          message: `integration.exclude[${i}] 不能排除入口指南：${item.part}`,
+        });
+        continue;
+      }
+      // 作者编译器已经把被排除的资源从 resources 里拿掉了；这里再见到它说明是
+      // 手写清单或旧清单，内核自己补一次。已经不在集合里也照样记进 excluded，
+      // 让计划和说明块能说出「为什么不装」。
+      if (!resources.has(item.part)) {
+        excluded.push({
+          resource: item.part,
+          reason: item.reason ? `integration-exclude: ${item.reason}` : 'integration-exclude',
+        });
+        continue;
+      }
+      resources.delete(item.part);
+      excluded.push({
+        resource: item.part,
+        reason: item.reason ? `integration-exclude: ${item.reason}` : 'integration-exclude',
+      });
+    }
+    for (const [i, item] of (integration.tune ?? []).entries()) {
+      const res = resources.get(item.part);
+      if (!res) {
+        issues.push({
+          code: ISSUE_CODES.integrationUnknownPart,
+          severity: 'error',
+          message: `integration.tune[${i}] 指向不存在的资源：${item.part}${excluded.some((e) => e.resource === item.part) ? '（它已被排除）' : ''}`,
+        });
+        continue;
+      }
+      if (res.type !== 'mcp') {
+        issues.push({
+          code: ISSUE_CODES.integrationInvalid,
+          severity: 'error',
+          message: `integration.tune[${i}]：只有 mcp 有参数面，${item.part} 是 ${res.type}`,
+        });
+        continue;
+      }
+      resources.set(res.id, {
+        ...res,
+        config: deepMerge(res.config ?? {}, item.config) as Record<string, unknown>,
+      });
+    }
+    for (const [i, item] of (integration.bridge ?? []).entries()) {
+      const bridge = resources.get(item.part);
+      if (!bridge) {
+        issues.push({
+          code: ISSUE_CODES.integrationUnknownPart,
+          severity: 'error',
+          message: `integration.bridge[${i}] 指向不存在的资源：${item.part}${excluded.some((e) => e.resource === item.part) ? '（它已被排除）' : ''}`,
+        });
+        continue;
+      }
+      const needs = new Set(bridge.needs ?? []);
+      for (const endId of item.between) {
+        const end = resources.get(endId);
+        if (!end) {
+          issues.push({
+            code: ISSUE_CODES.integrationUnknownPart,
+            severity: 'error',
+            message: `integration.bridge[${i}] 的端点不存在或已被排除：${endId}`,
+          });
+          continue;
+        }
+        for (const token of end.provides ?? []) needs.add(token);
+      }
+      resources.set(bridge.id, { ...bridge, needs: [...needs] });
+    }
+  }
+
+  // 排除之后，补丁不能还落在已经不在集合里的资源上
+  for (const [i, m] of (manifest.modify ?? []).entries()) {
+    if (!resources.has(m.resource) && manifest.resources.some((r) => r.id === m.resource)) {
+      issues.push({
+        code: ISSUE_CODES.integrationInvalid,
+        severity: 'error',
+        message: `modify[${i}] 指向被排除的资源：${m.resource}`,
+      });
+    }
+  }
 
   // optional 资源：needs 在当前集合里无人提供时自动跳过（级联：跳过后它 provides 的能力也消失）。
   const providersOf = (set: Map<string, ResourceSpec>): Map<string, string[]> => {

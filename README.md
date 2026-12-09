@@ -23,7 +23,7 @@ pnpm packhub add ./skills/doc-review --dir review-kit --yes    # 复制进 resou
 pnpm packhub add --scan ./sources --dir review-kit --yes       # 扫一个目录，一次导入认得出的资源
 pnpm packhub add mcp npm:@dougis/markdown-lint-mcp@1.0.5 --dir review-kit   # 显式类型仍可用
 pnpm packhub wire doc-review --needs markdown-lint --dir review-kit
-# 覆盖式修改：改某个资源的一段，原件不动，build 时编译成 v0 的 modify
+# 整合：排除不装的、调 MCP 参数、桥接两个资源、给正文打补丁
 pnpm packhub edit rubric --at '# 评审标准' --with '换成团队自己的标准' --dir review-kit
 pnpm packhub edit --list --dir review-kit
 # 在目标宿主上真装一遍：每格给 可安装 / 需启动 / 不完整 / 未验证 / 不可
@@ -40,7 +40,7 @@ pnpm packhub ship review-kit --to ./registry
 
 - `check` 的绿来自临时目录里的真装 + 断言，不是"算过计划"；判定表在 `packages/authoring/src/check.ts`，判定依据见 `docs/contract.md` 的意图一节。
 - 非 public 包不能写公共索引：`ship --out <目录>` 走 PR 模式，不写索引。
-- 旧 v0 包用 `packhub import <v0 目录> --to <新目录>` 迁移；`modify` / `install.exec` / `scenario` / 被引用的 `vars` 会被显式拒绝，不会静默丢。
+- 旧 v0 包用 `packhub import <v0 目录> --to <新目录>` 迁移；`install.exec` / `scenario` / 被引用的 `vars` 会被显式拒绝，不会静默丢。
 - `build` 产出 `build/v0`（标准 v0 包目录 + 锁）与 `<owner>-<name>-<version>.phub`；`pal install` 装的就是它。
 
 ## 两个命令族

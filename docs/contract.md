@@ -102,7 +102,7 @@ dsh 的 web 模式 argv 形状固定为 `--profile <名字> [--patch <文件>] -
 
 ## 1.0 作者意图（`packhub.dev/author/v0`）
 
-作者写 `pack.yaml`，形状在 `packages/authoring/src/types.ts`，加载与校验在 `src/intent.ts`。顶层字段：`apiVersion` / `pack` / `about` / `parts` / `data` / `checks` / `edits`。
+作者写 `pack.yaml`，形状在 `packages/authoring/src/types.ts`，加载与校验在 `src/intent.ts`。顶层字段：`apiVersion` / `pack` / `about` / `integration` / `parts` / `data` / `checks`。
 
 ```yaml
 apiVersion: packhub.dev/author/v0
@@ -112,7 +112,23 @@ pack:
   title: 评审工具包
   visibility: private
 about: 这个包做什么
+integration:
+  exclude:
+    - part: stale-rules
+      reason: 与 rubric 重复
+  tune:
+    - part: lint
+      config: { args: ["--config", ".packhub/config/lint.json"] }
+  patch:
+    - part: rubric
+      at: "# 评审标准"
+      with: 换成团队自己的评审标准。
+  # 桥接写在部件上：bridge: [a, b]
 parts:
+  - id: guide
+    kind: doc
+    from: ./GUIDE.md
+    entry: true              # 入口指南，最多一个；不写就由编译期生成
   - id: review
     kind: skill
     from: ./skills/doc-review
@@ -125,12 +141,16 @@ parts:
     kind: doc
     from: ./docs/rubric.md
     role: knowledge
+  - id: review-to-rubric
+    kind: command
+    from: ./bridges/review-to-rubric
+    bridge: [review, rubric]  # 跨资源适配；编译期自动加两端的安装依赖
+    commands:
+      - name: review-check
+        run: check.mjs
+        usage: 按 rubric 检查 review 的产出
 checks:
   - run: ["node", "{{parts.review.dir}}/scripts/check-structure.mjs"]
-edits:
-  - part: rubric
-    at: "# 评审标准"
-    with: 换成团队自己的评审标准。
 ```
 
 不变量：
@@ -141,12 +161,18 @@ edits:
 4. `{{parts.<id>.dir|file|entry|config}}` 只允许出现在 `checks.run` 与 `about`；编译成 §2 里的 `${layout.*}`。
 5. `https` 来源必须带 `integrity`，或 `build --fetch` 现算；`import` 保留作者写的摘要并校验。
 6. 意图编译成 §1 的 v0 清单与 §3 的锁；`build` 产出 `build/v0` 与 `.phub`。同一意图两次 build 的 `build/v0/*`、`build/stamp.json` 与 `.phub` 字节一致（归档不写 mtime）。
-7. **`edits` 是覆盖式修改**：`part` 指向部件 id，`file` / `at` / `nth` / `where` / `with` 与 v0 的 `modify` 同义（`with` 为文本替换、`null` 删除、对象并参数，对象只对 `mcp` / `command`）。字符串默认按正文写；只有以 `./` / `../` / `/` / 盘符 / UNC 开头（或形如 `scheme:` 且文件确实存在）才当路径读文件——`TODO:` / `Note:` / `https://…` 这类正文不会被误当路径。编译成 v0 的 `modify`，原件不动；`import` 把 `modify` 映射回 `edits`。
-8. `import` 只做它能做的：`install.exec` / `scenario` / 四种旧检查类型 / 被引用的 `vars` 显式拒绝；未知或推断的字段不静默映射。
+7. **`integration` 是整合层**，只有四种：
+   - `exclude`：不装某个部件，记 reason；被 `needs` 引用、桥接部件、入口指南不能排除。
+   - `tune`：只并 MCP 参数（`config`），不改正文。
+   - `patch`：改正文，`part` + `file` / `at` / `nth` / `where` / `with`（文本替换或 `null` 删除）；对象参数不再接受，参数走 `tune`。编译成 v0 的 `modify`，原件不动。
+   - `bridge`：写在部件上（`bridge: [a, b]`，≥2 个已存在部件）。桥自己是一份材料，编译期给它加两端的能力依赖，并在清单 `integration.bridge` 留记录。
+8. `entry: true` 只能给 doc，最多一个；编译成清单 `guide.part`。没有入口时编译期按部件与整合事实生成 `guide.content`，安装时落成一份指南文件。
+9. `about` 只是一句描述，进 `metadata.description`；不再生成作者手写的前置上下文（`context` 已删除）。
+10. `import` 只做它能做的：`install.exec` / `scenario` / 四种旧检查类型 / 被引用的 `vars` 显式拒绝；未知或推断的字段不静默映射。
 
 ## 1 Manifest（`packhub.dev/v0`）
 
-清单 `packhub.yaml` 的形状由 schema 给出（`schema/packhub.v0.schema.json`）。顶层字段是 `apiVersion` / `kind` / `metadata` / `requires` / `vars` / `context` / `resources` / `state` / `modify` / `signatures` / `install` / `verify`；接线不占顶层字段，写在资源自己的 `provides` / `needs` 上：
+清单 `packhub.yaml` 的形状由 schema 给出（`schema/packhub.v0.schema.json`）。顶层字段是 `apiVersion` / `kind` / `metadata` / `requires` / `vars` / `integration` / `guide` / `resources` / `state` / `modify` / `signatures` / `install` / `verify`；接线不占顶层字段，写在资源自己的 `provides` / `needs` 上：
 
 ```yaml
 resources:
@@ -162,6 +188,8 @@ resources:
 
 1. `provides` / `needs` 都写成能力令牌（写法见 §2）。同一令牌允许多个 provider：它们全部安装、不互斥，消费者的每个 `needs` 只要至少有一个 provider 就算满足。
 2. 清单不声明「只装其中一个实现」：没有互斥组，也没有选择字段；`additionalProperties: false`，schema 没定义的字段判 schema error。
+3. `integration` 由内核自己解释，不只给人看：`exclude` 把资源从集合里拿掉（`plan.excluded` 带 `integration-exclude: <理由>`），`tune` 把参数并进 MCP 的 `config`，`bridge` 把两端的 `provides` 令牌加进桥的 `needs`（两端先装、桥后装）。手写清单与作者编译出的清单走同一套语义。
+4. `guide` 是入口：`{ part }` 指向已装的 doc，`{ content }` 由安装期写成知识目录里的指南文件。宿主说明块由整合事实派生（排除 / 调参 / 桥接 / 补丁 / 指南路径 + 能力与落点），作者不再写前置散文；`context` 字段已删除。
 
 ### 清单插值
 

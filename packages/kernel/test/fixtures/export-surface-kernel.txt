@@ -145,3 +145,9 @@ toServerName
 undoSharedPaths
 validateGraph
 VerifyCheck
+BridgeSpec
+ExcludeSpec
+GuideSpec
+IntegrationSpec
+PatchSpec
+TuneSpec

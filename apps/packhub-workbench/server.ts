@@ -11,7 +11,6 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node
 import {
   addPart,
   removePart,
-  setExperience,
   build,
   checkPack,
   compileIntent,
@@ -484,7 +483,7 @@ function state() {
       about: intent.about ?? intent.pack.description ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
       license: intent.pack.license ?? '', homepage: intent.pack.homepage ?? '', keywords: intent.pack.keywords ?? [],
     },
-    parts, edits: intent.edits ?? [], built, dirty, experience: intent.experience ?? '', preview: preview(), nodes,
+    parts, edits: intent.integration?.patch ?? [], integration: intent.integration ?? {}, built, dirty, preview: preview(), nodes,
     remotes: (intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
     issues: loaded.issues.errors,
   };
@@ -1030,7 +1029,9 @@ const server = createServer(async (req, res) => {
       const id = String(input.id ?? '');
       const result = updateIntent(packDir, (intent) => {
         intent.parts = (intent.parts ?? []).filter((p) => p.id !== id);
-        intent.edits = (intent.edits ?? []).filter((e) => e.part !== id);
+        if (intent.integration?.patch) {
+          intent.integration.patch = intent.integration.patch.filter((e) => e.part !== id);
+        }
       });
       if (!result.ok) return json(res, 400, { ok: false, issues: result.issues });
       json(res, 200, { ok: true });
@@ -1097,14 +1098,14 @@ const server = createServer(async (req, res) => {
         ...(input.at ? { at: String(input.at) } : {}),
         ...(input.nth ? { nth: Number(input.nth) } : {}),
         ...(input.where ? { where: String(input.where) as 'replace' | 'before' | 'after' } : {}),
-        with: input.with as string | null | Record<string, unknown>,
+        with: input.with as string | null,
       });
       if (!result.ok) { json(res, 400, { ok: false, issues: result.issues }); return; }
       const check = planIntent({ dir: packDir });
       const anchorIssues = check.issues.filter((i) => i.code.startsWith('modify-anchor'));
       if (anchorIssues.length > 0) {
         const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
-        const edits = loaded.intent.edits ?? [];
+        const edits = loaded.intent.integration?.patch ?? [];
         let index = -1;
         for (let i = edits.length - 1; i >= 0; i -= 1) {
           const edit = edits[i]!;
@@ -1121,7 +1122,7 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const part = String(input.part ?? '');
       const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
-      const indexes = (loaded.intent.edits ?? []).map((e, i) => (e.part === part ? i + 1 : 0)).filter(Boolean).sort((a, b) => b - a);
+      const indexes = (loaded.intent.integration?.patch ?? []).map((e, i) => (e.part === part ? i + 1 : 0)).filter(Boolean).sort((a, b) => b - a);
       for (const index of indexes) removeEdit({ dir: packDir, index });
       json(res, 200, { ok: true, removed: indexes.length });
       return;
@@ -1136,17 +1137,6 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/part/remove' && req.method === 'POST') {
       const input = await body(req);
       const result = removePart({ dir: packDir, id: String(input.id ?? '') });
-      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
-      return;
-    }
-    if (url.pathname === '/api/experience' && req.method === 'GET') {
-      const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
-      json(res, 200, { ok: true, text: loaded.intent.experience ?? '' });
-      return;
-    }
-    if (url.pathname === '/api/experience' && req.method === 'POST') {
-      const input = await body(req);
-      const result = setExperience({ dir: packDir, text: String(input.text ?? '') });
       json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }

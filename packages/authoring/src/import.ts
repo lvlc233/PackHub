@@ -6,7 +6,7 @@ import { stringify as stringifyYaml } from 'yaml';
 import { loadPack, type Manifest, type ResourceSpec } from '@packhub/kernel';
 import { fileNameOf } from './compile.ts';
 import type { AuthorIssue } from './errors.ts';
-import type { Intent, IntentPart } from './types.ts';
+import type { Intent, IntentIntegration, IntentPart, IntentPatch, IntentTune } from './types.ts';
 
 export interface ImportResult {
   ok: boolean;
@@ -75,14 +75,7 @@ export function importV0(dir: string, opts: { write?: boolean; to?: string } = {
     return { run };
   }).filter((item): item is { run: string[] } => item !== null);
 
-  const edits = (manifest.modify ?? []).map((item) => ({
-    part: item.resource,
-    ...(item.file ? { file: item.file } : {}),
-    ...(item.at ? { at: item.at } : {}),
-    ...(item.nth ? { nth: item.nth } : {}),
-    ...(item.where ? { where: item.where } : {}),
-    with: item.with,
-  }));
+  const integration = toIntegration(manifest, parts, differences);
 
   const intent: Intent = {
     apiVersion: 'packhub.dev/author/v0',
@@ -97,7 +90,9 @@ export function importV0(dir: string, opts: { write?: boolean; to?: string } = {
       ...(manifest.metadata.authors ? { authors: manifest.metadata.authors } : {}),
       ...(manifest.metadata.homepage ? { homepage: manifest.metadata.homepage } : {}),
     },
-    ...(manifest.context ? { about: manifest.context } : {}),
+    // v0 没有单独的「整合说明」字段：描述就是它，导回作者面时放在 about，再编译仍回到描述。
+    ...(manifest.metadata.description ? { about: manifest.metadata.description } : {}),
+    ...(integration && Object.keys(integration).length > 0 ? { integration } : {}),
     parts,
     ...(manifest.state && manifest.state.length > 0
       ? {
@@ -110,7 +105,6 @@ export function importV0(dir: string, opts: { write?: boolean; to?: string } = {
         }
       : {}),
     ...(checks.length > 0 ? { checks } : {}),
-    ...(edits.length > 0 ? { edits } : {}),
   };
 
   const out = resolve(opts.to ?? packDir);
@@ -199,6 +193,78 @@ function toPart(
   return undefined;
 }
 
+/**
+ * v0 的整合事实 → 作者面。
+ *
+ * - modify（正文）→ integration.patch：定位与正文都能原样搬回来，note 一起搬。
+ * - modify（参数对象）→ integration.tune：只有 MCP 能调参，其它部件的参数型修改只能记成差异。
+ * - integration.exclude → 只能记成差异：被排除的部件已经不在清单里，导不回来。
+ * - integration.tune → 已经并进资源参数，同样只记差异（参数本身不会丢）。
+ * - integration.bridge → 映射回部件的 bridge 字段。
+ * - integration.patch 摘要 → 由 modify 重建，摘要里的 note 从 modify 拿。
+ * - guide.part → 该部件的 entry；guide.content 是编译期生成的，只记差异。
+ */
+function toIntegration(manifest: Manifest, parts: IntentPart[], differences: string[]): IntentIntegration {
+  const patches: IntentPatch[] = [];
+  const tunes: IntentTune[] = [];
+  for (const item of manifest.modify ?? []) {
+    const value = item.with;
+    if (value !== null && typeof value === 'object') {
+      const part = parts.find((p) => p.id === item.resource);
+      if (part?.kind === 'mcp') {
+        tunes.push({
+          part: item.resource,
+          config: value as Record<string, unknown>,
+          ...(item.note ? { note: item.note } : {}),
+        });
+      } else {
+        differences.push(`modify ${item.resource}：参数型修改只有 MCP 能表达，已忽略`);
+      }
+      continue;
+    }
+    patches.push({
+      part: item.resource,
+      ...(item.file ? { file: item.file } : {}),
+      ...(item.at ? { at: item.at } : {}),
+      ...(item.nth ? { nth: item.nth } : {}),
+      ...(item.where ? { where: item.where } : {}),
+      with: value,
+      ...(item.note ? { note: item.note } : {}),
+    });
+  }
+
+  const integration = manifest.integration;
+  const excluded = integration?.exclude ?? [];
+  if (excluded.length > 0) {
+    differences.push(`integration.exclude：${excluded.map((item) => item.part).join('、')} 已经被删掉，导不回来`);
+  }
+  const tuned = integration?.tune ?? [];
+  if (tuned.length > 0) {
+    differences.push(`integration.tune：${tuned.length} 条调参已并进资源参数，导入后不再单独保留`);
+  }
+  for (const item of integration?.bridge ?? []) {
+    const part = parts.find((p) => p.id === item.part);
+    if (!part) {
+      differences.push(`integration.bridge：${item.part} 不在清单里，桥接无法恢复`);
+      continue;
+    }
+    part.bridge = [...item.between];
+    if (item.note) part.note = item.note;
+  }
+  if (manifest.guide?.part) {
+    const part = parts.find((p) => p.id === manifest.guide!.part);
+    if (part) part.entry = true;
+    else differences.push(`guide：入口部件 ${manifest.guide.part} 不在清单里`);
+  } else if (manifest.guide?.content) {
+    differences.push('guide：正文由编译期从整合事实生成，导入后重新生成');
+  }
+
+  return {
+    ...(patches.length > 0 ? { patch: patches } : {}),
+    ...(tunes.length > 0 ? { tune: tunes } : {}),
+  };
+}
+
 function resolveNeeds(resource: ResourceSpec, tokenProviders: Map<string, string[]>, refused: string[]): string[] {
   const needs: string[] = [];
   for (const token of resource.needs ?? []) {
@@ -267,14 +333,5 @@ function copyResources(packDir: string, outDir: string, manifest: Manifest): voi
     const to = join(outDir, rel);
     mkdirSync(to.endsWith('\\') || to.endsWith('/') ? to : join(to, '..'), { recursive: true });
     cpSync(from, to, { recursive: true });
-  }
-  if (manifest.context?.startsWith('./')) {
-    const rel = manifest.context.slice(2);
-    const from = join(packDir, rel);
-    if (existsSync(from)) {
-      const to = join(outDir, rel);
-      mkdirSync(join(to, '..'), { recursive: true });
-      cpSync(from, to, { recursive: true });
-    }
   }
 }

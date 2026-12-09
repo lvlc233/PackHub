@@ -4,25 +4,56 @@
   "title": "PackHub Pack Manifest",
   "type": "object",
   "additionalProperties": false,
-  "required": ["apiVersion", "kind", "metadata", "resources"],
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "resources"
+  ],
   "properties": {
-    "apiVersion": { "const": "packhub.dev/v0" },
-    "kind": { "const": "Pack" },
+    "apiVersion": {
+      "const": "packhub.dev/v0"
+    },
+    "kind": {
+      "const": "Pack"
+    },
     "metadata": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "version"],
+      "required": [
+        "name",
+        "version"
+      ],
       "properties": {
-        "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$" },
-        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$" },
-        "title": { "type": "string", "maxLength": 80 },
-        "description": { "type": "string", "maxLength": 600 },
-        "experience": { "type": "string", "maxLength": 4000 },
-        "license": { "type": "string" },
-        "homepage": { "type": "string", "format": "uri" },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "license": {
+          "type": "string"
+        },
+        "homepage": {
+          "type": "string",
+          "format": "uri"
+        },
         "keywords": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,23}$" },
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"
+          },
           "maxItems": 12,
           "uniqueItems": true
         },
@@ -31,15 +62,27 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["name"],
+            "required": [
+              "name"
+            ],
             "properties": {
-              "name": { "type": "string" },
-              "url": { "type": "string", "format": "uri" }
+              "name": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
             }
           }
         },
         "visibility": {
-          "enum": ["public", "unlisted", "internal", "private"],
+          "enum": [
+            "public",
+            "unlisted",
+            "internal",
+            "private"
+          ],
           "default": "private",
           "description": "public 才会进公共索引；internal 走内网 registry；private 不发布"
         }
@@ -48,26 +91,37 @@
     "requires": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["packhub"],
+      "required": [
+        "packhub"
+      ],
       "properties": {
-        "packhub": { "type": "string" }
+        "packhub": {
+          "type": "string"
+        }
       }
     },
     "vars": {
       "type": "object",
       "additionalProperties": {
-        "type": ["string", "number", "boolean"]
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
       }
     },
-    "context": {
-      "type": "string",
-      "minLength": 1,
-      "description": "整合包自己的那段上下文：环境是什么、默认怎么做、什么不做、从哪开始；`./` 开头时当作包内文件路径"
+    "integration": {
+      "$ref": "#/definitions/integration"
+    },
+    "guide": {
+      "$ref": "#/definitions/guide"
     },
     "resources": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/definitions/resource" }
+      "items": {
+        "$ref": "#/definitions/resource"
+      }
     },
     "state": {
       "type": "array",
@@ -75,129 +129,289 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id"],
+        "required": [
+          "id"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
           "path": {
             "type": "string",
             "minLength": 1,
             "description": "相对安装根的路径；默认 .packhub/state/<id>；绝对路径与 .. 被拒"
           },
           "retain": {
-            "enum": ["keep", "remove"],
+            "enum": [
+              "keep",
+              "remove"
+            ],
             "default": "keep",
             "description": "卸载时保留（keep，默认）还是删除（remove）；删除数据必须显式写 remove"
           },
-          "description": { "type": "string", "maxLength": 200 }
+          "description": {
+            "type": "string",
+            "maxLength": 200
+          }
         }
       }
     },
-    "modify": { "$ref": "#/definitions/modify" },
+    "modify": {
+      "$ref": "#/definitions/modify"
+    },
     "signatures": {
       "type": "array",
       "description": "对 {pack, contentHash} 的 ed25519 签名；contentHash 是清单与锁 resolved 的规范化哈希（见 kernel lock.ts）；key 是 32 字节公钥 base64",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["key", "sig"],
+        "required": [
+          "key",
+          "sig"
+        ],
         "properties": {
-          "key": { "type": "string" },
-          "sig": { "type": "string" },
-          "at": { "type": "string" }
+          "key": {
+            "type": "string"
+          },
+          "sig": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
         }
       }
     },
-    "install": { "$ref": "#/definitions/install" },
+    "install": {
+      "$ref": "#/definitions/install"
+    },
     "verify": {
       "type": "array",
-      "items": { "$ref": "#/definitions/check" }
+      "items": {
+        "$ref": "#/definitions/check"
+      }
     }
   },
   "definitions": {
     "resource": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "type", "source"],
+      "required": [
+        "id",
+        "type",
+        "source"
+      ],
       "properties": {
-        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-        "type": { "enum": ["mcp", "skill", "prompt", "knowledge", "config", "tool2"] },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "type": {
+          "enum": [
+            "mcp",
+            "skill",
+            "prompt",
+            "knowledge",
+            "config",
+            "tool2"
+          ]
+        },
         "source": {
           "type": "string",
           "pattern": "^(?:\\./[\\s\\S]*|https?://[\\s\\S]+|npm:[\\s\\S]+|pypi:[\\s\\S]+|github:[^/]+/[^/]+(?:/[\\s\\S]*)?)$"
         },
-        "integrity": { "type": "string", "pattern": "^sha256-[A-Za-z0-9+/=]+$" },
+        "integrity": {
+          "type": "string",
+          "pattern": "^sha256-[A-Za-z0-9+/=]+$"
+        },
         "auth": {
           "type": "object",
           "additionalProperties": false,
           "description": "只声明需要哪个凭证，绝不写值",
-          "required": ["env"],
+          "required": [
+            "env"
+          ],
           "properties": {
-            "env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
-            "scheme": { "enum": ["bearer", "token", "basic"], "default": "bearer" }
+            "env": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            },
+            "scheme": {
+              "enum": [
+                "bearer",
+                "token",
+                "basic"
+              ],
+              "default": "bearer"
+            }
           }
         },
-        "transport": { "enum": ["stdio", "http"] },
+        "transport": {
+          "enum": [
+            "stdio",
+            "http"
+          ]
+        },
         "shim": {
-          "enum": ["auto", "route"],
+          "enum": [
+            "auto",
+            "route"
+          ],
           "default": "auto",
           "description": "工具默认的入口方式；命令级可覆盖"
         },
         "platforms": {
           "type": "array",
           "description": "只在这些平台安装：`process.platform-process.arch`",
-          "items": { "type": "string", "pattern": "^[a-z0-9]+-[a-z0-9]+$" },
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+-[a-z0-9]+$"
+          },
           "uniqueItems": true
         },
         "env": {
           "type": "object",
           "description": "工具：资源级环境变量；命令级同名覆盖",
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "commands": {
           "type": "array",
           "description": "工具暴露出来的命令；只有列出的才建入口、写进说明",
-          "items": { "$ref": "#/definitions/toolCommand" }
+          "items": {
+            "$ref": "#/definitions/toolCommand"
+          }
         },
-        "config": { "type": "object" },
-        "provides": { "$ref": "#/definitions/capabilities" },
-        "needs": { "$ref": "#/definitions/capabilities" },
-        "optional": { "type": "boolean", "default": false }
+        "config": {
+          "type": "object"
+        },
+        "provides": {
+          "$ref": "#/definitions/capabilities"
+        },
+        "needs": {
+          "$ref": "#/definitions/capabilities"
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        }
       },
       "allOf": [
         {
-          "if": { "properties": { "type": { "const": "mcp" } }, "required": ["type"] },
-          "then": { "required": ["transport"] }
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mcp"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "transport"
+            ]
+          }
         },
         {
-          "if": { "properties": { "type": { "const": "tool2" } }, "required": ["type"] },
-          "then": { "required": ["commands"] }
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tool2"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "commands"
+            ]
+          }
         },
         {
-          "if": { "properties": { "source": { "pattern": "^https?:" } }, "required": ["source"] },
-          "then": { "required": ["integrity"] }
+          "if": {
+            "properties": {
+              "source": {
+                "pattern": "^https?:"
+              }
+            },
+            "required": [
+              "source"
+            ]
+          },
+          "then": {
+            "required": [
+              "integrity"
+            ]
+          }
         }
       ]
     },
     "toolCommand": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "usage"],
+      "required": [
+        "name",
+        "usage"
+      ],
       "properties": {
-        "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-        "exec": { "type": "string", "minLength": 1 },
-        "runtime": { "enum": ["node", "python", "shell", "binary"] },
-        "call": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
-        "args": { "type": "array", "items": { "type": "string" } },
-        "async": { "type": "boolean" },
-        "usage": { "type": "string", "minLength": 1, "description": "调度指令、参数、何时用；写进宿主说明" },
-        "shim": { "enum": ["auto", "route"] },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "exec": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runtime": {
+          "enum": [
+            "node",
+            "python",
+            "shell",
+            "binary"
+          ]
+        },
+        "call": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "async": {
+          "type": "boolean"
+        },
+        "usage": {
+          "type": "string",
+          "minLength": 1,
+          "description": "调度指令、参数、何时用；写进宿主说明"
+        },
+        "shim": {
+          "enum": [
+            "auto",
+            "route"
+          ]
+        },
         "env": {
           "type": "object",
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "platforms": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^[a-z0-9]+-[a-z0-9]+$" },
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+-[a-z0-9]+$"
+          },
           "uniqueItems": true
         }
       }
@@ -217,17 +431,56 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["resource", "with"],
+        "required": [
+          "resource",
+          "with"
+        ],
         "properties": {
-          "resource": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-          "file": { "type": "string", "minLength": 1, "description": "资源内的相对路径；单文件资源可省略" },
-          "at": { "type": "string", "minLength": 1, "description": "锚点：`#` 开头是整节，否则按整行匹配；必须唯一命中" },
-          "nth": { "type": "integer", "minimum": 1, "description": "命中多处时取第几个（按文档顺序，从 1 起）" },
-          "where": { "enum": ["replace", "before", "after"], "default": "replace" },
-          "with": {
-            "oneOf": [{ "type": "string" }, { "type": "null" }, { "type": "object" }]
+          "resource": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
           },
-          "note": { "type": "string", "maxLength": 200, "description": "保留字段：给作者写说明，安装器不读取" }
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "资源内的相对路径；单文件资源可省略"
+          },
+          "at": {
+            "type": "string",
+            "minLength": 1,
+            "description": "锚点：`#` 开头是整节，否则按整行匹配；必须唯一命中"
+          },
+          "nth": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "命中多处时取第几个（按文档顺序，从 1 起）"
+          },
+          "where": {
+            "enum": [
+              "replace",
+              "before",
+              "after"
+            ],
+            "default": "replace"
+          },
+          "with": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "保留字段：给作者写说明，安装器不读取"
+          }
         }
       }
     },
@@ -240,20 +493,46 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["command"],
+            "required": [
+              "command"
+            ],
             "properties": {
-              "command": { "type": "string" },
-              "args": { "type": "array", "items": { "type": "string" } },
-              "cwd": { "type": "string" },
-              "env": { "type": "object", "additionalProperties": { "type": "string" } },
-              "timeout": { "type": "integer", "minimum": 1 },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "timeout": {
+                "type": "integer",
+                "minimum": 1
+              },
               "undo": {
                 "type": "object",
                 "description": "保留字段：目前只随 state 记录，回滚不会自动执行；命令在仓库外的副作用仍要人工清理",
                 "additionalProperties": false,
                 "properties": {
-                  "command": { "type": "string" },
-                  "args": { "type": "array", "items": { "type": "string" } }
+                  "command": {
+                    "type": "string"
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -264,31 +543,222 @@
     "check": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "properties": {
-        "type": { "enum": ["file-exists", "command", "config-key", "mcp-ready", "knowledge-integrity", "scenario"] },
-        "path": { "type": "string" },
-        "run": { "type": "array", "items": { "type": "string" } },
-        "expectExit": { "type": "integer" },
-        "timeout": { "type": "integer", "minimum": 1 },
-        "key": { "type": "string" },
-        "equals": { "type": ["string", "number", "boolean"] },
-        "resource": { "type": "string" },
-        "integrity": { "type": "string" },
+        "type": {
+          "enum": [
+            "file-exists",
+            "command",
+            "config-key",
+            "mcp-ready",
+            "knowledge-integrity",
+            "scenario"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "run": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "expectExit": {
+          "type": "integer"
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "key": {
+          "type": "string"
+        },
+        "equals": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "resource": {
+          "type": "string"
+        },
+        "integrity": {
+          "type": "string"
+        },
         "harness": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$",
           "description": "用哪个宿主 headless 跑 scenario；宿主名单是运行期注册表（kernel 的 harnessIds()），schema 不再静态列出"
         },
-        "prompt": { "type": "string" },
+        "prompt": {
+          "type": "string"
+        },
         "expectOutput": {
           "oneOf": [
-            { "type": "string" },
-            { "type": "array", "items": { "type": "string" } }
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           ]
         },
-        "expectFiles": { "type": "array", "items": { "type": "string" } },
-        "cwd": { "type": "string" }
+        "expectFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cwd": {
+          "type": "string"
+        }
+      }
+    },
+    "integration": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "整合层：对材料做的选择（exclude）、调参（tune）、桥接（bridge）、补丁（patch）。不描述体验。",
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "description": "不装这个部件（删 mod），并记下理由",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "part"
+            ],
+            "properties": {
+              "part": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "tune": {
+          "type": "array",
+          "description": "只并资源参数，不改正文",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "part",
+              "config"
+            ],
+            "properties": {
+              "part": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "config": {
+                "type": "object"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "bridge": {
+          "type": "array",
+          "description": "跨资源适配：桥自己是一份材料，between 指出接的是哪两个部件",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "part",
+              "between"
+            ],
+            "properties": {
+              "part": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "between": {
+                "type": "array",
+                "minItems": 2,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]*$"
+                }
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "patch": {
+          "type": "array",
+          "description": "补丁摘要（正文怎么被改的）；实际写入由 modify 执行",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "part"
+            ],
+            "properties": {
+              "part": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1
+              },
+              "at": {
+                "type": "string",
+                "minLength": 1
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      }
+    },
+    "guide": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "入口指南：作者指定的 doc 部件，或编译期从整合事实生成的正文",
+      "oneOf": [
+        {
+          "required": [
+            "part"
+          ]
+        },
+        {
+          "required": [
+            "content"
+          ]
+        }
+      ],
+      "properties": {
+        "part": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     }
   }

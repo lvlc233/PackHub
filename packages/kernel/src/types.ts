@@ -103,6 +103,56 @@ export interface ModifySpec {
   note?: string;
 }
 
+/** 整合：从资源集合里拿掉某个部件，并记下为什么（删 mod）。 */
+export interface ExcludeSpec {
+  part: string;
+  reason?: string;
+}
+
+/** 整合：只改参数/配置，不改正文（改 config）。 */
+export interface TuneSpec {
+  part: string;
+  /** 并进资源参数的键值 */
+  config: Record<string, unknown>;
+  note?: string;
+}
+
+/** 整合：跨资源适配。桥自己也是一份材料，`between` 指出它接的是哪两个部件。 */
+export interface BridgeSpec {
+  part: string;
+  between: string[];
+  note?: string;
+}
+
+/** 整合：补丁摘要（正文怎么被改的，给人读；实际写入由 `modify` 执行）。 */
+export interface PatchSpec {
+  part: string;
+  file?: string;
+  at?: string;
+  note?: string;
+}
+
+/**
+ * 整合层：这个包对材料做了哪些选择与改动。
+ *
+ * 它不描述「体验」——体验是这些选择的结果，主观且不可评。
+ * 内核只保证整合可表达、可执行、可检查、可反做。
+ */
+export interface IntegrationSpec {
+  exclude?: ExcludeSpec[];
+  tune?: TuneSpec[];
+  bridge?: BridgeSpec[];
+  patch?: PatchSpec[];
+}
+
+/** 入口指南：作者指定的 doc 部件，或编译期从整合事实生成的正文。 */
+export interface GuideSpec {
+  /** 指向已安装的 doc 部件；与 content 二选一 */
+  part?: string;
+  /** 没有声明入口部件时，编译期生成的正文 */
+  content?: string;
+}
+
 export interface ExecSpec {
   command: string;
   args?: string[];
@@ -153,14 +203,17 @@ export interface Manifest {
   };
   /** schema 的顶层 required 里没有它；读端（graph.ts、registry 索引）也都按可选取。 */
   requires?: { packhub: string };
-  /**
-   * 整合包自己的那段上下文：这个环境是什么、默认怎么做事、什么不做、从哪开始。
-   * 写成 `./` 开头的路径时，plan 期读那份文件；否则按内联文本用。
-   * 安装时排在宿主说明块的最前面，模型第一眼读到它，而不是资源清单。
-   */
-  context?: string;
   vars?: Record<string, string | number | boolean>;
   resources: ResourceSpec[];
+  /** 整合层：排除 / 调参 / 桥接 / 补丁摘要；不是自由文本 */
+  integration?: {
+    exclude?: ExcludeSpec[];
+    tune?: TuneSpec[];
+    bridge?: BridgeSpec[];
+    patch?: PatchSpec[];
+  };
+  /** 入口指南：作者指定的 doc，或编译期生成的内容 */
+  guide?: { part?: string; content?: string };
   /** 持久状态目录；资源里用 ${state.<id>} 引用 */
   state?: StateDirSpec[];
   /** 按资源做二次修改（整文件 / 一段 / 删掉 / 改参数） */

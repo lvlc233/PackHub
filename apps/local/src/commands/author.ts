@@ -26,7 +26,7 @@ import {
   type CheckResult,
   type AuthorIssue,
   type IngestProposal,
-  type IntentEdit,
+  type IntentPatch,
   type PartKind,
 } from '@packhub/authoring';
 
@@ -95,10 +95,10 @@ function list(value: unknown): string[] {
     .filter(Boolean);
 }
 
-/** 写完 pack.yaml 后重读 edits；调用方已经确认过文件可解析，读失败也降级成空数组。 */
-function readEdits(dir: string): IntentEdit[] {
+/** 写完 pack.yaml 后重读补丁；调用方已经确认过文件可解析，读失败也降级成空数组。 */
+function readEdits(dir: string): IntentPatch[] {
   try {
-    return loadIntentFile(join(dir, 'pack.yaml')).intent.edits ?? [];
+    return loadIntentFile(join(dir, 'pack.yaml')).intent.integration?.patch ?? [];
   } catch {
     return [];
   }
@@ -253,7 +253,7 @@ export const editCommand = command({
     where: { type: 'string', description: 'replace（默认）/ before / after' },
     with: { type: 'string', description: '替换成的文本' },
     'with-file': { type: 'string', description: '从文件读替换文本' },
-    patch: { type: 'string', description: '并参数：JSON 对象（只对 mcp / command）' },
+    patch: { type: 'string', description: '已移除：参数改走 integration.tune' },
     delete: { type: 'boolean', default: false, description: '删掉命中的一段' },
     list: { type: 'boolean', default: false, description: '列出已有修改' },
     remove: { type: 'string', description: '删掉第几条修改（从 1 起）' },
@@ -265,7 +265,7 @@ export const editCommand = command({
     if (args.list) {
       const loaded = loadIntentFile(`${dir}/pack.yaml`);
       if (loaded.issues.errors.length > 0) fail(loaded.issues.errors, jsonMode, EXIT.USAGE, API.edit);
-      const edits = loaded.intent.edits ?? [];
+      const edits = loaded.intent.integration?.patch ?? [];
       if (jsonMode) {
         json({ apiVersion: API.edit, ok: true, edits });
         return;
@@ -282,7 +282,7 @@ export const editCommand = command({
       const result = removeEdit({ dir, index });
       if (!result.ok) fail(result.issues, jsonMode, EXIT.USAGE, API.edit);
       if (jsonMode) {
-        json({ apiVersion: API.edit, ok: true, removed: index, edits: readEdits(dir) });
+        json({ apiVersion: API.edit, ok: true, removed: index, patch: readEdits(dir) });
         return;
       }
       say(`已删除第 ${index} 条修改`);
@@ -290,17 +290,16 @@ export const editCommand = command({
     }
     const part = args.part ? String(args.part) : '';
     if (!part) fail([{ code: 'usage', file: '', line: 1, field: 'part', message: '要写被修改的部件 id（先 packhub explain 看有哪些）', severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
-    let value: string | null | Record<string, unknown>;
+    let value: string | null;
     if (args.delete) value = null;
     else if (args['with-file']) {
       try { value = readFileSync(resolve(String(args['with-file'])), 'utf8'); }
       catch (err) { fail([{ code: 'usage', file: '', line: 1, field: 'with-file', message: `读不了 --with-file：${(err as Error).message}`, severity: 'error' }], jsonMode, EXIT.USAGE, API.edit); }
     }
     else if (args.patch) {
-      try { value = JSON.parse(String(args.patch)) as Record<string, unknown>; }
-      catch (err) { fail([{ code: 'usage', file: '', line: 1, field: 'patch', message: `--patch 要是 JSON 对象：${(err as Error).message}`, severity: 'error' }], jsonMode, EXIT.USAGE, API.edit); }
+      fail([{ code: 'usage', file: '', line: 1, field: 'patch', message: '参数不再走补丁：在 pack.yaml 的 integration.tune 里写 { part, config }', severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
     } else if (args.with !== undefined) value = String(args.with);
-    else fail([{ code: 'usage', file: '', line: 1, field: 'with', message: '给 --with <文本>、--with-file <路径>、--patch <json> 或 --delete', severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
+    else fail([{ code: 'usage', file: '', line: 1, field: 'with', message: '给 --with <文本>、--with-file <路径> 或 --delete', severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
     const result = editPart({
       dir,
       part,
@@ -312,7 +311,7 @@ export const editCommand = command({
     });
     if (!result.ok) fail(result.issues, jsonMode, EXIT.USAGE, API.edit);
     if (jsonMode) {
-      json({ apiVersion: API.edit, ok: true, id: result.id ?? part, edits: readEdits(dir) });
+      json({ apiVersion: API.edit, ok: true, id: result.id ?? part, patch: readEdits(dir) });
       return;
     }
     say(`已记录修改：${part}${args.at ? ` @ ${args.at}` : ''}（原件不动，build 时编译成 v0 的 modify）`);
@@ -329,7 +328,7 @@ export const explainCommand = command({
     const jsonMode = Boolean(args.json);
     const result = explainPack(resolve(String(args.dir)));
     if (!result.ok) fail(result.issues, jsonMode, exitFor(result.issues), API.explain);
-    if (jsonMode) json({ apiVersion: API.explain, ok: true, lines: result.lines, edits: result.edits });
+    if (jsonMode) json({ apiVersion: API.explain, ok: true, lines: result.lines, patch: result.patch });
     else for (const line of result.lines) say(line);
   },
 });
@@ -572,7 +571,7 @@ export const diffCommand = command({
     const result = diffPack(resolve(String(args.dir)));
     if (!result.ok) fail(result.issues, jsonMode, exitFor(result.issues), API.diff);
     if (jsonMode) {
-      json({ apiVersion: API.diff, ok: true, parts: result.parts, wiring: result.wiring, files: result.targets, edits: result.edits });
+      json({ apiVersion: API.diff, ok: true, parts: result.parts, wiring: result.wiring, files: result.targets, patch: result.patch });
       return;
     }
     say(`部件：+${result.parts.added.length} / -${result.parts.removed.length}`);
@@ -581,10 +580,10 @@ export const diffCommand = command({
     say(`接线：+${result.wiring.added.length} / -${result.wiring.removed.length}`);
     for (const edge of result.wiring.added) say(`  + ${edge}`);
     for (const edge of result.wiring.removed) say(`  - ${edge}`);
-    say(`覆盖修改：+${result.edits.added.length} / -${result.edits.removed.length} / ~${result.edits.changed.length}`);
-    for (const line of result.edits.added) say(`  + ${line}`);
-    for (const line of result.edits.removed) say(`  - ${line}`);
-    for (const line of result.edits.changed) say(`  ~ ${line}`);
+    say(`补丁：+${result.patch.added.length} / -${result.patch.removed.length} / ~${result.patch.changed.length}`);
+    for (const line of result.patch.added) say(`  + ${line}`);
+    for (const line of result.patch.removed) say(`  - ${line}`);
+    for (const line of result.patch.changed) say(`  ~ ${line}`);
   },
 });
 

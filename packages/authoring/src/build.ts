@@ -97,7 +97,7 @@ export async function materialize(opts: MaterializeOptions): Promise<Materialize
   writeFileSync(join(v0Dir, 'packhub.yaml'), manifestText, 'utf8');
 
   const files: string[] = ['packhub.yaml'];
-  for (const part of compiled.parts) {
+  for (const part of compiled.installed) {
     if (!part.from.startsWith('./')) continue;
     const abs = resolve(dir, part.from);
     const rel = relative(dir, abs).split(sep).join('/');
@@ -148,7 +148,7 @@ export async function materialize(opts: MaterializeOptions): Promise<Materialize
     manifestHash: hashText(manifestText),
     lockHash: hashText(lockText),
     version: manifest.metadata.version,
-    parts: compiled.parts.map((p) => ({ id: p.id, needs: p.needs ?? [] })),
+    parts: compiled.installed.map((p) => ({ id: p.id, needs: p.needs ?? [] })),
   };
 }
 

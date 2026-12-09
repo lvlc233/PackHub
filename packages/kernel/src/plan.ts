@@ -354,38 +354,37 @@ export function buildPlan(
     }
   }
 
-  // 宿主的指令面：先写整合包自己的上下文，再写“这个包提供什么、文件在哪”。
-  const contextText = (() => {
-    const raw = manifest.context?.trim();
-    if (!raw) return undefined;
-    if (!isPackPath(raw, packBase)) return raw;
-    const abs = resolve(packBase, raw.replace(/^\.\//, ''));
-    if (abs !== packBase && !abs.startsWith(packBase + sep)) {
-      issues.push({
-        code: ISSUE_CODES.contextOutsidePack,
-        severity: 'error',
-        message: `context 指向包目录之外：${raw}`,
-      });
-      return undefined;
-    }
-    if (!existsSync(abs)) {
-      issues.push({
-        code: ISSUE_CODES.contextFileMissing,
-        severity: 'error',
-        message: `context 指向的文件不存在：${raw}`,
-      });
-      return undefined;
-    }
-    return readFileSync(abs, 'utf8').trim();
-  })();
+  // 宿主的指令面：先落入口指南，再写“这个包整合了什么、能力在哪”。
+  // 不再有作者手写的前置散文——那段文字会让包退化成 AGENTS.md。
   const instructionDest = dest('instruction');
+  let guidePath: string | undefined;
+  const guide = manifest.guide;
+  if (guide?.part) {
+    const info = installed.get(guide.part);
+    if (info) guidePath = info.to;
+    else {
+      issues.push({
+        code: ISSUE_CODES.guidePartMissing,
+        severity: 'error',
+        message: `guide.part 指向没有安装的部件：${guide.part}`,
+      });
+    }
+  } else if (guide?.content) {
+    const slug = manifest.metadata.name
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const to = `${layout.knowledgeDir}/pack-guide-${slug}.md`;
+    push({ op: 'write', to, content: guide.content, resource: 'guide' });
+    guidePath = to;
+  }
   if (instructionDest.path) {
     push({
       op: 'instruction',
       file: instructionDest.path,
       ...baseField(instructionDest.base),
       blockId: manifest.metadata.name,
-      content: instructionBlock(manifest, graph, layout, statePaths, contextText),
+      content: instructionBlock(manifest, graph, layout, statePaths, guidePath),
     });
   }
 
@@ -806,13 +805,19 @@ function splitBlock(text: string, eol: string): string[] {
   return body.split('\n');
 }
 
-/** 给宿主的指路块：这个包提供了什么、文件在哪。不描述步骤。 */
+/**
+ * 给宿主的说明块：这个包整合了什么、入口在哪、能力与文件在哪儿。
+ *
+ * 不写作者手写的体验散文。整合事实从 `manifest.integration` 派生：
+ * 排除了谁、调了什么、桥接了什么、补了哪段。模型读到的是装完的真实状态，
+ * 不是一个可以原样搬进 AGENTS.md 的段落。
+ */
 function instructionBlock(
   manifest: Manifest,
   graph: Graph,
   layout: Record<string, string>,
   statePaths: Record<string, string>,
-  context?: string,
+  guidePath?: string,
 ): string {
   const active = manifest.resources.filter((r) => graph.resources.has(r.id));
   const stateLines = (manifest.state ?? [])
@@ -822,26 +827,46 @@ function instructionBlock(
       const note = spec.description ? `：${spec.description}` : '';
       return `- \`${spec.id}\` → \`${statePaths[spec.id]}\`（${keep}）${note}`;
     });
+  const integrationLines: string[] = [];
+  for (const item of manifest.integration?.exclude ?? []) {
+    integrationLines.push(`- 排除：\`${item.part}\`${item.reason ? `（${item.reason}）` : ''}`);
+  }
+  for (const item of manifest.integration?.tune ?? []) {
+    const keys = Object.keys(item.config).join('、');
+    integrationLines.push(
+      `- 调整：\`${item.part}\`${keys ? `（${keys}）` : ''}${item.note ? ` · ${item.note}` : ''}`,
+    );
+  }
+  for (const item of manifest.integration?.bridge ?? []) {
+    integrationLines.push(
+      `- 桥接：\`${item.part}\`（${item.between.join(' ↔ ')}）${item.note ? ` · ${item.note}` : ''}`,
+    );
+  }
+  for (const item of manifest.integration?.patch ?? []) {
+    const where = [item.file, item.at].filter(Boolean).join(' · ');
+    integrationLines.push(
+      `- 补丁：\`${item.part}\`${where ? `（${where}）` : ''}${item.note ? ` · ${item.note}` : ''}`,
+    );
+  }
+  const commands = active.flatMap((r) =>
+    (r.commands ?? []).map((c) => {
+      const first = c.usage.split('\n').find((l) => l.trim())?.trim() ?? c.usage.trim();
+      return `- \`${c.name}\`${c.async ? '（异步调度）' : ''}：${first}`;
+    }),
+  );
   const lines: string[] = [
-    ...(context ? [context, ''] : []),
     `这个项目装了一个整合包：**${manifest.metadata.title ?? manifest.metadata.name}**（${manifest.metadata.version}）。`,
     '',
     manifest.metadata.description ?? '',
+    ...(guidePath ? ['', '入口指南：', `- \`${guidePath}\`（先读它，再动手）`] : []),
+    ...(integrationLines.length > 0 ? ['', '这个包对材料做了什么：', ...integrationLines] : []),
     '',
     '可用的能力：',
     ...active.map((r) => {
       const caps = (r.provides ?? []).join('、');
       return `- \`${r.id}\`（${r.type}）${caps ? ` → ${caps}` : ''}`;
     }),
-    ...(() => {
-      const commands = active.flatMap((r) =>
-        (r.commands ?? []).map((c) => {
-          const first = c.usage.split('\n').find((l) => l.trim())?.trim() ?? c.usage.trim();
-          return `- \`${c.name}\`${c.async ? '（异步调度）' : ''}：${first}`;
-        }),
-      );
-      return commands.length > 0 ? ['', '可用的命令：', ...commands] : [];
-    })(),
+    ...(commands.length > 0 ? ['', '可用的命令：', ...commands] : []),
     '',
     '文件位置：',
     `- skills：\`${layout.skillsDir}\``,

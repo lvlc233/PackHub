@@ -20,16 +20,17 @@ parts:
   - id: doc
     kind: doc
     from: ./docs/a.md
-edits:
-  - part: doc
-    at: "# 标题"
-    with: "# 我的标题"
+integration:
+  patch:
+    - part: doc
+      at: "# 标题"
+      with: "# 我的标题"
 `, 'utf8');
   return dir;
 }
 
 describe('意图预览', () => {
-  it('plan 编译出计划，edits 变成写动作', () => {
+  it('plan 编译出计划，补丁变成写动作', () => {
     const result = planIntent({ dir: pack() });
     expect(result.issues.filter((i) => i.severity === 'error')).toEqual([]);
     expect(result.plan).toBeTruthy();
@@ -53,9 +54,10 @@ parts:
   - id: doc
     kind: doc
     from: ./docs/a.md
-edits:
-  - part: nope
-    with: x
+integration:
+  patch:
+    - part: nope
+      with: x
 `, 'utf8');
     const result = planIntent({ dir });
     expect(result.plan).toBeUndefined();

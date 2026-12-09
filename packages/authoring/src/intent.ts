@@ -5,18 +5,24 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { LineCounter, isMap, parseDocument, type Document } from 'yaml';
 import { AUTHOR_API_VERSION, PART_KINDS } from './types.ts';
-import type { Intent, IntentCheck, IntentCommand, IntentDataDir, IntentEdit, IntentPart, IntentPack } from './types.ts';
+import type {
+  Intent, IntentCheck, IntentCommand, IntentDataDir, IntentIntegration, IntentPart, IntentPack,
+} from './types.ts';
 import { IssueList } from './errors.ts';
 
-const TOP_KEYS = new Set(['apiVersion', 'pack', 'about', 'experience', 'parts', 'data', 'checks', 'edits']);
+const TOP_KEYS = new Set(['apiVersion', 'pack', 'about', 'integration', 'parts', 'data', 'checks']);
 const PACK_KEYS = new Set([
   'name', 'version', 'title', 'description', 'license', 'visibility', 'keywords', 'authors', 'homepage',
 ]);
 const PART_KEYS = new Set([
-  'id', 'kind', 'from', 'role', 'integrity', 'provides', 'needs', 'optional',
+  'id', 'kind', 'from', 'role', 'integrity', 'provides', 'needs', 'optional', 'entry', 'bridge', 'note',
   'args', 'env', 'token', 'transport', 'commands',
 ]);
 const COMMAND_KEYS = new Set(['name', 'run', 'usage', 'args', 'env']);
+const INTEGRATION_KEYS = new Set(['exclude', 'tune', 'patch']);
+const EXCLUDE_KEYS = new Set(['part', 'reason']);
+const TUNE_KEYS = new Set(['part', 'config', 'note']);
+const PATCH_KEYS = new Set(['part', 'file', 'at', 'nth', 'where', 'with', 'note']);
 const VISIBILITY = new Set(['public', 'unlisted', 'internal', 'private']);
 const TOKEN_PATTERN = /^(tool|skill|content|config)\/[a-z][a-z0-9-]*@[1-9][0-9]*$/;
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
@@ -176,12 +182,9 @@ function validate(doc: Document.Parsed, file: string, raw: string, lc: LineCount
     }
   }
 
-  if (data.experience !== undefined && typeof data.experience !== 'string') {
-    issues.error({ code: 'shape', file, line: lineOf('experience'), field: 'experience', message: 'experience 要写文本' });
-  }
   if (data.about !== undefined && typeof data.about !== 'string') {
     const hint = isObject(data.about) ? '：以 {{ 开头的文本要加引号（YAML 会把开头的 { 当作对象）' : '';
-    issues.error({ code: 'shape', file, line: lineOf('about'), field: 'about', message: `about 要写文本或 ./文件路径${hint}` });
+    issues.error({ code: 'shape', file, line: lineOf('about'), field: 'about', message: `about 要写一句话，说明这个包整合了什么${hint}` });
   }
 
   const parts = Array.isArray(data.parts) ? data.parts : undefined;
@@ -192,6 +195,11 @@ function validate(doc: Document.Parsed, file: string, raw: string, lc: LineCount
     parts.forEach((rawPart, index) => {
       validatePart(doc, rawPart, index, file, issues, lineOf, lineAt, seenIds);
     });
+    reportEntryCount(parts, file, issues, lineOf);
+  }
+
+  if (data.integration !== undefined) {
+    validateIntegration(doc, data.integration, file, issues, lineOf, lineAt);
   }
 
   const checks = data.checks;
@@ -211,43 +219,6 @@ function validate(doc: Document.Parsed, file: string, raw: string, lc: LineCount
             code: 'shape', file, line: lineOf(`checks.${i}.run`), field: `checks[${i}].run`,
             message: '检查要写 run：一个命令数组，例如 ["node", "{{parts.doc.dir}}/check.mjs"]',
           });
-        }
-      });
-    }
-  }
-
-  if (data.edits !== undefined) {
-    if (!Array.isArray(data.edits)) {
-      issues.error({ code: 'shape', file, line: lineOf('edits'), field: 'edits', message: 'edits 要是数组' });
-    } else {
-      data.edits.forEach((raw, i) => {
-        const edit = isObject(raw) ? raw : undefined;
-        if (!edit) {
-          issues.error({ code: 'shape', file, line: lineOf(`edits.${i}`), field: `edits[${i}]`, message: '一条修改要是对象：{ part, at?, with }' });
-          return;
-        }
-        unknownKeys(doc, ['edits', String(i)], new Set(['part', 'file', 'at', 'nth', 'where', 'with']), file, issues, lineAt);
-        if (typeof edit.part !== 'string' || !/^[a-z][a-z0-9-]*$/.test(edit.part)) {
-          issues.error({ code: 'shape', file, line: lineOf(`edits.${i}.part`), field: `edits[${i}].part`, message: 'edits 要写 part：被修改的部件 id' });
-        }
-        const value = edit.with;
-        if (!(typeof value === 'string' || value === null || isObject(value))) {
-          issues.error({
-            code: 'shape', file, line: lineOf(`edits.${i}.with`), field: `edits[${i}].with`,
-            message: 'with 只能是文本、null（删除）或对象（并参数）',
-          });
-        }
-        if (edit.where !== undefined && !['replace', 'before', 'after'].includes(String(edit.where))) {
-          issues.error({ code: 'shape', file, line: lineOf(`edits.${i}.where`), field: `edits[${i}].where`, message: 'where 只能是 replace / before / after' });
-        }
-        if (edit.nth !== undefined && (!Number.isInteger(edit.nth) || (edit.nth as number) < 1)) {
-          issues.error({ code: 'shape', file, line: lineOf(`edits.${i}.nth`), field: `edits[${i}].nth`, message: 'nth 是从 1 起的整数' });
-        }
-        if (edit.file !== undefined && typeof edit.file !== 'string') {
-          issues.error({ code: 'shape', file, line: lineOf(`edits.${i}.file`), field: `edits[${i}].file`, message: 'file 要写资源内的相对路径' });
-        }
-        if (edit.at !== undefined && typeof edit.at !== 'string') {
-          issues.error({ code: 'shape', file, line: lineOf(`edits.${i}.at`), field: `edits[${i}].at`, message: 'at 要写锚点（# 开头是整节，否则整行匹配）' });
         }
       });
     }
@@ -433,6 +404,57 @@ function validatePart(
     issues.error({ code: 'shape', file, line: lineOf(`${path}.needs`), field: 'needs', message: 'needs 要是部件 id 数组' });
   }
 
+  if (part.entry !== undefined) {
+    if (typeof part.entry !== 'boolean') {
+      issues.error({
+        code: 'shape', file, line: lineOf(`${path}.entry`), field: 'entry',
+        message: 'entry 只能写 true；不写就是不选它当入口指南',
+      });
+    } else if (part.entry && kind !== 'doc') {
+      issues.error({
+        code: 'shape', file, line: lineOf(`${path}.entry`), field: 'entry',
+        message: `entry 只对资料（doc）部件有效：${kind} 不能当入口指南`,
+        fix: '把入口指南换成一份 doc 部件，或删掉 entry',
+      });
+    }
+  }
+
+  if (part.note !== undefined) {
+    if (typeof part.note !== 'string') {
+      issues.error({ code: 'shape', file, line: lineOf(`${path}.note`), field: 'note', message: 'note 要写一句话，说明这个部件在这里做什么' });
+    } else if ([...part.note].length > 300) {
+      issues.error({ code: 'shape', file, line: lineOf(`${path}.note`), field: 'note', message: `note 最多 300 字（现在 ${[...part.note].length} 字）` });
+    }
+  }
+
+  if (part.bridge !== undefined) {
+    if (!isStringArray(part.bridge)) {
+      issues.error({ code: 'shape', file, line: lineOf(`${path}.bridge`), field: 'bridge', message: 'bridge 要是部件 id 数组' });
+    } else {
+      if (part.bridge.length < 2) {
+        issues.error({
+          code: 'shape', file, line: lineOf(`${path}.bridge`), field: 'bridge',
+          message: 'bridge 至少写两个部件 id：这个部件把哪两端接起来',
+        });
+      }
+      const seen = new Set<string>();
+      for (const id of part.bridge) {
+        if (!ID_PATTERN.test(id)) {
+          issues.error({
+            code: 'shape', file, line: lineOf(`${path}.bridge`), field: 'bridge',
+            message: `bridge 里要写部件 id（小写字母、数字、-）：${id}`,
+          });
+        } else if (seen.has(id)) {
+          issues.error({
+            code: 'shape', file, line: lineOf(`${path}.bridge`), field: 'bridge',
+            message: `bridge 里的部件 id 重复：${id}`,
+          });
+        }
+        seen.add(id);
+      }
+    }
+  }
+
   if (kind === 'command') {
     const commands = part.commands;
     if (!Array.isArray(commands) || commands.length === 0) {
@@ -464,6 +486,145 @@ function validatePart(
   }
 
 
+}
+
+/** 入口指南全包最多一个：多写就说不清从哪开始。 */
+function reportEntryCount(
+  parts: unknown[],
+  file: string,
+  issues: IssueList,
+  lineOf: (path: string) => number,
+): void {
+  const entries = parts
+    .map((raw, index) => ({ index, part: isObject(raw) ? raw : undefined }))
+    .filter((item) => item.part?.entry === true && item.part.kind === 'doc');
+  if (entries.length <= 1) return;
+  const second = entries[1]!;
+  issues.error({
+    code: 'shape', file, line: lineOf(`parts.${second.index}.entry`), field: 'entry',
+    message: `入口指南只能有一个：第 ${entries.map((item) => item.index + 1).join('、')} 个部件都写了 entry: true`,
+    fix: '只留一个最该先读的 doc，其余删掉 entry',
+  });
+}
+
+/** 整合层：exclude（选择）/ tune（调参）/ patch（补丁）。桥接写在部件上，不在这里。 */
+function validateIntegration(
+  doc: Document.Parsed,
+  raw: unknown,
+  file: string,
+  issues: IssueList,
+  lineOf: (path: string) => number,
+  lineAt: (offset: number) => number,
+): void {
+  if (!isObject(raw)) {
+    issues.error({
+      code: 'shape', file, line: lineOf('integration'), field: 'integration',
+      message: '整合要写成对象：exclude（不装哪些）/ tune（调参）/ patch（改正文）',
+    });
+    return;
+  }
+  unknownKeys(doc, ['integration'], INTEGRATION_KEYS, file, issues, lineAt);
+
+  if (raw.exclude !== undefined) {
+    if (!Array.isArray(raw.exclude)) {
+      issues.error({ code: 'shape', file, line: lineOf('integration.exclude'), field: 'integration.exclude', message: 'integration.exclude 要是数组' });
+    } else {
+      const seen = new Set<string>();
+      raw.exclude.forEach((item, i) => {
+        const path = `integration.exclude.${i}`;
+        const field = `integration.exclude[${i}]`;
+        if (!isObject(item)) {
+          issues.error({ code: 'shape', file, line: lineOf(path), field, message: '一条排除要是对象：{ part, reason? }' });
+          return;
+        }
+        unknownKeys(doc, ['integration', 'exclude', String(i)], EXCLUDE_KEYS, file, issues, lineAt);
+        const part = item.part;
+        if (typeof part !== 'string' || !ID_PATTERN.test(part)) {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.part`), field: `${field}.part`, message: 'exclude 要写 part：不装哪个部件' });
+        } else if (seen.has(part)) {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.part`), field: `${field}.part`, message: `同一个部件不能排除两次：${part}` });
+        } else {
+          seen.add(part);
+        }
+        if (item.reason !== undefined && typeof item.reason !== 'string') {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.reason`), field: `${field}.reason`, message: 'reason 要写一句话：为什么不要这个部件' });
+        }
+      });
+    }
+  }
+
+  if (raw.tune !== undefined) {
+    if (!Array.isArray(raw.tune)) {
+      issues.error({ code: 'shape', file, line: lineOf('integration.tune'), field: 'integration.tune', message: 'integration.tune 要是数组' });
+    } else {
+      const seen = new Set<string>();
+      raw.tune.forEach((item, i) => {
+        const path = `integration.tune.${i}`;
+        const field = `integration.tune[${i}]`;
+        if (!isObject(item)) {
+          issues.error({ code: 'shape', file, line: lineOf(path), field, message: '一条调参要是对象：{ part, config, note? }' });
+          return;
+        }
+        unknownKeys(doc, ['integration', 'tune', String(i)], TUNE_KEYS, file, issues, lineAt);
+        const part = item.part;
+        if (typeof part !== 'string' || !ID_PATTERN.test(part)) {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.part`), field: `${field}.part`, message: 'tune 要写 part：给哪个部件调参' });
+        } else if (seen.has(part)) {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.part`), field: `${field}.part`, message: `同一个部件只写一条调参：${part}` });
+        } else {
+          seen.add(part);
+        }
+        if (!isObject(item.config)) {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.config`), field: `${field}.config`, message: 'config 要写成对象：{ 参数: 值 }' });
+        }
+        if (item.note !== undefined && typeof item.note !== 'string') {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.note`), field: `${field}.note`, message: 'note 要写一句话：为什么这么调' });
+        }
+      });
+    }
+  }
+
+  if (raw.patch !== undefined) {
+    if (!Array.isArray(raw.patch)) {
+      issues.error({ code: 'shape', file, line: lineOf('integration.patch'), field: 'integration.patch', message: 'integration.patch 要是数组' });
+    } else {
+      raw.patch.forEach((item, i) => {
+        const path = `integration.patch.${i}`;
+        const field = `integration.patch[${i}]`;
+        if (!isObject(item)) {
+          issues.error({ code: 'shape', file, line: lineOf(path), field, message: '一条补丁要是对象：{ part, at?, with }' });
+          return;
+        }
+        unknownKeys(doc, ['integration', 'patch', String(i)], PATCH_KEYS, file, issues, lineAt);
+        if (typeof item.part !== 'string' || !ID_PATTERN.test(item.part)) {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.part`), field: `${field}.part`, message: 'patch 要写 part：被修改的部件 id' });
+        }
+        const value = item.with;
+        if (!(typeof value === 'string' || value === null)) {
+          issues.error({
+            code: 'shape', file, line: lineOf(`${path}.with`), field: `${field}.with`,
+            message: 'with 只能写文本或 null（删掉）；要改资源参数请写 integration.tune',
+            fix: '把 { 参数: 值 } 搬到 integration.tune，patch 只负责改正文',
+          });
+        }
+        if (item.where !== undefined && !['replace', 'before', 'after'].includes(String(item.where))) {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.where`), field: `${field}.where`, message: 'where 只能是 replace / before / after' });
+        }
+        if (item.nth !== undefined && (!Number.isInteger(item.nth) || (item.nth as number) < 1)) {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.nth`), field: `${field}.nth`, message: 'nth 是从 1 起的整数' });
+        }
+        if (item.file !== undefined && typeof item.file !== 'string') {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.file`), field: `${field}.file`, message: 'file 要写资源内的相对路径' });
+        }
+        if (item.at !== undefined && typeof item.at !== 'string') {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.at`), field: `${field}.at`, message: 'at 要写锚点（# 开头是整节，否则整行匹配）' });
+        }
+        if (item.note !== undefined && typeof item.note !== 'string') {
+          issues.error({ code: 'shape', file, line: lineOf(`${path}.note`), field: `${field}.note`, message: 'note 要写一句话：这条补丁改了什么' });
+        }
+      });
+    }
+  }
 }
 
 /** 未知键：报 key 名 + 行号。这是 e2e 审计里最常被抱怨的一类错误。 */
@@ -529,12 +690,21 @@ function toIntent(data: Record<string, unknown>): Intent {
       ...(pack.homepage !== undefined ? { homepage: pack.homepage } : {}),
     },
     ...(typeof data.about === 'string' ? { about: data.about } : {}),
-    ...(typeof data.experience === 'string' ? { experience: data.experience } : {}),
+    ...(isObject(data.integration) ? { integration: toIntegration(data.integration) } : {}),
     parts: (data.parts as IntentPart[] | undefined) ?? [],
     ...(Array.isArray(data.data) ? { data: data.data as IntentDataDir[] } : {}),
     ...(Array.isArray(data.checks) ? { checks: data.checks as IntentCheck[] } : {}),
-    ...(Array.isArray(data.edits) ? { edits: data.edits as IntentEdit[] } : {}),
   };
+}
+
+/** 只挑校验过的键，作者写的原样交给 compile；空整合层不留下 `integration: {}`。 */
+function toIntegration(raw: Record<string, unknown>): IntentIntegration {
+  const integration: IntentIntegration = {
+    ...(Array.isArray(raw.exclude) ? { exclude: raw.exclude as IntentIntegration['exclude'] } : {}),
+    ...(Array.isArray(raw.tune) ? { tune: raw.tune as IntentIntegration['tune'] } : {}),
+    ...(Array.isArray(raw.patch) ? { patch: raw.patch as IntentIntegration['patch'] } : {}),
+  };
+  return integration;
 }
 
 export { AUTHOR_API_VERSION };

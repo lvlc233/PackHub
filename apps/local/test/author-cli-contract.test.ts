@@ -64,7 +64,7 @@ describe('B1 check 未知宿主不假绿', () => {
 });
 
 describe('B2 edit --remove 只收正整数', () => {
-  it('abc / 1.5 都退 2，两条 edits 原样保留', () => {
+  it('abc / 1.5 都退 2，两条补丁原样保留', () => {
     const dir = temp();
     packhub(['new', 'acme/edits', '.'], dir);
     mkdirSync(join(dir, 'docs'), { recursive: true });
@@ -75,13 +75,14 @@ parts:
   - id: doc
     kind: doc
     from: ./docs/a.md
-edits:
-  - part: doc
-    at: "# 标题"
-    with: "一"
-  - part: doc
-    at: "正文"
-    with: "二"
+integration:
+  patch:
+    - part: doc
+      at: "# 标题"
+      with: "一"
+    - part: doc
+      at: "正文"
+      with: "二"
 `, 'utf8');
     const before = readFileSync(join(dir, 'pack.yaml'), 'utf8');
 

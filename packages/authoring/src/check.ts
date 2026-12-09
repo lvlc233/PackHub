@@ -141,7 +141,7 @@ export async function checkPack(opts: CheckOptions): Promise<CheckResult> {
   }
 }
 
-function usedKinds(manifest: { resources: { type: string }[]; context?: string }): (PartKind | 'instruction')[] {
+function usedKinds(manifest: { resources: { type: string }[] }): (PartKind | 'instruction')[] {
   const kinds = new Set<PartKind | 'instruction'>();
   for (const resource of manifest.resources) {
     const kind: PartKind =

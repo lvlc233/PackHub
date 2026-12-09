@@ -19,19 +19,21 @@ function temp(): string {
   return dir;
 }
 
-function pack(edits: string): string {
+function pack(patch: string): string {
   const dir = temp();
   mkdirSync(join(dir, 'docs'), { recursive: true });
   writeFileSync(join(dir, 'docs', 'a.md'), '# 标题\n\n正文\n\n其它\n', 'utf8');
   writeFileSync(join(dir, 'patch.md'), '来自文件的内容\n', 'utf8');
+  const indented = patch.split('\n').map((line) => (line.trim() === '' ? line : `  ${line}`)).join('\n');
   writeFileSync(join(dir, 'pack.yaml'), `apiVersion: packhub.dev/author/v0
 pack: { name: acme/text, version: "0.1.0" }
 parts:
   - id: doc
     kind: doc
     from: ./docs/a.md
-edits:
-${edits}`, 'utf8');
+integration:
+  patch:
+${indented}`, 'utf8');
   return dir;
 }
 
