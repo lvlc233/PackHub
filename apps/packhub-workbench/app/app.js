@@ -978,6 +978,7 @@ function assemblyView() {
       <div class="insp-block"><h3>文件</h3>${(selected.files || []).map((f) => `<button class="insp-file" type="button" data-insp-file="${esc(f)}">${esc(f)}</button>`).join('') || '<span class="muted">没有文件</span>'}</div>
       <div class="insp-block"><h3>落地</h3><div class="mono insp-path">${esc(landingPath(selected))}</div></div>
       <button class="btn btn-ghost btn-small" type="button" data-insp-open>打开编辑</button>
+      <button class="insp-remove" type="button" data-insp-remove>从包中移除</button>
     </aside>` : ''}
     ${S.addDrawer ? addResourceDrawer() : ''}
   </div>`;
@@ -1862,6 +1863,20 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const inspFile = event.target.closest('[data-insp-file]');
   if (inspFile && S.selectedPart) { await openPartFile(S.selectedPart, inspFile.dataset.inspFile); return; }
   if (event.target.closest('[data-insp-open]') && S.selectedPart) { await openPart(S.selectedPart); return; }
+  if (event.target.closest('[data-insp-remove]') && S.selectedPart) {
+    const id = S.selectedPart;
+    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上；依赖它的资源会断开。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, event.target.closest('[data-insp-remove]'));
+    return;
+  }
+  if (event.target.closest('[data-insp-remove-go]')) {
+    const id = event.target.closest('[data-insp-remove-go]').dataset.inspRemoveGo;
+    const { data } = await api('/api/part/remove', { method: 'POST', body: JSON.stringify({ id }) });
+    closePopover();
+    S.selectedPart = '';
+    await refresh(data.ok ? `已移除 ${id}` : (data.issues?.[0]?.message || '移除失败'));
+    render();
+    return;
+  }
   if (event.target.closest('[data-runway-toggle]')) { S.runwayOpen = !S.runwayOpen; render(); return; }
   const runBtn = event.target.closest('[data-run]');
   if (runBtn) { await runWay(runBtn.dataset.run); return; }

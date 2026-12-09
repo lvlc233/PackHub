@@ -221,6 +221,44 @@ export function wirePart(opts: WireOptions): MutationResult {
   return { ok: true, issues: [], notices: [], wrote: true };
 }
 
+export interface RemovePartOptions {
+  dir: string;
+  id: string;
+}
+
+export function removePart(opts: RemovePartOptions): MutationResult {
+  const dir = resolve(opts.dir);
+  const file = join(dir, 'pack.yaml');
+  if (!existsSync(file)) return { ok: false, issues: [missing()], notices: [], wrote: false };
+  const text = readFileSync(file, 'utf8');
+  const doc = parseDocument(text);
+  const partsNode = doc.get('parts', true);
+  if (!isSeq(partsNode)) return { ok: false, issues: [issue('shape', 'pack.yaml', 1, '', '还没有部件')], notices: [], wrote: false };
+  const before = partsNode.items.length;
+  partsNode.items = partsNode.items.filter((item) => !(isMap(item) && String(item.get('id')) === opts.id));
+  if (partsNode.items.length === before) {
+    return { ok: false, issues: [issue('remove', 'pack.yaml', 1, 'id', `没有资源叫 ${opts.id}`)], notices: [], wrote: false };
+  }
+  for (const item of partsNode.items) {
+    if (!isMap(item)) continue;
+    const needs = item.get('needs');
+    if (!isSeq(needs)) continue;
+    const kept = needs.items.map((n) => String(n)).filter((n) => n !== opts.id);
+    if (kept.length) item.set('needs', kept);
+    else item.delete('needs');
+  }
+  const editsNode = doc.get('edits', true);
+  if (isSeq(editsNode)) {
+    editsNode.items = editsNode.items.filter((item) => !(isMap(item) && String(item.get('part')) === opts.id));
+    if (editsNode.items.length === 0) doc.delete('edits');
+  }
+  const next = String(doc);
+  const issues = validate(dir, next);
+  if (issues.some((i) => i.severity === 'error')) return { ok: false, issues, notices: [], wrote: false };
+  writeFileSync(file, next, 'utf8');
+  return { ok: true, issues: [], notices: [], wrote: true };
+}
+
 export interface ExplainResult {
   ok: boolean;
   issues: AuthorIssue[];

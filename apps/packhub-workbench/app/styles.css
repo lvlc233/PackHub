@@ -1006,6 +1006,8 @@ body.pack-mode .canvas-body { height: 100%; }
 .need-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .need-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--hairline); border-radius: 999px; padding: 2px 8px; font-size: 11px; color: var(--ink-2); }
 .need-chip button { border: 0; background: transparent; color: var(--ink-3); cursor: pointer; padding: 0; }
+.insp-remove { margin-top: 10px; border: 0; background: transparent; color: var(--ink-3); font-size: 12px; cursor: pointer; text-align: left; padding: 4px 0; }
+.insp-remove:hover { color: var(--danger); }
 .insp-file { text-align: left; border: 0; background: transparent; color: var(--ink-2); font-size: 12px; padding: 3px 0; cursor: pointer; }
 .insp-file:hover { color: var(--ink); }
 .insp-path { font-size: 11px; color: var(--ink-3); }

@@ -10,6 +10,7 @@ import { tmpdir, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   addPart,
+  removePart,
   build,
   checkPack,
   compileIntent,
@@ -1128,6 +1129,12 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const needs = Array.isArray(input.needs) ? input.needs.map(String) : [];
       const result = wirePart({ dir: packDir, consumer: String(input.part ?? ''), needs, mode: input.mode === 'set' ? 'set' : 'merge' });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
+      return;
+    }
+    if (url.pathname === '/api/part/remove' && req.method === 'POST') {
+      const input = await body(req);
+      const result = removePart({ dir: packDir, id: String(input.id ?? '') });
       json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }
