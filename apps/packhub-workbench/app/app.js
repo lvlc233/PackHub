@@ -909,7 +909,7 @@ function nodeHtml(part, outgoing) {
   const broken = (part.needs || []).filter((id) => !partOf(id));
   const trigger = triggerOf(part);
   return `<div class="node" role="button" tabindex="0" data-node-part="${esc(part.id)}">
-    <button class="node-remove" type="button" data-node-remove="${esc(part.id)}" title="从包中移除">×</button>
+    <button class="node-more" type="button" data-node-more="${esc(part.id)}" title="更多">⋯</button>
     <span class="node-role">${esc(ROLE[part.kind] || part.kind)}${part.optional ? ' · 可选' : ''}</span>
     <span class="node-id">${esc(part.id)}</span>
     <span class="node-trigger ${trigger ? '' : 'empty'}">${esc(trigger || '没有触发句')}</span>
@@ -1849,10 +1849,18 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     return;
   }
   if (event.target.closest('[data-trial]')) { if (S.trial) stopTrial(); else startTrial(); return; }
-  const nodeRemove = event.target.closest('[data-node-remove]');
-  if (nodeRemove) {
-    const id = nodeRemove.dataset.nodeRemove;
-    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上；依赖它的资源会断开。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, nodeRemove);
+  const nodeMore = event.target.closest('[data-node-more]');
+  if (nodeMore) {
+    const id = nodeMore.dataset.nodeMore;
+    openPopover(`<div class="node-menu"><button type="button" data-node-open="${esc(id)}">打开编辑</button><button class="danger" type="button" data-node-ask-remove="${esc(id)}">从包中移除</button></div>`, nodeMore);
+    return;
+  }
+  const nodeOpen = event.target.closest('[data-node-open]');
+  if (nodeOpen) { await openPart(nodeOpen.dataset.nodeOpen); return; }
+  const nodeAsk = event.target.closest('[data-node-ask-remove]');
+  if (nodeAsk) {
+    const id = nodeAsk.dataset.nodeAskRemove;
+    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上；依赖它的资源会断开。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, nodeAsk);
     return;
   }
   const nodeEl = event.target.closest('[data-node-part]');

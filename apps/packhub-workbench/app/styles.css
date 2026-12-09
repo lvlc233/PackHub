@@ -977,9 +977,13 @@ body.pack-mode .canvas-body { height: 100%; }
 .band-empty { border: 1px dashed var(--hairline); border-radius: 8px; padding: 22px 12px; color: var(--ink-4); font-size: 12px; text-align: center; }
 .node { position: relative; z-index: 2; display: grid; gap: 4px; text-align: left; padding: 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--raised); cursor: pointer; }
 .node:hover { border-color: var(--hairline-strong); }
-.node-remove { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; color: var(--ink-4); font-size: 15px; line-height: 1; cursor: pointer; opacity: .35; padding: 2px; }
-.node:hover .node-remove, .node-remove:focus { opacity: 1; }
-.node-remove:hover { color: var(--danger); }
+.node-more { position: absolute; top: 6px; right: 8px; width: 24px; height: 24px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-4); font-size: 14px; line-height: 1; cursor: pointer; opacity: 0; }
+.node:hover .node-more, .node:focus .node-more { opacity: 1; }
+.node-more:hover { background: var(--chrome); border-color: var(--hairline); color: var(--ink); }
+.node-menu { display: grid; gap: 2px; min-width: 150px; }
+.node-menu button { text-align: left; border: 0; background: transparent; padding: 7px 10px; border-radius: 6px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.node-menu button:hover { background: var(--chrome); color: var(--ink); }
+.node-menu button.danger { color: var(--danger); }
 .node-role { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
 .node-id { font-size: 15px; font-weight: 600; color: var(--ink); }
 .node-trigger { font-size: 11px; line-height: 1.45; color: var(--ink-3); }
