@@ -16,6 +16,8 @@ const S = {
   expandedParts: new Set(),
   library: [],
   highlightLib: '',
+  addDrawer: false,
+  drawerQuery: '',
   sideTab: 'library',
   selectedDir: '',
   opened: [],
@@ -118,6 +120,7 @@ function openPath() {
 
 function renderPackTree() {
   const roots = treeModel();
+  const resList = S.parts.length ? `<div class="side-res"><div class="side-res-head"><span>资源</span><button type="button" data-add-drawer title="添加资源">+</button></div>${S.parts.map((p) => `<div class="side-res-row" data-part="${esc(p.id)}" tabindex="0" role="button"><span>${esc(p.id)}</span><i>${esc(ROLE[p.kind] || p.kind)}</i></div>`).join('')}</div>` : '';
   const lines = [];
   const current = openPath();
   const walk = (nodes, depth) => {
@@ -144,7 +147,7 @@ if (dir && open) walk(node.children, depth + 1);
     }
   };
   walk(roots, 0);
-  $('#tree').innerHTML = lines.join('') || '<div class="sg-empty">还没有文件</div>';
+  $('#tree').innerHTML = resList + (lines.join('') || '<div class="sg-empty">还没有文件</div>');
   const active = document.querySelector('#tree .tree-node.selected');
   if (active) active.scrollIntoView({ block: 'nearest' });
 }
@@ -783,6 +786,23 @@ function homePage() {
   </div>`;
 }
 
+function addResourceDrawer() {
+  const q = String(S.drawerQuery || '').toLowerCase();
+  const items = (S.library || []).filter((i) => !q || i.id.toLowerCase().includes(q) || String(i.description || '').toLowerCase().includes(q));
+  return `<aside class="add-drawer">
+    <div class="drawer-head"><h2>添加资源</h2><button class="drawer-close" type="button" data-drawer-close aria-label="关闭">×</button></div>
+    <input id="drawer-search" class="input" type="search" placeholder="搜资源" value="${esc(S.drawerQuery || '')}" />
+    <div class="drawer-list">${items.map((i) => {
+      const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
+      return `<div class="drawer-row">
+        <div class="drawer-info"><b>${esc(i.id)}</b><span>${esc(LIB_KINDS[i.kind] || i.kind)}${i.usedBy && i.usedBy.length ? ` · 用于 ${i.usedBy.length} 个包` : ''}</span><p>${esc(String(i.description || '').replace(/^---\s*/, '').slice(0, 90))}</p></div>
+        <button class="btn ${inPack ? 'btn-ghost' : 'btn-primary'} btn-small" type="button" data-drawer-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '加入'}</button>
+      </div>`;
+    }).join('') || '<div class="drawer-empty">没有匹配的资源</div>'}</div>
+    <div class="drawer-foot"><button class="drawer-import" type="button" data-import-open>从本机 / npm / GitHub 导入</button></div>
+  </aside>`;
+}
+
 function renderCanvas() {
   if (S.open) { $('#canvas-body').innerHTML = S.originOn ? originView() : (S.compareOn ? compareView() : focusView()); return; }
   if (S.page === 'home') { $('#canvas-body').innerHTML = homePage(); return; }
@@ -806,14 +826,14 @@ function renderCanvas() {
 <div class="status-grid" id="status-body">检查中…</div>
     </section>
     <section class="section" data-drop="pack">
-<div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑</span><button class="btn btn-ghost btn-small" type="button" data-pack-add-resource>从资源库添加</button></div>
+<div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑</span><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
 <div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。从资源库拿一个。</div>'}</div>
     </section>
     ${plainFiles().length ? `<section class="section">
 <div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
 <div class="resources">${plainFiles().map((n) => `<div class="row" data-plain="${esc(n.path)}" tabindex="0" role="button"><span class="caret">›</span><span class="name">${esc(n.path)}</span></div>`).join('')}</div>
     </section>` : ''}
-  </div>`;
+  </div>${S.addDrawer ? addResourceDrawer() : ''}`;
   requestAnimationFrame(loadStatus);
 }
 
@@ -1609,7 +1629,20 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     if (added.length === 1) await openLibraryItem(added[0].kind, added[0].id);
     return;
   }
-  if (event.target.closest('[data-pack-add-resource]')) { S.page = 'library'; S.fromHome = false; render(); return; }
+  if (event.target.closest('[data-add-drawer]')) { S.addDrawer = !S.addDrawer; render(); return; }
+  if (event.target.closest('[data-drawer-close]')) { S.addDrawer = false; render(); return; }
+  if (event.target.closest('[data-import-open]')) { S.addDrawer = false; openImport(); return; }
+  const drawerAdd = event.target.closest('[data-drawer-add]');
+  if (drawerAdd) {
+    const id = drawerAdd.dataset.drawerAdd;
+    const kind = drawerAdd.dataset.libKind;
+    if (drawerAdd.dataset.inPack) { S.addDrawer = false; await openPart(id); return; }
+    const { data } = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind, id }) });
+    await refresh(data.ok ? `已加入 ${id}` : (data.issues?.[0]?.message || '加入失败'));
+    S.addDrawer = false;
+    render();
+    return;
+  }
   if (event.target.closest('[data-sheet-expand]')) { S.libSheet = false; S.page = 'resource'; render(); return; }
   if (event.target.closest('[data-sheet-close]')) { S.libSheet = false; S.libItem = null; render(); return; }
   const crumb = event.target.closest('[data-crumb]');
@@ -1841,6 +1874,7 @@ document.addEventListener('click', () => hideTip(), true);
 document.addEventListener('scroll', () => { const tip = $('#tip'); if (tip) tip.hidden = true; }, true);
 
 document.addEventListener('input', (event) => {
+  if (event.target.id === 'drawer-search') { S.drawerQuery = event.target.value; render(); document.querySelector('#drawer-search')?.focus(); return; }
   if (event.target.id === 'tree-filter') { S.filter = event.target.value; renderTree(); }
   if (event.target.id === 'import-search') {
     S.importQuery = event.target.value;
