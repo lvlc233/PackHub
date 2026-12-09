@@ -1,3 +1,10 @@
+---
+kind: concept
+summary: PackHub 的核心概念：Pack、资源、版本与工作台
+verified: 2026-12-09
+decay: 365
+---
+
 # PackHub 概念
 
 ### Pack（整合包）

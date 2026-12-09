@@ -26,3 +26,5 @@ decay: 365
 - 不写「待更新」「待消费」：做不到就不写这条，做得到就写准。需要跟随的用指针。
 - 版本按三类写，类别、写法与来源见 [contract.md](contract.md#0-版本) 的 §0。
 - 不做功能清单：某条功能有没有，看 `packhub --help`、代码与测试名。
+- 概念：[concepts.md](concepts.md)
+- 契约：[contract.md](contract.md)
