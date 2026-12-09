@@ -906,6 +906,7 @@ function bandOf(part) {
 
 function nodeHtml(part, outgoing) {
   const needs = (part.needs || []).filter((id) => partOf(id));
+  const consumers = S.parts.filter((p) => (p.needs || []).includes(part.id)).map((p) => p.id);
   const broken = (part.needs || []).filter((id) => !partOf(id));
   const trigger = triggerOf(part);
   return `<div class="node" role="button" tabindex="0" data-node-part="${esc(part.id)}">
@@ -914,7 +915,7 @@ function nodeHtml(part, outgoing) {
     <span class="node-trigger ${trigger ? '' : 'empty'}">${esc(trigger || '没有触发句')}</span>
     <span class="node-ports">
       <span class="port-in">${needs.length ? needs.map((id) => `<i>${esc(id)}</i>`).join('') : '<i class="muted">无入</i>'}${broken.map((id) => `<i class="broken">${esc(id)}</i>`).join('')}</span>
-      <span class="port-out">${outgoing ? `${outgoing} 出` : '空缰绳'}</span>
+      <span class="port-out">${consumers.length ? consumers.map((id) => `<i>${esc(id)}</i>`).join('') : '空缰绳'}</span>
     </span>
     <span class="node-foot mono">${esc(landingPath(part))}</span>
     <span class="node-actions"><button type="button" data-node-open="${esc(part.id)}">编辑</button><button type="button" class="danger" data-node-ask-remove="${esc(part.id)}">移除</button></span>
@@ -922,8 +923,7 @@ function nodeHtml(part, outgoing) {
 }
 
 function assemblyView() {
-  const call = S.parts.filter((p) => bandOf(p) === 'call');
-  const supply = S.parts.filter((p) => bandOf(p) === 'supply');
+  const graph = packGraph();
   const outgoing = new Map();
   for (const part of S.parts) for (const need of part.needs || []) outgoing.set(need, (outgoing.get(need) || 0) + 1);
   const evidence = [
@@ -944,20 +944,21 @@ function assemblyView() {
         <button class="btn btn-primary btn-small" type="button" data-publish>发布</button>
       </div>
     </div>
-    <div class="assembly-bands">
-      <svg class="edge-layer" data-edge-layer></svg>
-      <section class="band">
-        <header><h2>入口</h2><span>安装后写进 AGENTS.md</span></header>
-        <div class="band-body"><div class="node entry-node"><span class="node-role">托管块</span><span class="node-id">AGENTS.md</span><span class="node-trigger">${esc(S.pack.about || '写一句话，agent 睁开眼先读到它')}</span><span class="node-foot mono">.packhub/AGENTS.md</span></div></div>
-      </section>
-      <section class="band">
-        <header><h2>可调用</h2><span>技能 / 命令 / MCP</span></header>
-        <div class="band-body">${call.length ? call.map((p) => nodeHtml(p, outgoing.get(p.id) || 0)).join('') : '<div class="band-empty">空槽</div>'}</div>
-      </section>
-      <section class="band">
-        <header><h2>供给</h2><span>知识 / 提示词 / 配置</span></header>
-        <div class="band-body">${supply.length ? supply.map((p) => nodeHtml(p, outgoing.get(p.id) || 0)).join('') : '<div class="band-empty">空槽</div>'}</div>
-      </section>
+    <div class="assembly-flow">
+      <aside class="flow-entry">
+        <header>入口 <span>安装后写进 AGENTS.md</span></header>
+        <div class="node entry-node"><span class="node-role">托管块</span><span class="node-id">AGENTS.md</span><span class="node-trigger">${esc(S.pack.about || '写一句话，agent 睁开眼先读到它')}</span><span class="node-foot mono">.packhub/AGENTS.md</span></div>
+        <p class="flow-note">提供方在左，索取方在右；同时被依赖又依赖别人的资源落在中间。</p>
+      </aside>
+      <div class="flow-scroll">
+        ${graph.parts.length ? `<div class="flow-canvas" style="width:${graph.width}px;height:${graph.height}px">
+          <svg class="edge-layer" data-edge-layer></svg>
+          ${graph.parts.map((part) => {
+            const pos = graph.positions.get(part.id);
+            return `<div class="flow-slot" style="left:${pos.x}px;top:${pos.y}px">${nodeHtml(part, outgoing.get(part.id) || 0)}</div>`;
+          }).join('')}
+        </div>` : '<div class="flow-empty">还没有资源。从左侧「导入资源」添加第一个。</div>'}
+      </div>
     </div>
     <div class="runway ${S.runwayOpen ? 'open' : ''}">
       <div class="runway-bar">
