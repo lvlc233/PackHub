@@ -15,6 +15,7 @@ const S = {
   relation: false,
   expandedParts: new Set(),
   library: [],
+  highlightLib: '',
   sideTab: 'library',
   selectedDir: '',
   opened: [],
@@ -462,13 +463,17 @@ function libraryCards() {
   }
   return `<div class="library-grid">${items.map((i) => {
     const desc = String(i.description || '').replace(/^---\s*/, '').trim();
-    return `<article class="library-card" data-lib-open="${esc(i.kind)}:${esc(i.id)}">
+    const inPack = !S.fromHome && S.parts.some((p) => p.id === i.id && p.kind === i.kind);
+    const hit = S.highlightLib === `${i.kind}:${i.id}`;
+    return `<article class="library-card ${hit ? 'hit' : ''}" data-lib-open="${esc(i.kind)}:${esc(i.id)}" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}" draggable="true" data-lib-drag="${esc(i.kind)}:${esc(i.id)}" ${inPack ? 'data-in-pack="1"' : ''}>
       <div class="library-card-top"><span class="library-kind">${LIB_KINDS[i.kind] || i.kind}</span><span class="library-used">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.length} 个包` : '未使用'}</span></div>
       <h3 class="library-name">${esc(i.id)}</h3>
       <p class="library-desc">${esc(desc || '没有说明')}</p>
       <div class="library-card-foot">
         <span class="library-source mono" title="${esc(i.source || '')}">${esc(i.source || '本机')}</span>
-        <span class="library-open-hint">查看</span>
+        ${S.fromHome
+          ? '<span class="library-open-hint">查看</span>'
+          : `<div class="library-actions"><button class="btn btn-ghost btn-small" type="button" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>${inPack ? '已在包内' : '用进包'}</button></div>`}
       </div>
     </article>`;
   }).join('')}
@@ -652,7 +657,9 @@ async function importToPack(dir, kind, id) {
     S.libItem = null;
     S.page = 'library';
     S.fromHome = false;
+    S.highlightLib = `${kind}:${id}`;
     render();
+    setTimeout(() => { S.highlightLib = ''; render(); }, 4200);
   }
 }
 
@@ -799,8 +806,8 @@ function renderCanvas() {
 <div class="status-grid" id="status-body">检查中…</div>
     </section>
     <section class="section" data-drop="pack">
-<div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑；新的从「导入资源」拿</span></div>
-<div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。从「导入资源」拿一个。</div>'}</div>
+<div class="section-head"><h2>资源</h2><span class="section-note">点一行打开编辑</span><button class="btn btn-ghost btn-small" type="button" data-pack-add-resource>从资源库添加</button></div>
+<div class="resources">${resourceRows() || '<div class="empty">这个包还是空的。从资源库拿一个。</div>'}</div>
     </section>
     ${plainFiles().length ? `<section class="section">
 <div class="section-head"><h2>其他文件</h2><span class="section-note">不会随包安装</span></div>
@@ -1593,14 +1600,16 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const failed = [];
     for (const source of sources) {
       const { data } = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ source }) });
-      if (data.ok) added.push(data.item.id);
+      if (data.ok) added.push({ kind: data.item.kind, id: data.item.id });
       else failed.push(`${source}：${data.issues?.[0]?.message || '失败'}`);
     }
     closeImport();
-    await refresh(added.length ? `已加入 ${added.join('、')}` : '没有加入任何资源');
+    await refresh(added.length ? `已加入 ${added.map((a) => a.id).join('、')}` : '没有加入任何资源');
     if (failed.length) toast(failed.slice(0, 2).join('；'), true);
+    if (added.length === 1) await openLibraryItem(added[0].kind, added[0].id);
     return;
   }
+  if (event.target.closest('[data-pack-add-resource]')) { S.page = 'library'; S.fromHome = false; render(); return; }
   if (event.target.closest('[data-sheet-expand]')) { S.libSheet = false; S.page = 'resource'; render(); return; }
   if (event.target.closest('[data-sheet-close]')) { S.libSheet = false; S.libItem = null; render(); return; }
   const crumb = event.target.closest('[data-crumb]');
@@ -1655,6 +1664,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const id = libAdd.dataset.libAdd;
     const kind = libAdd.dataset.libKind;
     if (libAdd.dataset.inPack) { closeImport(); await openPart(id); return; }
+    if (!S.fromHome) { await importToPack(null, kind, id); return; }
     addToPackPopover(libAdd, kind, id);
     return;
   }
@@ -1699,7 +1709,14 @@ ${issues.map((i) => `<div>${esc(i.message)}</div>`).join('')}
     closeImport();
     await refresh(data.ok ? `已导入 ${first.applied.join('、')}` : (first?.issues?.[0]?.message || '导入失败'));
     const id = first && first.applied && first.applied[0];
-    if (data.ok && id) await openPart(id);
+    if (data.ok && id) {
+      const part = partOf(id);
+      S.page = 'library';
+      S.fromHome = false;
+      S.highlightLib = part ? `${part.kind}:${id}` : '';
+      render();
+      setTimeout(() => { S.highlightLib = ''; render(); }, 4200);
+    }
     return;
   }
   const remoteRow = event.target.closest('[data-remote]');
