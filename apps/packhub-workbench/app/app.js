@@ -469,29 +469,42 @@ function orderedFiles(item) {
   return [...(item.files || [])].sort((a, b) => score(a) - score(b) || String(a).localeCompare(String(b)));
 }
 
+function prettyText(text, file) {
+  if (/\.json$/i.test(file || '')) {
+    try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+  }
+  return text;
+}
+
 function resourceView() {
-  const { item, target, text, docFile, docText, editing, view } = S.libItem;
-  const docSource = docFile || target;
-  const isMarkdown = /\.md$/i.test(docSource || '');
-  const reading = view !== 'source';
-  const docRaw = reading ? (docText ?? text) : text;
-  let body = String(docRaw || '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  const { item, target, text, editing, view, command } = S.libItem;
+  const files = orderedFiles(item);
+  const isMarkdown = /\.md$/i.test(target || '');
+  let body = String(text || '').replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
   body = body.replace(/^\s*#\s+([^\n]+)\n+/, (all, heading) => (heading.trim().toLowerCase() === String(item.id).toLowerCase() ? '' : all));
   const when = /##\s*什么时候用\s*\n([\s\S]*?)(?=\n##\s|$)/.exec(body);
   const inPack = !S.fromHome && S.parts.some((p) => p.id === item.id && p.kind === item.kind);
   const kindLabel = LIB_KINDS[item.kind] || item.kind;
-  const files = orderedFiles(item);
   const used = (item.usedBy || []).filter(Boolean);
-  const selected = reading ? (docFile || target) : target;
   const source = item.source && item.source !== '资源库' ? item.source : (item.path || '本机');
   const backLabel = S.libReturn === 'pack' ? '← 包' : '← 资源库';
   const desc = String(item.description || '').trim();
-  const descOnly = !!desc && body.trim() === desc;
-  const showDesc = !docFile && !!desc;
-  if (!descOnly && desc && body.trim().startsWith(desc)) body = body.trim().slice(desc.length).replace(/^\s+/, '');
+  const entry = files.find((f) => fileRole(f) === '入口');
+  const sourceView = view === 'source' || !isMarkdown;
+  const readmeText = S.libItem.readmeText || '';
+  let readmeBody = String(readmeText).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  readmeBody = readmeBody.replace(/^\s*#\s+([^\n]+)\n+/, (all, heading) => (heading.trim().toLowerCase() === String(item.id).toLowerCase() ? '' : all));
+  if (desc && readmeBody.trim().startsWith(desc)) readmeBody = readmeBody.trim().slice(desc.length).trim();
+  const stage = editing
+    ? `<textarea id="lib-edit-text" class="resource-editor" spellcheck="false">${esc(text)}</textarea>
+       <div class="stage-actions"><button class="btn btn-primary btn-small" type="button" data-lib-save>保存文件</button></div>`
+    : sourceView
+      ? `${command && readmeBody.trim() ? `<section class="stage-section"><h3>说明</h3><article class="resource-doc">${mdRender(readmeBody)}</article></section>` : ''}
+         <section class="stage-section"><h3>${command ? '入口代码' : '内容'}</h3><pre class="resource-code">${esc(prettyText(text, target) || '（空文件）')}</pre></section>`
+      : `<article class="resource-doc">${when ? `<section class="resource-when"><h2>什么时候用</h2><p>${esc(when[1].trim())}</p></section>` : ''}${mdRender(body)}</article>`;
   return `<div class="resource-page">
     <header class="resource-head">
-      <div class="resource-crumbs">
+      <div class="resource-kicker">
         <button class="resource-back" type="button" data-lib-back>${backLabel}</button>
         <span class="resource-kind">${esc(kindLabel)}</span>
       </div>
@@ -502,37 +515,48 @@ function resourceView() {
           <button class="resource-remove" type="button" data-lib-remove="${esc(item.id)}" data-lib-kind="${esc(item.kind)}">从资源库移除</button>
         </div>
       </div>
-      ${descOnly ? '' : `<p class="resource-desc">${desc ? esc(desc) : '没有介绍'}</p>`}
+      ${desc ? `<p class="resource-lead">${esc(desc)}</p>` : ''}
     </header>
-    <div class="resource-body">
-      <main class="resource-main">
-        <div class="resource-main-bar">
-          <div class="resource-tabs"><button type="button" class="${reading ? 'on' : ''}" data-lib-mode="doc">文档</button><button type="button" class="${reading ? '' : 'on'}" data-lib-mode="source">源码</button></div>
-          ${!reading && target ? `<button class="btn btn-ghost btn-small" type="button" data-lib-edit>${editing ? '取消编辑' : '编辑'}</button>` : ''}
+    <div class="resource-layout">
+      <section class="resource-stage">
+        <div class="stage-bar">
+          <div class="stage-file"><span class="mono">${esc(target || '没有文件')}</span><span class="stage-role">${esc(fileRole(target))}</span></div>
+          <div class="stage-tools">
+            ${isMarkdown ? `<div class="stage-modes"><button type="button" class="${sourceView ? '' : 'on'}" data-lib-mode="preview">预览</button><button type="button" class="${sourceView ? 'on' : ''}" data-lib-mode="source">源码</button></div>` : ''}
+            ${target ? `<button class="stage-edit" type="button" data-lib-edit>${editing ? '取消编辑' : '编辑'}</button>` : ''}
+          </div>
         </div>
-        ${reading
-          ? `${when ? `<section class="resource-when"><h2>什么时候用</h2><p>${esc(when[1].trim())}</p></section>` : ''}
-             <article class="resource-doc">${isMarkdown ? mdRender(body) : `<pre>${esc(text || '')}</pre>`}</article>`
-          : (editing
-            ? `<textarea id="lib-edit-text" class="input lib-edit" spellcheck="false">${esc(text)}</textarea><div class="row"><button class="btn btn-primary btn-small" type="button" data-lib-save>保存文件</button></div>`
-            : `<pre class="resource-source">${esc(text || '（空文件）')}</pre>`)}
-      </main>
-      <aside class="resource-side">
-        <div class="resource-side-block">
-          <div class="resource-side-head">文件</div>
-          ${files.map((f) => `<button type="button" class="resource-file ${f === selected ? 'on' : ''}" data-lib-file="${esc(f)}"><span class="file-name">${esc(f)}</span><span class="file-role">${esc(fileRole(f))}</span></button>`).join('')}
+        <div class="stage-body">
+          ${command ? `<div class="stage-facts">
+            <div><span>命令</span><b class="mono">${esc(command.name)}</b></div>
+            <div><span>入口</span><b class="mono">${esc(target)}</b></div>
+            <div><span>文件</span><b>${files.length}</b></div>
+          </div>` : ''}
+          ${stage}
         </div>
-        <div class="resource-side-block">
-          <div class="resource-side-head">来源</div>
-          <div class="resource-path mono" title="${esc(source)}">${esc(source)}</div>
-          ${item.addedAt ? `<div class="resource-side-head">导入</div><div class="resource-path">${esc(String(item.addedAt).slice(0, 10))}</div>` : ''}
+        ${files.length ? `<div class="stage-foot"><span>${files.length} 个文件</span>${entry ? `<span>入口 ${esc(entry)}</span>` : ''}</div>` : ''}
+      </section>
+      <aside class="resource-rail">
+        <div class="rail-block">
+          <div class="rail-head">来源</div>
+          <div class="rail-value mono" title="${esc(source)}">${esc(source)}</div>
+          ${item.addedAt ? `<div class="rail-head">导入</div><div class="rail-value">${esc(String(item.addedAt).slice(0, 10))}</div>` : ''}
         </div>
-        <div class="resource-side-block">
-          <div class="resource-side-head">在用的包</div>
-          ${used.length ? `<div class="use-list">${used.map((u) => `<button class="use-chip" type="button" data-open-pack="${esc(u.name)}">${esc(u.title)}</button>`).join('')}</div>` : '<div class="resource-path">还没有被包使用</div>'}
+        <div class="rail-block">
+          <div class="rail-head">在用的包</div>
+          ${used.length ? `<div class="use-list">${used.map((u) => `<button class="use-chip" type="button" data-open-pack="${esc(u.name)}">${esc(u.title)}</button>`).join('')}</div>` : '<div class="rail-value">还没有被包使用</div>'}
         </div>
       </aside>
     </div>
+    ${files.length ? `<section class="resource-files">
+      <div class="files-head"><h2>文件构成</h2><span>${files.length} 个文件</span></div>
+      <div class="files-grid">
+        ${files.map((f) => `<button type="button" class="file-card ${f === target ? 'on' : ''}" data-lib-file="${esc(f)}">
+          <span class="file-card-name mono">${esc(f)}</span>
+          <span class="file-card-role">${esc(fileRole(f) || '文件')}</span>
+        </button>`).join('')}
+      </div>
+    </section>` : ''}
   </div>`;
 }
 
@@ -543,17 +567,24 @@ async function openLibraryItem(kind, id, path) {
   const item = { ...entry.data.item, files: entry.data.files || [] };
   const files = orderedFiles(item);
   const target = path || files[0] || '';
-  const docFile = files.find((f) => /\.md$/i.test(f)) || '';
   const read = async (file) => {
     if (!file) return '';
     const res = await api(`/api/library/file?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}&path=${encodeURIComponent(file)}`);
     return res.data.ok ? res.data.text : '';
   };
   const text = await read(target);
-  const docText = docFile && docFile !== target ? await read(docFile) : text;
-  const view = path ? (/\.md$/i.test(path) ? 'doc' : 'source') : 'doc';
+  const readmeFile = files.find((f) => /^readme\.md$/i.test(f)) || '';
+  const readmeText = readmeFile && readmeFile !== target ? await read(readmeFile) : '';
+  let command = null;
+  if (item.kind === 'command' && files.includes('package.json')) {
+    try {
+      const pkg = JSON.parse(await read('package.json'));
+      const bin = pkg.bin && typeof pkg.bin === 'object' ? Object.keys(pkg.bin)[0] : '';
+      command = { name: bin || pkg.name || item.id, run: bin && pkg.bin ? pkg.bin[bin] : '' };
+    } catch { /* 没有可读的 package.json 就不展示命令信息 */ }
+  }
   const prev = S.libItem ? `${S.libItem.kind}:${S.libItem.id}` : '';
-  S.libItem = { kind, id, item, target, text, docFile, docText, editing: false, view };
+  S.libItem = { kind, id, item, target, text, command, readmeFile, readmeText, editing: false, view: 'preview' };
   S.page = 'resource';
   if (S.routeReady && prev !== `${kind}:${id}`) history.pushState(null, '', currentRoute());
   render();
