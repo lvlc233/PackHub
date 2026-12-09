@@ -443,25 +443,35 @@ function libraryCards() {
         </div>
       </div>
     </article>`;
-  }).join('')}</div>`;
+  }).join('')}
+    <article class="library-card library-add-card">
+      <button type="button" data-lib-add-open><span>+</span>添加资源</button>
+      <p>本机文件夹、npm 包、GitHub 仓库</p>
+    </article>
+  </div>`;
 }
 
 function libraryPage() {
   const entry = S.fromHome;
   const counts = (S.library || []).reduce((acc, i) => { acc[i.kind] = (acc[i.kind] || 0) + 1; return acc; }, {});
   const filters = [['all', '全部', (S.library || []).length], ...Object.entries(LIB_KINDS).map(([k, label]) => [k, label, counts[k] || 0])];
+  const usedPacks = new Set((S.library || []).flatMap((i) => i.usedBy || [])).size;
   return `<div class="library-page">
-    ${entry ? '<div class="entry-back"><button class="btn btn-ghost btn-small" type="button" data-home>← 起点</button></div>' : ''}
-    <header class="library-head">
-      <div><h1>资源库</h1><p class="tagline">${entry ? '这台机器上能拿到的资源。' : '这个包能用的资源，和这台机器上所有的资源。'}</p></div>
-      <button class="btn btn-primary" type="button" data-lib-add-open>添加资源</button>
-    </header>
-    ${entry ? '' : `<section class="library-pack"><span class="library-pack-label">当前包</span><div class="library-pack-row">${S.parts.length ? S.parts.map((p) => `<span class="library-pack-item">${esc(p.id)}<i>${LIB_KINDS[p.kind] || p.kind}</i></span>`).join('') : '<span class="library-pack-empty">还没有资源</span>'}</div></section>`}
-    <div class="library-tools">
-      <input id="import-search" class="input" type="search" placeholder="搜资源或来源" value="${esc(S.importQuery)}" />
-      <div class="library-filters">${filters.map(([k, label, n]) => `<button type="button" class="${S.libFilter === k ? 'on' : ''}" data-lib-filter="${k}">${label}<span>${n}</span></button>`).join('')}</div>
-    </div>
-    ${libraryCards()}
+    <aside class="library-rail">
+      <h1>资源库</h1>
+      <p class="tagline">${entry ? '这台机器上能拿到的资源。' : '这个包能用的资源，和这台机器上所有的资源。'}</p>
+      <button class="btn btn-primary library-add" type="button" data-lib-add-open>添加资源</button>
+      <nav class="library-filters">${filters.map(([k, label, n]) => `<button type="button" class="${S.libFilter === k ? 'on' : ''}" data-lib-filter="${k}"><span class="filter-label">${label}</span><span class="filter-count">${n}</span></button>`).join('')}</nav>
+      <div class="library-rail-meta">${(S.library || []).length} 个资源<br />${usedPacks} 个包在用</div>
+    </aside>
+    <main class="library-main">
+      ${entry ? '' : `<div class="library-pack"><span class="library-pack-label">当前包</span><div class="library-pack-row">${S.parts.length ? S.parts.map((p) => `<span class="library-pack-item">${esc(p.id)}<i>${LIB_KINDS[p.kind] || p.kind}</i></span>`).join('') : '<span class="library-pack-empty">还没有资源</span>'}</div></div>`}
+      <div class="library-tools">
+        <input id="import-search" class="input" type="search" placeholder="搜资源或来源" value="${esc(S.importQuery)}" />
+        <span class="library-count">${libraryItems().length} 个</span>
+      </div>
+      ${libraryCards()}
+    </main>
   </div>`;
 }
 function versionsPage() {
