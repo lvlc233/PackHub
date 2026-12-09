@@ -487,7 +487,6 @@ function resourceView() {
   const kindLabel = LIB_KINDS[item.kind] || item.kind;
   const used = (item.usedBy || []).filter(Boolean);
   const source = item.source && item.source !== '资源库' ? item.source : (item.path || '本机');
-  const backLabel = S.libReturn === 'pack' ? '← 包' : '← 资源库';
   const desc = String(item.description || '').trim();
   const readmeText = S.libItem.readmeText || '';
   let readmeBody = String(readmeText).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
@@ -499,7 +498,6 @@ function resourceView() {
   return `<div class="resource-page">
     <header class="resource-head">
       <div class="resource-kicker">
-        <button class="resource-back" type="button" data-lib-back>${backLabel}</button>
         <span class="resource-kind">${esc(kindLabel)}</span>
       </div>
       <div class="resource-title-row">
@@ -851,7 +849,17 @@ function renderStatus() {
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.originOn ? 'on' : ''}" type="button" data-origin>${S.originOn ? '回到编辑' : '原件'}</button>` : ''}
       ${overlay ? `<button class="btn btn-ghost btn-small ${S.compareOn ? 'on' : ''}" type="button" data-compare>${S.compareOn ? '回到编辑' : '对比'}</button>` : ''}
       ${part && part.kind === 'doc' ? `<select class="role-select" data-part-role="${esc(part.id)}" title="这个资料的用法"><option value="knowledge" ${part.role !== 'prompt' ? 'selected' : ''}>知识</option><option value="prompt" ${part.role === 'prompt' ? 'selected' : ''}>提示词</option></select>` : ''}`;
-  } else if (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) {
+  } else if (S.page === 'resource' && S.libItem) {
+    const kindLabel = LIB_KINDS[S.libItem.item.kind] || S.libItem.item.kind;
+    const packCrumb = S.libReturn === 'pack' && S.pack;
+    main.innerHTML = `<nav class="crumbs">
+      ${packCrumb
+        ? `<button type="button" data-crumb="pack">${esc(S.pack.title || S.pack.name)}</button><span class="crumb-sep">/</span><button type="button" data-crumb="resources">资源</button>`
+        : '<button type="button" data-crumb="library">资源库</button>'}
+      <span class="crumb-sep">/</span><span class="crumb-kind">${esc(kindLabel)}</span>
+      <span class="crumb-sep">/</span><strong class="crumb-now">${esc(S.libItem.item.id)}</strong>
+    </nav>`;
+  } else if (S.page === 'home' || (S.page === 'library' && S.fromHome)) {
     main.innerHTML = '<strong id="pack-title">Pack Studio</strong>';
   } else {
     main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong>
@@ -1512,10 +1520,14 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     if (failed.length) toast(failed.slice(0, 2).join('；'), true);
     return;
   }
-  if (event.target.closest('[data-lib-back]')) {
+  const crumb = event.target.closest('[data-crumb]');
+  if (crumb) {
     S.libItem = null;
-    if (S.libReturn === 'pack') {
+    if (crumb.dataset.crumb === 'pack') {
       S.page = 'edit';
+      S.fromHome = false;
+    } else if (crumb.dataset.crumb === 'resources') {
+      S.page = 'library';
       S.fromHome = false;
     } else {
       S.page = 'library';

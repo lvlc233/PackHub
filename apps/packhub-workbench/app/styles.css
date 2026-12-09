@@ -798,8 +798,12 @@ body.resource-mode .canvas-body { height: 100%; }
 .resource-page { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .resource-head { display: grid; gap: 10px; padding: 28px 48px 22px; border-bottom: 1px solid var(--hairline); }
 .resource-kicker { display: flex; align-items: center; gap: 10px; }
-.resource-back { border: 0; background: transparent; color: var(--ink-3); font-size: 12px; cursor: pointer; padding: 0; }
-.resource-back:hover { color: var(--ink); }
+.crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.crumbs button { border: 0; background: transparent; padding: 0; font-size: 13px; color: var(--ink-3); cursor: pointer; }
+.crumbs button:hover { color: var(--ink); }
+.crumb-sep { color: var(--ink-4); font-size: 12px; }
+.crumb-kind { font-size: 13px; color: var(--ink-3); }
+.crumb-now { font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resource-kind { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
 .resource-title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
 .resource-title-row h1 { margin: 0; font-size: 40px; line-height: 1.05; letter-spacing: -.04em; font-weight: 640; }
