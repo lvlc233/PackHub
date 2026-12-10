@@ -49,7 +49,6 @@ export {
   type Intent,
   type IntentCheck,
   type IntentCommand,
-  type IntentDataDir,
   type IntentExclude,
   type IntentAdjust,
   type IntentPack,

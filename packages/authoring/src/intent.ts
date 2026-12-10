@@ -6,11 +6,11 @@ import { basename, resolve } from 'node:path';
 import { LineCounter, isMap, parseDocument, type Document } from 'yaml';
 import { AUTHOR_API_VERSION, PART_KINDS } from './types.ts';
 import type {
-  Intent, IntentCheck, IntentCommand, IntentDataDir, IntentAdjust, IntentPart, IntentPack,
+  Intent, IntentCheck, IntentCommand, IntentAdjust, IntentPart, IntentPack,
 } from './types.ts';
 import { IssueList } from './errors.ts';
 
-const TOP_KEYS = new Set(['apiVersion', 'pack', 'about', 'adjust', 'parts', 'data', 'checks']);
+const TOP_KEYS = new Set(['apiVersion', 'pack', 'about', 'adjust', 'parts', 'checks']);
 const PACK_KEYS = new Set([
   'name', 'version', 'title', 'description', 'license', 'visibility', 'keywords', 'authors', 'homepage',
 ]);
@@ -222,48 +222,6 @@ function validate(doc: Document.Parsed, file: string, raw: string, lc: LineCount
     }
   }
 
-  if (data.data !== undefined) {
-    if (!Array.isArray(data.data)) {
-      issues.error({ code: 'shape', file, line: lineOf('data'), field: 'data', message: 'data 要是数组' });
-    } else {
-      const seen = new Set<string>();
-      data.data.forEach((raw, i) => {
-        const dir = isObject(raw) ? raw : undefined;
-        if (!dir) {
-          issues.error({ code: 'shape', file, line: lineOf(`data.${i}`), field: `data[${i}]`, message: '一条 data 要是对象：{ id, path?, retain? }' });
-          return;
-        }
-        for (const key of Object.keys(dir)) {
-          if (!['id', 'path', 'retain', 'description'].includes(key)) {
-            issues.error({ code: 'shape', file, line: lineOf(`data.${i}.${key}`), field: key, message: `不认识的字段：${key}` });
-          }
-        }
-        if (typeof dir.id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(dir.id)) {
-          issues.error({ code: 'shape', file, line: lineOf(`data.${i}.id`), field: `data[${i}].id`, message: 'data 的 id 只能用小写字母、数字、-' });
-        } else if (seen.has(dir.id)) {
-          issues.error({ code: 'shape', file, line: lineOf(`data.${i}.id`), field: `data[${i}].id`, message: `data id 重复：${dir.id}` });
-        } else {
-          seen.add(dir.id);
-        }
-        if (dir.path !== undefined) {
-          if (typeof dir.path !== 'string') {
-            issues.error({ code: 'shape', file, line: lineOf(`data.${i}.path`), field: `data[${i}].path`, message: 'data 的 path 要写文本' });
-          } else {
-            const path = dir.path;
-            if (path.startsWith('/') || /^[A-Za-z]:/.test(path) || path.split(/[\\/]/).includes('..')) {
-              issues.error({ code: 'shape', file, line: lineOf(`data.${i}.path`), field: `data[${i}].path`, message: 'data 的 path 要是相对安装根的路径（不能绝对、不能 ..）' });
-            }
-          }
-        }
-        if (dir.description !== undefined && typeof dir.description !== 'string') {
-          issues.error({ code: 'shape', file, line: lineOf(`data.${i}.description`), field: `data[${i}].description`, message: 'data 的 description 要写文本' });
-        }
-        if (dir.retain !== undefined && dir.retain !== 'keep' && dir.retain !== 'remove') {
-          issues.error({ code: 'shape', file, line: lineOf(`data.${i}.retain`), field: `data[${i}].retain`, message: 'retain 只能是 keep 或 remove' });
-        }
-      });
-    }
-  }
   return { intent: toIntent(data), issues, line: lineOf, raw };
 }
 
@@ -612,7 +570,6 @@ function toIntent(data: Record<string, unknown>): Intent {
     parts: Array.isArray(data.parts)
       ? (data.parts.filter(isObject) as unknown as IntentPart[])
       : [],
-    ...(Array.isArray(data.data) ? { data: data.data as IntentDataDir[] } : {}),
     ...(Array.isArray(data.checks) ? { checks: data.checks as IntentCheck[] } : {}),
   };
 }

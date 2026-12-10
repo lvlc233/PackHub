@@ -47,7 +47,7 @@ Pack 里的一条能力声明，它相对于 Agent，而不是相对于整个 ha
 
 Pack 不管理资源之间的依赖：没有 `provides` / `needs` / `optional`，也没有 `wire`。资源按清单顺序独立安装，装不装只由作者的选择决定。
 
-某个资源在运行时需要另一个资源，是资源自身的打包问题；真要做依赖分析，是另一个工具的事，不进入 Pack 格式。Pack 只负责选择、调参、补丁与共享目录（`data`）。
+某个资源在运行时需要另一个资源，是资源自身的打包问题；真要做依赖分析，是另一个工具的事，不进入 Pack 格式。Pack 只负责选择、调参、补丁。
 
 ### 不编码 Workflow（边界）
 
@@ -57,7 +57,7 @@ Pack 不编码运行顺序、固定产物链或循环。把「先 A 再 B 再 C�
 
 ### Intent（意图）
 
-意图是作者的书面声明（`pack.yaml`）：包身份、部件（skill / mcp / doc / command / config）、调整（`adjust`：排除 / 调参 / 补丁）、持久目录（`data`）、检查命令（`checks`）。作者不写宿主路径、不写 v0 字段：路径由编译器按宿主落点生成。
+意图是作者的书面声明（`pack.yaml`）：包身份、部件（skill / mcp / doc / command / config）、调整（`adjust`：排除 / 调参 / 补丁）、检查命令（`checks`）。作者不写宿主路径、不写 v0 字段：路径由编译器按宿主落点生成。
 
 意图编译成 v0 清单与锁，再打包成 `.phub`；它只属于作者层（`packages/authoring`），消费侧（`pal` / kernel / runtime）只认 v0。格式见 [contract.md](contract.md) 的 §1.0。
 

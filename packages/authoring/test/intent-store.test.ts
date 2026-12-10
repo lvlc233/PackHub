@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,16 +41,6 @@ describe('updateIntent', () => {
     const before = readFileSync(join(dir, 'pack.yaml'), 'utf8');
     const result = updateIntent(dir, (intent) => {
       intent.parts = [{ id: 'a', kind: 'doc', from: './a.md', summary: 'x'.repeat(301) }];
-    });
-    expect(result.ok).toBe(false);
-    expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).toBe(before);
-  });
-
-  it('data id 不合法不写盘', () => {
-    const dir = skeleton();
-    const before = readFileSync(join(dir, 'pack.yaml'), 'utf8');
-    const result = updateIntent(dir, (intent) => {
-      intent.data = [{ id: '共享' }];
     });
     expect(result.ok).toBe(false);
     expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).toBe(before);

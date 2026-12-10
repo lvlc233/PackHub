@@ -10,7 +10,6 @@ import type {
   ModifySpec,
   PatchSpec,
   ResourceSpec,
-  StateDirSpec,
   TuneSpec,
   VerifyCheck,
 } from '@packhub/kernel';
@@ -466,13 +465,6 @@ function toManifest(
     verify.push({ type: 'command', run });
   }
 
-  const state: StateDirSpec[] | undefined = intent.data?.map((d) => ({
-    id: d.id,
-    ...(d.path ? { path: d.path } : {}),
-    ...(d.retain ? { retain: d.retain } : {}),
-    ...(d.description ? { description: d.description } : {}),
-  }));
-
   const adjustSpec: AdjustSpec = {
     ...(adjust.excludeSpecs.length > 0 ? { exclude: adjust.excludeSpecs } : {}),
     ...(adjust.tuneSpecs.length > 0 ? { tune: adjust.tuneSpecs } : {}),
@@ -497,7 +489,6 @@ function toManifest(
     resources,
     ...(hasAdjust ? { adjust: adjustSpec } : {}),
     ...(adjust.modify.length > 0 ? { modify: adjust.modify } : {}),
-    ...(state && state.length > 0 ? { state } : {}),
     ...(verify.length > 0 ? { verify } : {}),
   } as Manifest;
 }

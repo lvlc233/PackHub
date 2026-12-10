@@ -34,14 +34,13 @@ describe('id 推导与冲突', () => {
   });
 });
 
-describe('about 与 data', () => {
-  it('about 编译成 metadata.description，data 编译成 state', () => {
+describe('about', () => {
+  it('about 编译成 metadata.description', () => {
     const { compiled } = compile(
-      header(`about: 这个包做什么\nparts:\n  - kind: doc\n    from: ./docs/rubric.md\ndata:\n  - id: memory\n    retain: keep\n`),
+      header(`about: 这个包做什么\nparts:\n  - kind: doc\n    from: ./docs/rubric.md\n`),
     );
     expect(compiled.issues.errors).toEqual([]);
     expect(compiled.manifest!.metadata.description).toBe('这个包做什么');
-    expect(compiled.manifest!.state).toEqual([{ id: 'memory', retain: 'keep' }]);
   });
 });
 
@@ -65,7 +64,7 @@ describe('远程与 transport', () => {
   });
 });
 
-describe('G2 回填：about 模板、data 校验、元数据上限', () => {
+describe('G2 回填：about 模板、元数据上限', () => {
   it('about 内联文本里的 {{parts.*}} 会被替换', () => {
     const { loaded, compiled } = compile(
       header(`about: 资料在 {{parts.rubric.file}}\nparts:\n  - id: rubric\n    kind: doc\n    from: ./docs/rubric.md\n`),
@@ -79,16 +78,6 @@ describe('G2 回填：about 模板、data 校验、元数据上限', () => {
       header(`about: "{{parts.nope.dir}}"\nparts:\n  - kind: doc\n    from: ./docs/rubric.md\n`),
     );
     expect([...loaded.issues.errors, ...compiled.issues.errors].some((i) => i.field === 'about' && i.code === 'about')).toBe(true);
-  });
-
-  it('data 的未知键 / 绝对路径 / 非法 retain 都报错', () => {
-    const { loaded, compiled } = compile(
-      header(`parts:\n  - kind: doc\n    from: ./docs/rubric.md\ndata:\n  - id: mem\n    bogus: 1\n    path: /abs\n    retain: maybe\n`),
-    );
-    const fields = [...loaded.issues.errors, ...compiled.issues.errors].map((i) => i.field);
-    expect(fields).toContain('bogus');
-    expect(fields).toContain('data[0].path');
-    expect(fields).toContain('data[0].retain');
   });
 
   it('env / commands 参数里的模板在意图层报错', () => {

@@ -5,7 +5,7 @@
 'use strict';
 
 const S = {
-  pack: null, nodes: [], remotes: [], parts: [], edits: [], adjust: {}, data: [], built: null,
+  pack: null, nodes: [], remotes: [], parts: [], edits: [], adjust: {}, built: null,
   preview: { content: '', files: [] }, issues: [], authorNotes: '',
   open: null,    // {type:'part'|'plain', id?, path?}
   text: '', origin: '', draft: null, tab: 'edit', originOpen: false, saveError: '', lastFile: null,
@@ -1103,10 +1103,6 @@ function packSimpleView() {
     ? `${exclusions}${tunes}${patches}`
     : '<div class="pw-muted">还没有调整。排除、调参、补丁都会记在这里。</div>';
 
-  const dataRows = S.data.length
-    ? S.data.map((item) => `<div class="pw-data-row"><code>${esc(item.id)}</code><span>${esc(item.path || '.packhub/state/' + item.id)}</span><span class="pw-muted">${item.retain === 'remove' ? '卸载删除' : '卸载保留'}</span><button type="button" class="pw-link" data-remove-data="${esc(item.id)}">移除</button></div>`).join('')
-    : '<div class="pw-muted">还没有共享目录。技能要交换结果时，在这里加一个。</div>';
-
   return `<div class="pw">
     <header class="pw-head">
       <div class="pw-head-main">
@@ -1132,16 +1128,6 @@ function packSimpleView() {
         <section class="pw-panel">
           <div class="pw-panel-head"><h2>调整</h2><span class="pw-muted">排除 ${(S.adjust.exclude || []).length} · 调参 ${(S.adjust.tune || []).length} · 补丁 ${(S.adjust.patch || []).length}</span></div>
           <div class="pw-adjust">${adjustLines}</div>
-        </section>
-        <section class="pw-panel">
-          <div class="pw-panel-head"><h2>数据目录</h2><span class="pw-muted">实例里的共享位置</span></div>
-          <div class="pw-data">${dataRows}</div>
-          <div class="pw-data-form">
-            <input class="input" id="data-id" placeholder="id，例如 work" />
-            <input class="input" id="data-path" placeholder="path，例如 workspace" />
-            <input class="input" id="data-desc" placeholder="说明，可选" />
-            <button class="btn btn-ghost btn-small" type="button" data-add-data>添加目录</button>
-          </div>
         </section>
       </main>
       <aside class="pw-side">${inspector}</aside>
@@ -1345,7 +1331,6 @@ async function refresh(notice) {
   if (!S.selectedPart || !S.parts.some((p) => p.id === S.selectedPart)) S.selectedPart = S.parts[0]?.id || '';
   S.edits = data.edits || [];
   S.adjust = data.adjust || {};
-  S.data = data.data || [];
   S.built = data.built;
   S.dirty = !!data.dirty;
   S.preview = data.preview || { content: '', files: [] };
@@ -2008,22 +1993,6 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (tuneRemove) {
     const { data } = await api('/api/tune', { method: 'POST', body: JSON.stringify({ part: tuneRemove.dataset.tuneRemove, remove: true }) });
     await refresh(data.ok ? '已清除调参' : (data.issues?.[0]?.message || '保存失败'));
-    return;
-  }
-  const addData = event.target.closest('[data-add-data]');
-  if (addData) {
-    const id = document.querySelector('#data-id')?.value?.trim() || '';
-    const path = document.querySelector('#data-path')?.value?.trim() || '';
-    const description = document.querySelector('#data-desc')?.value?.trim() || '';
-    if (!id) { toast('目录要写 id', true); return; }
-    const { data } = await api('/api/data', { method: 'POST', body: JSON.stringify({ id, path, description }) });
-    await refresh(data.ok ? `已添加目录 ${id}` : (data.issues?.[0]?.message || '保存失败'));
-    return;
-  }
-  const removeData = event.target.closest('[data-remove-data]');
-  if (removeData) {
-    const { data } = await api('/api/data', { method: 'POST', body: JSON.stringify({ id: removeData.dataset.removeData, remove: true }) });
-    await refresh(data.ok ? '已移除目录' : (data.issues?.[0]?.message || '保存失败'));
     return;
   }
   const openPatch = event.target.closest('[data-open-patch]');

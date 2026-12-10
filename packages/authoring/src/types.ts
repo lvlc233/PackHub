@@ -89,13 +89,6 @@ export interface IntentCheck {
   run: string[];
 }
 
-export interface IntentDataDir {
-  id: string;
-  path?: string;
-  retain?: 'keep' | 'remove';
-  description?: string;
-}
-
 export interface Intent {
   apiVersion: typeof AUTHOR_API_VERSION;
   pack: IntentPack;
@@ -103,7 +96,6 @@ export interface Intent {
   /** 整合层：对材料做的选择、调参与补丁 */
   adjust?: IntentAdjust;
   parts: IntentPart[];
-  data?: IntentDataDir[];
   checks?: IntentCheck[];
 }
 

@@ -102,7 +102,7 @@ dsh 的 web 模式 argv 形状固定为 `--profile <名字> [--patch <文件>] -
 
 ## 1.0 作者意图（`packhub.dev/author/v0`）
 
-作者写 `pack.yaml`，形状在 `packages/authoring/src/types.ts`，加载与校验在 `src/intent.ts`。顶层字段：`apiVersion` / `pack` / `about` / `adjust` / `parts` / `data` / `checks`。
+作者写 `pack.yaml`，形状在 `packages/authoring/src/types.ts`，加载与校验在 `src/intent.ts`。顶层字段：`apiVersion` / `pack` / `about` / `adjust` / `parts` / `checks`。
 
 ```yaml
 apiVersion: packhub.dev/author/v0

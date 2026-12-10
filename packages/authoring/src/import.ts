@@ -87,14 +87,7 @@ export function importV0(dir: string, opts: { write?: boolean; to?: string } = {
     ...(adjust && Object.keys(adjust).length > 0 ? { adjust } : {}),
     parts,
     ...(manifest.state && manifest.state.length > 0
-      ? {
-          data: manifest.state.map((dir) => ({
-            id: dir.id,
-            ...(dir.path ? { path: dir.path } : {}),
-            ...(dir.retain ? { retain: dir.retain } : {}),
-            ...(dir.description ? { description: dir.description } : {}),
-          })),
-        }
+      ? (differences.push('state：作者面不再声明持久目录，导入后忽略'), {})
       : {}),
     ...(checks.length > 0 ? { checks } : {}),
   };
