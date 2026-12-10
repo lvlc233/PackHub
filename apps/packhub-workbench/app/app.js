@@ -1074,15 +1074,10 @@ function packSimpleView() {
     const patches = patchesFor(part.id);
     const tune = tuneFor(part.id);
     return `<div class="pw-row${isExcluded ? ' is-excluded' : ''}${S.selectedPart === part.id ? ' is-selected' : ''}" data-select-part="${esc(part.id)}" tabindex="0" role="button">
-      <button class="pw-entry${entryActive ? ' on' : ''}" type="button" data-entry-part="${esc(part.id)}" title="${part.entry ? (isExcluded ? '入口资源已被排除，不会生效' : '取消入口') : '设为入口'}" aria-label="${part.entry ? '取消入口' : '设为入口'}">${part.entry ? '★' : '☆'}</button>
+      <span class="pw-entry${entryActive ? ' on' : ''}" title="${part.entry ? (isExcluded ? '入口资源已被排除，不会生效' : '入口') : '未设入口'}" aria-label="${part.entry ? '入口' : '未设入口'}">${part.entry ? '★' : '☆'}</span>
       <div class="pw-row-main">
         <div class="pw-row-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${part.entry && isExcluded ? '<span class="pw-tag is-danger">入口失效</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
         <div class="pw-row-note">${esc(part.note || '没有说明')}</div>
-      </div>
-      <div class="pw-row-actions">
-        <button type="button" data-res-edit="${esc(part.id)}">编辑</button>
-        <button type="button" data-exclude-part="${esc(part.id)}" title="${isExcluded ? '重新装回这个资源' : '不装这个资源，但保留在包里'}">${isExcluded ? '取消排除' : '排除'}</button>
-        <button type="button" class="is-danger" data-res-remove="${esc(part.id)}" title="从包里删掉这一条，文件仍留在磁盘">移除</button>
       </div>
     </div>`;
   }).join('');
@@ -1095,6 +1090,7 @@ function packSimpleView() {
     <div class="pw-field"><label>来源</label><code>${esc(selected.from)}</code></div>
     <div class="pw-field"><label for="note-input">说明（会进 agent 视角）</label><input id="note-input" class="input" data-note-input="${esc(selected.id)}" value="${esc(selected.note || '')}" placeholder="读什么 → 写什么" /></div>
     <div class="pw-inline">
+      <button class="btn btn-ghost btn-small" type="button" data-res-edit="${esc(selected.id)}">打开源文件</button>
       <button class="btn btn-ghost btn-small" type="button" data-entry-part="${esc(selected.id)}">${selected.entry ? '取消入口' : '设为入口'}</button>
       <button class="btn btn-ghost btn-small" type="button" data-exclude-part="${esc(selected.id)}" title="${selectedExcluded ? '重新装回这个资源' : '不装这个资源，但保留在包里'}">${selectedExcluded ? '取消排除' : '排除'}</button>
       <button class="btn btn-ghost btn-small" type="button" data-res-remove="${esc(selected.id)}" title="从包里删掉这一条，文件仍留在磁盘">从包中移除</button>
@@ -1129,7 +1125,7 @@ function packSimpleView() {
       </div>
     </header>
     ${S.runway ? `<div class="pw-result"><strong>${esc(S.runway.title)}</strong>${S.runway.lines.map((line) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
-    ${S.issues.length ? `<div class="pw-result is-error">${S.issues.map((issue) => `<div>${esc(issue.message || issue.code)}</div>`).join('')}</div>` : ''}
+    ${S.issues.length ? `<div class="pw-result is-error">${S.issues.map((issue) => `<div>${esc(issue.message || issue.code)}</div>`).join('')}<button class="pw-link" type="button" data-open-manifest>打开 pack.yaml</button></div>` : ''}
     <div class="pw-grid">
       <main class="pw-main">
         <section class="pw-panel">
@@ -1812,10 +1808,12 @@ return;
     }
     if (node.partId) {
 const part = partOf(node.partId);
-const base = part && part.from.startsWith('./') ? part.from.slice(2) : '';
-const rel = part && isDirPart(part) && path.startsWith(base + '/') ? path.slice(base.length + 1) : '';
-await openPartFile(node.partId, rel);
-return;
+if (part) {
+  const base = part.from.startsWith('./') ? part.from.slice(2) : '';
+  const rel = isDirPart(part) && path.startsWith(base + '/') ? path.slice(base.length + 1) : '';
+  await openPartFile(node.partId, rel);
+  return;
+}
     }
     await openPlain(path);
     return;
@@ -1983,7 +1981,12 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
       await refresh(data.ok ? `已取消排除 ${id}` : (data.issues?.[0]?.message || '保存失败'));
       return;
     }
-    openPopover(`<h3>排除 ${esc(id)}？</h3><div class="attr-hint">不装这个资源，文件留在磁盘上。</div><input class="input" id="exclude-reason" placeholder="理由，可选" /><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-exclude-go="${esc(id)}">排除</button></div>`, excludeBtn);
+    const removedCount = patchesFor(id).length;
+    const tuned = !!tuneFor(id);
+    const extra = removedCount || tuned
+      ? `排除会一并移除它的 ${removedCount ? `${removedCount} 条补丁` : ''}${removedCount && tuned ? '和' : ''}${tuned ? '调参' : ''}。`
+      : '';
+    openPopover(`<h3>排除 ${esc(id)}？</h3><div class="attr-hint">不装这个资源，但保留在包里。${extra}</div><input class="input" id="exclude-reason" placeholder="理由，可选" /><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-exclude-go="${esc(id)}">排除</button></div>`, excludeBtn);
     return;
   }
   const excludeGo = event.target.closest('[data-exclude-go]');
@@ -1992,7 +1995,9 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const reason = document.querySelector('#exclude-reason')?.value || '';
     const { data } = await api('/api/exclude', { method: 'POST', body: JSON.stringify({ part: id, reason }) });
     closePopover();
-    await refresh(data.ok ? `已排除 ${id}` : (data.issues?.[0]?.message || '保存失败'));
+    const removed = data.removed || {};
+    const extra = removed.patches || removed.tunes ? `（移除 ${removed.patches || 0} 条补丁、${removed.tunes || 0} 条调参）` : '';
+    await refresh(data.ok ? `已排除 ${id}${extra}` : (data.issues?.[0]?.message || '保存失败'));
     return;
   }
   const tuneSave = event.target.closest('[data-tune-save]');
@@ -2029,6 +2034,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   const openPatch = event.target.closest('[data-open-patch]');
   if (openPatch) { await openPart(openPatch.dataset.openPatch); return; }
+  if (event.target.closest('[data-open-manifest]')) { await openPlain('pack.yaml'); return; }
   const selectRow = event.target.closest('[data-select-part]');
   if (selectRow && !event.target.closest('button')) { S.selectedPart = selectRow.dataset.selectPart; renderCanvas(); return; }
   const resEdit = event.target.closest('[data-res-edit]');

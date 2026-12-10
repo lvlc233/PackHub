@@ -622,23 +622,25 @@ function emptyIntent(): Intent {
 }
 
 function toIntent(data: Record<string, unknown>): Intent {
-  const pack = data.pack as IntentPack;
+  const pack = isObject(data.pack) ? data.pack : {};
   return {
     apiVersion: AUTHOR_API_VERSION,
     pack: {
-      name: pack.name,
-      version: pack.version,
-      ...(pack.title !== undefined ? { title: pack.title } : {}),
-      ...(pack.description !== undefined ? { description: pack.description } : {}),
-      ...(pack.license !== undefined ? { license: pack.license } : {}),
-      ...(pack.visibility !== undefined ? { visibility: pack.visibility } : {}),
-      ...(pack.keywords !== undefined ? { keywords: pack.keywords } : {}),
-      ...(pack.authors !== undefined ? { authors: pack.authors } : {}),
-      ...(pack.homepage !== undefined ? { homepage: pack.homepage } : {}),
+      name: typeof pack.name === 'string' ? pack.name : '',
+      version: typeof pack.version === 'string' ? pack.version : '0.0.0',
+      ...(typeof pack.title === 'string' ? { title: pack.title } : {}),
+      ...(typeof pack.description === 'string' ? { description: pack.description } : {}),
+      ...(typeof pack.license === 'string' ? { license: pack.license } : {}),
+      ...(typeof pack.visibility === 'string' ? { visibility: pack.visibility as IntentPack['visibility'] } : {}),
+      ...(Array.isArray(pack.keywords) ? { keywords: pack.keywords as string[] } : {}),
+      ...(Array.isArray(pack.authors) ? { authors: pack.authors as IntentPack['authors'] } : {}),
+      ...(typeof pack.homepage === 'string' ? { homepage: pack.homepage } : {}),
     },
     ...(typeof data.about === 'string' ? { about: data.about } : {}),
     ...(isObject(data.adjust) ? { adjust: toAdjust(data.adjust) } : {}),
-    parts: (data.parts as IntentPart[] | undefined) ?? [],
+    parts: Array.isArray(data.parts)
+      ? (data.parts.filter(isObject) as unknown as IntentPart[])
+      : [],
     ...(Array.isArray(data.data) ? { data: data.data as IntentDataDir[] } : {}),
     ...(Array.isArray(data.checks) ? { checks: data.checks as IntentCheck[] } : {}),
   };

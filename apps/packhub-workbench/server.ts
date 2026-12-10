@@ -439,7 +439,7 @@ function preview(): Preview {
 function state() {
   const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
   const intent = loaded.intent;
-  const parts = (intent.parts ?? []).map((part) => ({
+  const parts = (intent.parts ?? []).filter((part) => part && typeof part.from === 'string').map((part) => ({
     id: part.id ?? '', kind: part.kind, from: part.from,
     ...(part.role ? { role: part.role } : {}),
     ...(part.entry ? { entry: true } : {}),
@@ -475,7 +475,12 @@ function state() {
       if (value.intentHash) dirty = value.intentHash !== hashText(readFileSync(join(packDir, 'pack.yaml'), 'utf8'));
     } catch { built = null; }
   }
-  const { nodes } = scanTree();
+  const { nodes: rawNodes } = scanTree();
+  // 磁盘上还在、但已经不在 pack.yaml 里的文件：取消它的部件身份，按普通文件打开。
+  const partIds = new Set(parts.map((p) => p.id));
+  const nodes = rawNodes.map((node) => node.partId && !partIds.has(node.partId)
+    ? { ...node, partId: undefined, role: node.type === 'dir' ? 'dir' : 'plain', installs: false }
+    : node);
   return {
     ok: true,
     pack: {
@@ -484,7 +489,7 @@ function state() {
       license: intent.pack.license ?? '', homepage: intent.pack.homepage ?? '', keywords: intent.pack.keywords ?? [],
     },
     parts, edits: intent.adjust?.patch ?? [], adjust: intent.adjust ?? {}, data: intent.data ?? [], built, dirty, preview: preview(), nodes,
-    remotes: (intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
+    remotes: (intent.parts ?? []).filter((p) => typeof p.from === 'string' && !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
     issues: loaded.issues.errors,
   };
 }
@@ -1152,16 +1157,29 @@ const server = createServer(async (req, res) => {
       const part = String(input.part ?? '');
       const excluded = input.exclude !== false;
       const reason = String(input.reason ?? '').trim();
+      let removedPatches = 0;
+      let removedTunes = 0;
       const result = updateIntent(packDir, (intent) => {
         const adjust = intent.adjust ?? {};
         const list = (adjust.exclude ?? []).filter((item) => item.part !== part);
         if (excluded) list.push({ part, ...(reason ? { reason } : {}) });
         if (list.length > 0) adjust.exclude = list;
         else delete adjust.exclude;
+        if (excluded) {
+          // 排除和补丁/调参互斥：留着它们会让下一次编译直接拒绝。
+          const patches = (adjust.patch ?? []).filter((item) => item.part !== part);
+          removedPatches = (adjust.patch ?? []).length - patches.length;
+          if (patches.length > 0) adjust.patch = patches;
+          else delete adjust.patch;
+          const tunes = (adjust.tune ?? []).filter((item) => item.part !== part);
+          removedTunes = (adjust.tune ?? []).length - tunes.length;
+          if (tunes.length > 0) adjust.tune = tunes;
+          else delete adjust.tune;
+        }
         if (Object.keys(adjust).length > 0) intent.adjust = adjust;
         else delete intent.adjust;
       });
-      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues, removed: { patches: removedPatches, tunes: removedTunes } });
       return;
     }
     if (url.pathname === '/api/tune' && req.method === 'POST') {

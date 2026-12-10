@@ -1,4 +1,4 @@
-﻿/* PackHub 工作台 · 设计系统 v3
+/* PackHub 工作台 · 设计系统 v3
  * 一个对象：包。包页是常驻画布；资源在包页里就地展开；关系面板只在需要时出现。
  * 颜色只做一件事：主行动=墨色，状态=绿点/绿字，选中=中性底，焦点=蓝环。
  */
@@ -1127,10 +1127,9 @@ body.pack-mode .canvas { padding: 0; overflow: auto; }
 .pw-row.is-selected { background: var(--select); box-shadow: inset 3px 0 0 var(--ink); }
 .pw-row.is-excluded .pw-row-title strong, .pw-row.is-excluded .pw-row-note { color: var(--ink-4); text-decoration: line-through; }
 .pw-entry {
-  flex: none; width: 26px; height: 26px; border: 1px solid transparent; border-radius: 50%;
-  background: transparent; color: var(--ink-4); font-size: 16px; line-height: 1; cursor: pointer;
+  flex: none; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--ink-4); font-size: 16px; line-height: 1; cursor: default;
 }
-.pw-entry:hover { background: var(--chrome-2); color: var(--ink-2); }
 .pw-entry.on { color: var(--warn); }
 .pw-row-main { flex: 1; min-width: 0; }
 .pw-row-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

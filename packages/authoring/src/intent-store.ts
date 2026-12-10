@@ -4,7 +4,7 @@ import { existsSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { stringify as stringifyYaml } from 'yaml';
 import { compileIntent } from './compile.ts';
-import { loadIntentFile } from './intent.ts';
+import { loadIntentFile, parseIntent } from './intent.ts';
 import type { AuthorIssue } from './errors.ts';
 import type { Intent } from './types.ts';
 
@@ -29,6 +29,10 @@ export function updateIntent(dir: string, mutate: (intent: Intent) => void): Upd
   const compiled = compileIntent(intent, { dir, mode: 'check', line: () => 1 });
   if (!compiled.issues.ok) return { ok: false, issues: compiled.issues.errors };
   const text = stringifyYaml(intent as unknown as Record<string, unknown>, { lineWidth: 0 });
+  // compileIntent 只看语义；note 长度、data id 正则、path 越界这类结构规则在 parseIntent 里。
+  // 先按最终要写入的文本再解析一次，避免把 loadIntentFile 判死的状态写进 pack.yaml。
+  const reparsed = parseIntent(text, 'pack.yaml');
+  if (reparsed.issues.errors.length > 0) return { ok: false, issues: reparsed.issues.errors };
   const tmp = join(dirname(file), `pack.yaml.tmp-${process.pid}`);
   writeFileSync(tmp, text, 'utf8');
   renameSync(tmp, file);
