@@ -21,7 +21,11 @@ const created = spawnSync(process.execPath, ['--experimental-strip-types', '--no
 check('new 建包', created.status === 0, created.stderr);
 writeFileSync(join(packDir, 'pack.yaml'), readFileSync(join(packDir, 'pack.yaml'), 'utf8').replace('visibility: private', 'visibility: public'), 'utf8');
 
-const server = spawn(process.execPath, ['scripts/workbench.mjs', packDir], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn(process.execPath, ['scripts/workbench.mjs', packDir], {
+  cwd: root,
+  env: { ...process.env, PACKHUB_STUDIO_STATE: join(work, 'studio.json') },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
 let url = '';
 await new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error('服务 25s 内没起来')), 25000);
@@ -114,6 +118,10 @@ result = await call('GET', '/api/state');
 check('删除后 state 报缺', result.data.ok === false && result.data.code === 'pack-missing');
 result = await call('GET', '/api/packs');
 check('最近列表不再有它', !result.data.packs.some((p) => p.dir === packDir) && result.data.current === '');
+
+result = await call('POST', '/api/packs/create', {});
+check('一键新建（不问名字）', result.status === 200 && String(result.data.name).endsWith('/untitled-1'), JSON.stringify(result.data));
+check('新建目录存在', existsSync(result.data.dir));
 
 server.kill();
 rmSync(work, { recursive: true, force: true });

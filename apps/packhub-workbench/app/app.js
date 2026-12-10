@@ -679,33 +679,57 @@ function focusSheet() { setTimeout(() => document.querySelector('#sheet-panel bu
 async function openPacksSheet() {
   const { data } = await api('/api/packs');
   const packs = data.packs || [];
+  const existing = packs.filter((p) => p.exists);
+  const missing = packs.filter((p) => !p.exists);
   S.sheetOpen = true;
   const sheet = document.querySelector('#sheet');
   sheet.hidden = false;
   document.querySelector('#sheet-panel').innerHTML = `<div class="packs-view">
-    <div class="packs-head"><h2>切换包</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
-    <div class="pack-list">${packs.map((p) => `<div class="pack-row-wrap">
+    <div class="packs-head"><h2>打开包</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
+    <div class="pack-list">${existing.map((p) => `<div class="pack-row-wrap">
       <button type="button" class="pack-row ${p.dir === data.current ? 'on' : ''}" data-pack-open="${esc(p.dir)}">
         <span class="pack-title">${esc(p.title || p.name || '（读不到）')}</span>
-        <span class="pack-meta">${p.exists ? `v${esc(p.version || '?')} · ${esc(p.name || '')}` : '目录不存在或不是包'}</span>
+        <span class="pack-meta">v${esc(p.version || '?')} · ${esc(p.name || '')}</span>
         <span class="pack-dir mono">${esc(p.dir)}</span>
       </button>
-      ${p.exists
-        ? `<button class="icon-btn pack-row-del" type="button" data-pack-delete="${esc(p.dir)}" title="删除这个整合包" aria-label="删除 ${esc(p.title || p.name || p.dir)}">×</button>`
-        : `<button class="icon-btn pack-row-del" type="button" data-pack-forget="${esc(p.dir)}" title="从最近列表移出" aria-label="从最近列表移出 ${esc(p.dir)}">×</button>`}
+      <button class="icon-btn pack-row-del" type="button" data-pack-delete="${esc(p.dir)}" title="删除这个整合包" aria-label="删除 ${esc(p.title || p.name || p.dir)}">×</button>
     </div>`).join('') || '<div class="attr-hint">还没有打开过包。</div>'}</div>
+    ${missing.length ? `<div class="packs-missing">有 ${missing.length} 个条目找不到目录<button class="pw-link" type="button" data-pack-forget-missing>清理</button></div>` : ''}
     <div class="packs-foot">
       <div class="field"><span>打开目录</span><input class="input" id="pack-dir" aria-label="包目录" placeholder="C:\\…\\my-pack" /></div>
       <div class="row"><button class="btn btn-ghost" type="button" data-pack-open-dir>打开</button></div>
-      <div class="packs-sep">新建包</div>
-      <div class="field"><span>名字（owner/name）</span><input class="input" id="pack-name" aria-label="包名" placeholder="acme/my-pack" /></div>
-      <div class="field"><span>标题</span><input class="input" id="pack-title" aria-label="标题" /></div>
-      <div class="field"><span>一句话</span><input class="input" id="pack-about" aria-label="一句话说明" /></div>
-      <div class="row"><button class="btn btn-primary" type="button" data-pack-create>创建</button></div>
     </div>
   </div>`;
   focusSheet();
 }
+
+/** 一键新建：不问名字，落在当前包旁边，名字 untitled-N，建完直接进包页。 */
+async function quickCreatePack() {
+  const { data } = await api('/api/packs/create', { method: 'POST', body: '{}' });
+  if (!data.ok) { toast((data.issues && data.issues[0] && data.issues[0].message) || '新建失败', true); return; }
+  closeImport();
+  S.open = null;
+  S.page = 'edit';
+  S.fromHome = false;
+  const packs = await api('/api/packs');
+  S.packs = (packs.data && packs.data.packs) || [];
+  await refresh();
+  toast(`已新建 ${data.name} · ${data.dir}`);
+}
+
+/** 最近列表里目录已不存在的条目，一次清掉（只改列表，不碰磁盘）。 */
+async function forgetMissingPacks() {
+  const { data } = await api('/api/packs');
+  const missing = (data.packs || []).filter((p) => !p.exists);
+  for (const p of missing) {
+    await api('/api/packs/forget', { method: 'POST', body: JSON.stringify({ dir: p.dir }) });
+  }
+  const packs = await api('/api/packs');
+  S.packs = (packs.data && packs.data.packs) || [];
+  await openPacksSheet();
+  toast(`已清理 ${missing.length} 个找不到的条目`);
+}
+
 function openMetricsSheet() {
   const m = metricsSummary();
   const fmt = (ms) => (ms ? `${(ms / 1000).toFixed(1)}s` : '—');
@@ -742,7 +766,7 @@ function homePage() {
     <div class="home-hero">
       <h1>Pack Studio</h1>
       <p class="tagline">把团队的规矩做成 agent 能装的包。</p>
-      <div class="home-actions"><button class="btn btn-primary" type="button" data-packs>打开 / 新建包</button><button class="btn btn-ghost" type="button" data-home-library>资源库</button><button class="btn btn-ghost" type="button" data-metrics>指标</button></div>
+      <div class="home-actions"><button class="btn btn-primary" type="button" data-pack-new>新建整合包</button><button class="btn btn-ghost" type="button" data-packs>打开…</button><button class="btn btn-ghost" type="button" data-home-library>资源库</button><button class="btn btn-ghost" type="button" data-metrics>指标</button></div>
     </div>
     <div class="home-recent">
       <div class="home-recent-head"><h2>最近</h2><span class="section-note">${recent.length} 个</span></div>
@@ -994,7 +1018,7 @@ function packSimpleView() {
       <div class="pw-head-main">
         <h1 data-edit-title tabindex="0" role="button">${esc(S.pack.title || S.pack.name)}</h1>
         <p class="pw-about" data-edit-about tabindex="0" role="button">${esc(S.pack.about || '还没有一句话说明')}</p>
-        <div class="pw-meta"><span class="pw-name">${esc(S.pack.name)}</span><button class="ver-chip" type="button" data-versions>v${esc(S.pack.version)}</button><span class="pw-state">${esc(state)}</span></div>
+        <div class="pw-meta"><span class="pw-name" title="${esc(S.pack.dir || '')}">${esc(S.pack.name)}</span><button class="ver-chip" type="button" data-versions>v${esc(S.pack.version)}</button><span class="pw-state">${esc(state)}</span></div>
       </div>
       <div class="pw-head-actions">
         <button class="btn btn-primary btn-small" type="button" data-simple-build>构建</button>
@@ -1941,12 +1965,9 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-packs]')) { await openPacksSheet(); return; }
   if (event.target.closest('[data-metrics]')) { openMetricsSheet(); return; }
 
-  const packForget = event.target.closest('[data-pack-forget]');
-  if (packForget) {
-    await api('/api/packs/forget', { method: 'POST', body: JSON.stringify({ dir: packForget.dataset.packForget }) });
-    const packs = await api('/api/packs');
-    S.packs = (packs.data && packs.data.packs) || [];
-    if (S.sheetOpen) await openPacksSheet(); else render();
+  const packForgetMissing = event.target.closest('[data-pack-forget-missing]');
+  if (packForgetMissing) {
+    await forgetMissingPacks();
     return;
   }
   const packMore = event.target.closest('[data-pack-more]');
@@ -2017,21 +2038,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     await refresh('已打开');
     return;
   }
-  if (event.target.closest('[data-pack-create]')) {
-    const name = (document.querySelector('#pack-name').value || '').trim();
-    const title = (document.querySelector('#pack-title').value || '').trim();
-    const about = (document.querySelector('#pack-about').value || '').trim();
-    if (!name) return toast('先填包名', true);
-    const { data } = await api('/api/packs/create', { method: 'POST', body: JSON.stringify({ name, title, about }) });
-    if (!data.ok) { toast(data.issues?.[0]?.message || '创建失败', true); return; }
-    track('pack_open', { dir: data.current });
-    closeImport();
-    S.open = null;
-    S.page = 'edit';
-    S.fromHome = false;
-    await refresh('已创建');
-    return;
-  }
+  if (event.target.closest('[data-pack-new]')) { await quickCreatePack(); return; }
   const libFilter = event.target.closest('[data-lib-filter]');
   if (libFilter) { S.libFilter = libFilter.dataset.libFilter; renderCanvas(); return; }
   const libTag = event.target.closest('[data-lib-tag],[data-lib-tag-filter]');

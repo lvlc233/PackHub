@@ -112,12 +112,12 @@ a { color: inherit; }
 /* 删除整合包 */
 .home-pack-wrap { position: relative; }
 .home-pack-wrap .home-pack { width: 100%; }
-.home-pack-del { position: absolute; top: 6px; right: 6px; opacity: 0; background: var(--raised); border: 1px solid var(--hairline); }
+.home-pack-del { position: absolute; top: 6px; right: 6px; opacity: .4; background: var(--raised); border: 1px solid var(--hairline); }
 .home-pack-wrap:hover .home-pack-del,
 .home-pack-del:focus-visible { opacity: 1; }
 .pack-row-wrap { position: relative; }
 .pack-row-wrap .pack-row { width: 100%; }
-.pack-row-del { position: absolute; top: 4px; right: 4px; opacity: 0; background: var(--raised); border: 1px solid var(--hairline); }
+.pack-row-del { position: absolute; top: 4px; right: 4px; opacity: .4; background: var(--raised); border: 1px solid var(--hairline); }
 .pack-row-wrap:hover .pack-row-del,
 .pack-row-del:focus-visible { opacity: 1; }
 .pw-more { margin-left: 2px; }
@@ -457,6 +457,7 @@ body.editing-mode .topbar-attr { display: none; }
 .pack-meta { font-size: 11px; color: var(--ink-3); }
 .pack-dir { font-size: 10px; color: var(--ink-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .packs-foot { display: grid; gap: 8px; border-top: 1px solid var(--hairline); padding-top: 12px; }
+.packs-missing { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
 .packs-sep { font-size: 11px; color: var(--ink-4); }
 .entry-back .btn { padding-left: 0; }
 
@@ -466,7 +467,7 @@ body.home-mode .pages { display: none; }
 body.home-mode .packs-btn { display: none; }
 .home { max-width: 980px; margin: 0 auto; padding: 72px 40px 48px; display: grid; gap: 56px; }
 .home-hero h1 { font-size: 52px; margin: 0 0 10px; letter-spacing: -0.02em; }
-.home-actions { margin-top: 22px; }
+.home-actions { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px; }
 .home-recent-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
 .home-recent-head h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }

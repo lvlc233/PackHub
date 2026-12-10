@@ -1119,12 +1119,28 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/api/packs/create' && req.method === 'POST') {
       const input = await body(req);
-      const name = String(input.name ?? '').trim();
+      let name = String(input.name ?? '').trim();
+      let dir = String(input.dir ?? '').trim() ? resolve(String(input.dir)) : '';
+      let untitled = 0;
+      if (!name) {
+        // 一键新建：名字与位置都自动，落在当前包的旁边（沿用它的 owner）
+        const owner = (packInfo(packDir).name ?? '').split('/')[0] || 'local';
+        const parent = dirname(packDir);
+        for (let n = 1; n < 1000; n += 1) {
+          const candidate = join(parent, `untitled-${n}`);
+          if (existsSync(candidate)) continue;
+          name = `${owner}/untitled-${n}`;
+          dir = candidate;
+          untitled = n;
+          break;
+        }
+        if (!untitled) return fail(res, 409, 'untitled-full', '旁边已经有太多未命名包，先整理一下');
+      }
       if (!name.includes('/')) return fail(res, 400, 'usage', '包名要写成 owner/name');
-      const dir = resolve(String(input.dir ?? '') || join(ROOT, 'tmp', name.split('/').pop() ?? 'pack'));
+      if (!dir) dir = resolve(join(ROOT, 'tmp', name.split('/').pop() ?? 'pack'));
       const created = newPack({ name, dir });
       if (!created.ok) return json(res, 422, { ok: false, issues: created.issues });
-      const title = String(input.title ?? '').trim();
+      const title = String(input.title ?? '').trim() || (untitled ? `未命名整合包 ${untitled}` : '');
       const about = String(input.about ?? '').trim();
       if (title || about) {
         updateIntent(dir, (intent) => {
@@ -1134,7 +1150,7 @@ const server = createServer(async (req, res) => {
       }
       packDir = dir;
       rememberPack(dir);
-      json(res, 200, { ok: true, current: packDir });
+      json(res, 200, { ok: true, current: packDir, name, dir });
       return;
     }
     if (url.pathname === '/api/author-notes' && req.method === 'GET') {
