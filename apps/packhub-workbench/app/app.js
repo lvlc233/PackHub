@@ -798,10 +798,12 @@ function addResourceDrawer() {
     <header class="drawer-head"><div><h2>添加资源</h2><p>从资源库加入，或从外部导入</p></div><button class="drawer-close" type="button" data-drawer-close aria-label="关闭">×</button></header>
     <div class="drawer-search"><input id="drawer-search" type="search" placeholder="搜索资源" value="${esc(S.drawerQuery || '')}" /></div>
     <div class="drawer-body">${sections.map(([kind, list]) => `<section class="drawer-section"><div class="drawer-label">${esc(LIB_KINDS[kind] || kind)}</div>${list.map((i) => {
-      const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
+      const sameId = S.parts.find((p) => p.id === i.id);
+      const inPack = sameId && sameId.kind === i.kind;
+      const idTaken = sameId && sameId.kind !== i.kind;
       return `<div class="drawer-row">
         <div class="drawer-info"><div class="drawer-name">${esc(i.id)}</div><p>${esc(String(i.description || '没有说明').replace(/^---\s*/, '').slice(0, 120))}</p></div>
-        ${inPack ? '<span class="drawer-in">已加入</span>' : `<button class="drawer-add" type="button" data-drawer-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">加入</button>`}
+        ${inPack ? '<span class="drawer-in">已加入</span>' : idTaken ? `<span class="drawer-in" title="部件 id 已被 ${esc(sameId.kind)} 占用">id 已占用</span>` : `<button class="drawer-add" type="button" data-drawer-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">加入</button>`}
       </div>`;
     }).join('')}</section>`).join('') || '<div class="drawer-empty">没有匹配的资源</div>'}</div>
     <footer class="drawer-foot"><button class="drawer-import" type="button" data-import-open><span>从本机 / npm / GitHub 导入</span><span>→</span></button></footer>
@@ -1068,12 +1070,13 @@ function packSimpleView() {
   const excluded = adjustExcluded();
   const rows = S.parts.map((part) => {
     const isExcluded = excluded.has(part.id);
+    const entryActive = part.entry && !isExcluded;
     const patches = patchesFor(part.id);
     const tune = tuneFor(part.id);
     return `<div class="pw-row${isExcluded ? ' is-excluded' : ''}${S.selectedPart === part.id ? ' is-selected' : ''}" data-select-part="${esc(part.id)}" tabindex="0" role="button">
-      <button class="pw-entry${part.entry ? ' on' : ''}" type="button" data-entry-part="${esc(part.id)}" title="${part.entry ? '取消入口' : '设为入口'}" aria-label="${part.entry ? '取消入口' : '设为入口'}">${part.entry ? '★' : '☆'}</button>
+      <button class="pw-entry${entryActive ? ' on' : ''}" type="button" data-entry-part="${esc(part.id)}" title="${part.entry ? (isExcluded ? '入口资源已被排除，不会生效' : '取消入口') : '设为入口'}" aria-label="${part.entry ? '取消入口' : '设为入口'}">${part.entry ? '★' : '☆'}</button>
       <div class="pw-row-main">
-        <div class="pw-row-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
+        <div class="pw-row-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${part.entry && isExcluded ? '<span class="pw-tag is-danger">入口失效</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
         <div class="pw-row-note">${esc(part.note || '没有说明')}</div>
       </div>
       <div class="pw-row-actions">
@@ -1096,6 +1099,7 @@ function packSimpleView() {
       <button class="btn btn-ghost btn-small" type="button" data-exclude-part="${esc(selected.id)}" title="${selectedExcluded ? '重新装回这个资源' : '不装这个资源，但保留在包里'}">${selectedExcluded ? '取消排除' : '排除'}</button>
       <button class="btn btn-ghost btn-small" type="button" data-res-remove="${esc(selected.id)}" title="从包里删掉这一条，文件仍留在磁盘">从包中移除</button>
     </div>
+    ${selected.entry && selectedExcluded ? '<div class="pw-hint is-warn">入口资源已被排除，说明块里不会出现入口。</div>' : ''}
     ${selected.kind === 'mcp' ? `<div class="pw-field"><label for="tune-input">MCP 参数（JSON）</label><textarea id="tune-input" class="pw-textarea" data-tune-input="${esc(selected.id)}" spellcheck="false" placeholder='{ "args": ["--fix"] }'>${esc(selectedTune ? JSON.stringify(selectedTune.config, null, 2) : '')}</textarea><div class="pw-inline"><button class="btn btn-ghost btn-small" type="button" data-tune-save="${esc(selected.id)}">保存调参</button>${selectedTune ? `<button class="btn btn-ghost btn-small" type="button" data-tune-remove="${esc(selected.id)}">清除</button>` : ''}</div></div>` : ''}
     <div class="pw-field"><label>补丁</label>${selectedPatches.length ? `<div class="pw-mini-list">${selectedPatches.map((p) => `<button type="button" class="pw-mini" data-open-patch="${esc(p.part)}">${esc(p.file || '正文')}${p.at ? ` · ${esc(p.at)}` : ''}</button>`).join('')}</div>` : '<span class="pw-muted">没有补丁</span>'}</div>
   </div>` : '<div class="pw-inspector"><div class="pw-muted">选中一个资源</div></div>';
@@ -1349,7 +1353,13 @@ async function refresh(notice) {
   S.built = data.built;
   S.dirty = !!data.dirty;
   S.preview = data.preview || { content: '', files: [] };
-  S.issues = data.issues || [];
+  const seenIssues = new Set();
+  S.issues = [...(data.issues || []), ...(data.preview?.issues || [])].filter((issue) => {
+    const key = `${issue.code}:${issue.message}`;
+    if (seenIssues.has(key)) return false;
+    seenIssues.add(key);
+    return true;
+  });
   if (S.expanded.size === 0) for (const n of S.nodes) if (n.type === 'dir') S.expanded.add(n.path);
   if (S.open && S.open.type === 'part' && !partOf(S.open.id)) S.open = null;
   render();

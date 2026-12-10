@@ -320,15 +320,19 @@ export function scanSources(packDir: string, source: string, depth = 0): IngestP
 }
 
 function sameContent(a: string, b: string): boolean {
-  const left = statSync(a);
-  const right = statSync(b);
-  if (left.isDirectory() !== right.isDirectory()) return false;
-  if (!left.isDirectory()) return readFileSync(a).equals(readFileSync(b));
-  const names = (dir: string): string[] => readdirSync(dir).filter((name) => name !== '.git').sort();
-  const leftNames = names(a);
-  const rightNames = names(b);
-  if (leftNames.length !== rightNames.length) return false;
-  return leftNames.every((name, index) => name === rightNames[index] && sameContent(join(a, name), join(b, name)));
+  try {
+    const left = statSync(a);
+    const right = statSync(b);
+    if (left.isDirectory() !== right.isDirectory()) return false;
+    if (!left.isDirectory()) return readFileSync(a).equals(readFileSync(b));
+    const names = (dir: string): string[] => readdirSync(dir).filter((name) => name !== '.git').sort();
+    const leftNames = names(a);
+    const rightNames = names(b);
+    if (leftNames.length !== rightNames.length) return false;
+    return leftNames.every((name, index) => name === rightNames[index] && sameContent(join(a, name), join(b, name)));
+  } catch {
+    return false;
+  }
 }
 
 function applyProposal(dir: string, proposal: IngestProposal, fix: boolean, issues: AuthorIssue[]): string | undefined {

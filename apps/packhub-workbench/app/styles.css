@@ -1195,3 +1195,5 @@ body.pack-mode .canvas { padding: 0; overflow: auto; }
 .pw-row-actions button.is-danger { color: var(--danger); }
 .pw-row-actions button.is-danger:hover { border-color: var(--danger); }
 .pw-legend { padding: 7px 14px; border-bottom: 1px solid var(--hairline); color: var(--ink-3); font-size: 11px; }
+.pw-hint { padding: 8px 14px 0; font-size: 12px; color: var(--ink-3); }
+.pw-hint.is-warn { color: var(--danger); }

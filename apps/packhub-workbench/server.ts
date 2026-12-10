@@ -1024,15 +1024,8 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/api/remotes/delete' && req.method === 'POST') {
       const input = await body(req);
-      const id = String(input.id ?? '');
-      const result = updateIntent(packDir, (intent) => {
-        intent.parts = (intent.parts ?? []).filter((p) => p.id !== id);
-        if (intent.adjust?.patch) {
-          intent.adjust.patch = intent.adjust.patch.filter((e) => e.part !== id);
-        }
-      });
-      if (!result.ok) return json(res, 400, { ok: false, issues: result.issues });
-      json(res, 200, { ok: true });
+      const result = removePart({ dir: packDir, id: String(input.id ?? '') });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }
     if (url.pathname === '/api/provenance' && req.method === 'POST') {
@@ -1142,6 +1135,9 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const part = String(input.part ?? '');
       const note = String(input.note ?? '').trim();
+      if (!loadIntentFile(join(packDir, 'pack.yaml')).intent.parts?.some((p) => p.id === part)) {
+        return fail(res, 404, 'part-missing', '没有这个资源');
+      }
       const result = updateIntent(packDir, (intent) => {
         const target = (intent.parts ?? []).find((p) => p.id === part);
         if (!target) return;
