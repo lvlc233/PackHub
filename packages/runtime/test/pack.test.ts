@@ -48,6 +48,19 @@ describe('pack 封装', () => {
     rmSync(dest, { recursive: true, force: true });
   });
 
+  it('作者备注不进归档', async () => {
+    const root = localPack('packhub-pack-notes-');
+    writeFileSync(join(root, 'AUTHOR_NOTES.md'), '# 只给自己看\n', 'utf8');
+    const out = join(root, 'pack.phub');
+    const res = await packArchive(root, { out });
+    expect(res.entries).not.toContain('AUTHOR_NOTES.md');
+    const dest = mkdtempSync(join(tmpdir(), 'packhub-pack-notes-out-'));
+    await unpackArchive(out, dest);
+    expect(existsSync(join(dest, 'AUTHOR_NOTES.md'))).toBe(false);
+    rmSync(root, { recursive: true, force: true });
+    rmSync(dest, { recursive: true, force: true });
+  });
+
   it('reference 模式遇到本地来源直接拒绝，并说清怎么改', async () => {
     const root = localPack('packhub-pack-ref-');
 

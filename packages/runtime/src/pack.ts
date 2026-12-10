@@ -34,9 +34,9 @@ export class LocalSourceNotVendoredError extends Error {
   }
 }
 
-/** vendored 归档会带上的顶层条目；安装状态、依赖、构建产物与旧归档不算。 */
+/** vendored 归档会带上的顶层条目；安装状态、依赖、构建产物、作者私有备注与旧归档不算。 */
 export function vendoredEntries(root: string): string[] {
-  const skip = new Set([STATE_DIR, 'node_modules', '.git', 'dist']);
+  const skip = new Set([STATE_DIR, 'node_modules', '.git', 'dist', 'AUTHOR_NOTES.md']);
   return readdirSync(root, { withFileTypes: true })
     .filter((entry) => !skip.has(entry.name))
     .filter((entry) => !(entry.isFile() && (entry.name.endsWith('.phub') || entry.name.endsWith('.tar.gz'))))

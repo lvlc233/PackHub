@@ -6,7 +6,7 @@
 
 const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], adjust: {}, data: [], built: null,
-  preview: { content: '', files: [] }, issues: [],
+  preview: { content: '', files: [] }, issues: [], authorNotes: '',
   open: null,    // {type:'part'|'plain', id?, path?}
   text: '', origin: '', draft: null, tab: 'edit', originOpen: false, saveError: '', lastFile: null,
   dirty: false,
@@ -1150,6 +1150,10 @@ function packSimpleView() {
       </main>
       <aside class="pw-side">${inspector}</aside>
     </div>
+    <section class="pw-panel pw-notes">
+      <div class="pw-panel-head"><h2>作者备注</h2><span class="pw-muted">只给自己看，不进包，agent 看不到</span><button class="btn btn-ghost btn-small" type="button" data-save-notes>保存备注</button></div>
+      <textarea id="author-notes" class="pw-textarea pw-notes-text" data-author-notes spellcheck="false" placeholder="写给自己：为什么选它、踩过什么坑、下次注意什么">${esc(S.authorNotes || '')}</textarea>
+    </section>
     <section class="pw-panel pw-agent">
       <div class="pw-panel-head"><h2>Agent 视角</h2><span class="pw-muted">装完后 AGENTS.md 里的内容</span></div>
       <pre class="pw-agent-pre">${esc(S.preview.content || '还没有可预览的说明块。')}</pre>
@@ -1349,6 +1353,8 @@ async function refresh(notice) {
   S.built = data.built;
   S.dirty = !!data.dirty;
   S.preview = data.preview || { content: '', files: [] };
+  const notes = await api('/api/author-notes');
+  S.authorNotes = notes.data?.text || '';
   const seenIssues = new Set();
   S.issues = [...(data.issues || []), ...(data.preview?.issues || [])].filter((issue) => {
     const key = `${issue.code}:${issue.message}`;
@@ -2035,6 +2041,13 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const openPatch = event.target.closest('[data-open-patch]');
   if (openPatch) { await openPart(openPatch.dataset.openPatch); return; }
   if (event.target.closest('[data-open-manifest]')) { await openPlain('pack.yaml'); return; }
+  if (event.target.closest('[data-save-notes]')) {
+    const text = document.querySelector('#author-notes')?.value ?? '';
+    const { data } = await api('/api/author-notes', { method: 'POST', body: JSON.stringify({ text }) });
+    S.authorNotes = text;
+    toast(data.ok ? '作者备注已保存' : '保存失败');
+    return;
+  }
   const selectRow = event.target.closest('[data-select-part]');
   if (selectRow && !event.target.closest('button')) { S.selectedPart = selectRow.dataset.selectPart; renderCanvas(); return; }
   const resEdit = event.target.closest('[data-res-edit]');

@@ -30,6 +30,7 @@ import {
 } from '@packhub/authoring';
 
 const ROOT = process.cwd();
+const AUTHOR_NOTES = 'AUTHOR_NOTES.md';
 const APP_DIR = join(ROOT, 'apps', 'packhub-workbench', 'app');
 let packDir = resolve(process.argv[2] ?? join(ROOT, 'tmp', 'workbench-pack'));
 const PORT = Number(process.env.WORKBENCH_PORT ?? 4520);
@@ -309,6 +310,10 @@ function walk(abs: string, rel: string, parentPart: string | undefined, nodes: N
     }
     if (entry === 'pack.yaml') {
       nodes.push({ path: 'pack.yaml', type: 'file', role: 'intent', editable: true, installs: true, size: stat.size });
+      continue;
+    }
+    if (!rel && entry === AUTHOR_NOTES) {
+      nodes.push({ path: AUTHOR_NOTES, type: 'file', role: 'plain', editable: true, installs: false, size: stat.size });
       continue;
     }
     if (entry === 'package.json') {
@@ -891,6 +896,18 @@ const server = createServer(async (req, res) => {
       packDir = dir;
       rememberPack(dir);
       json(res, 200, { ok: true, current: packDir });
+      return;
+    }
+    if (url.pathname === '/api/author-notes' && req.method === 'GET') {
+      const file = join(packDir, AUTHOR_NOTES);
+      json(res, 200, { ok: true, text: existsSync(file) ? readFileSync(file, 'utf8') : '' });
+      return;
+    }
+    if (url.pathname === '/api/author-notes' && req.method === 'POST') {
+      const input = await body(req);
+      const text = String(input.text ?? '');
+      writeFileSync(join(packDir, AUTHOR_NOTES), text.endsWith('\n') ? text : `${text}\n`, 'utf8');
+      json(res, 200, { ok: true });
       return;
     }
     if (url.pathname === '/api/state' && req.method === 'GET') { json(res, 200, state()); return; }
