@@ -125,22 +125,9 @@ function openPath() {
 }
 
 function renderPackTree() {
-  if (S.page === 'edit' && S.open && S.open.type === 'part') {
-    const part = partOf(S.open.id);
-    if (!part) { $('#tree').innerHTML = '<div class="sg-empty">这个资源已经不在包里</div>'; return; }
-    const files = part.files || [];
-    const patches = (S.adjust.patch || []).filter((item) => item.part === part.id);
-    const active = S.activeFile || (files[0] ? files[0].path : '');
-    $('#tree').innerHTML = `<div class="part-nav">
-      <button class="part-back" type="button" data-back>← 包</button>
-      <div class="part-nav-head"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.summary ? `<p>${esc(part.summary)}</p>` : ''}</div>
-      ${files.length > 1 ? `<div class="part-nav-label">文件</div><div class="part-files">${files.map((file) => `<button type="button" class="part-file${file.path === active ? ' on' : ''}" data-part-file="${esc(file.path)}">${esc(file.path)}</button>`).join('')}</div>` : ''}
-      ${patches.length ? `<div class="part-nav-label">补丁 ${patches.length}</div><div class="part-patches">${patches.map((item) => `<div class="part-patch"><code>${esc(item.file || '正文')}</code>${item.at ? `<span>${esc(item.at)}</span>` : ''}</div>`).join('')}<button type="button" class="part-undo" data-undo-part="${esc(part.id)}">撤销全部补丁</button></div>` : ''}
-    </div>`;
-    return;
-  }
   const roots = treeModel();
   const resList = S.parts.length ? `<div class="side-res"><div class="side-res-head"><span>资源</span><button type="button" data-add-drawer title="添加资源">+</button></div>${S.parts.map((p) => `<div class="side-res-row" data-part="${esc(p.id)}" tabindex="0" role="button"><span>${esc(p.id)}</span><i>${esc(ROLE[p.kind] || p.kind)}</i></div>`).join('')}</div>` : '';
+  if (S.page === 'edit' && S.open) { $('#tree').innerHTML = resList || '<div class="sg-empty">还没有资源</div>'; return; }
   if (S.page === 'edit' && !S.open) { $('#tree').innerHTML = resList || '<div class="sg-empty">还没有资源</div>'; return; }
   const lines = [];
   const current = openPath();
@@ -1159,7 +1146,11 @@ function packSimpleView() {
 }
 
 function renderCanvas() {
-  if (S.open) { $('#canvas-body').innerHTML = S.originOn ? originView() : (S.compareOn ? compareView() : focusView()); return; }
+  if (S.open) {
+    if (S.page === 'edit') { $('#canvas-body').innerHTML = packSimpleView() + drawerView(); return; }
+    $('#canvas-body').innerHTML = S.originOn ? originView() : (S.compareOn ? compareView() : focusView());
+    return;
+  }
   if (S.page === 'home') { $('#canvas-body').innerHTML = homePage(); return; }
   if (S.page === 'resource' && S.libItem) { $('#canvas-body').innerHTML = resourceView(); return; }
   if (S.page === 'library') {
@@ -1256,6 +1247,51 @@ return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-
   </div>`;
 }
 
+/* ---------- 资源编辑抽屉 ---------- */
+function resourceFileTree(files, active) {
+  if (files.length <= 1) return '';
+  const byDir = new Map();
+  const dirs = new Set();
+  for (const file of files) {
+    const cut = file.path.lastIndexOf('/');
+    const dir = cut >= 0 ? file.path.slice(0, cut) : '';
+    if (!byDir.has(dir)) byDir.set(dir, []);
+    byDir.get(dir).push(file);
+    const parts = dir ? dir.split('/') : [];
+    for (let i = 0; i < parts.length; i += 1) dirs.add(parts.slice(0, i + 1).join('/'));
+  }
+  const renderDir = (path, label, depth) => {
+    const children = [...dirs].filter((d) => d.startsWith(path ? `${path}/` : '') && d !== path && !d.slice(path ? path.length + 1 : 0).includes('/')).sort();
+    const direct = (byDir.get(path) || []).sort((a, b) => a.path.localeCompare(b.path));
+    return `<div class="drawer-dir" style="padding-left:${8 + depth * 12}px">${esc(label)}</div>
+      ${children.map((d) => renderDir(d, d.split('/').pop(), depth + 1)).join('')}
+      ${direct.map((file) => `<button type="button" class="drawer-file${file.path === active ? ' on' : ''}" style="padding-left:${18 + depth * 12}px" data-part-file="${esc(file.path)}">${esc(file.path.split('/').pop())}</button>`).join('')}`;
+  };
+  const roots = [...dirs].filter((d) => !d.includes('/')).sort();
+  const rootFiles = (byDir.get('') || []).sort((a, b) => a.path.localeCompare(b.path));
+  return `${roots.map((d) => renderDir(d, d, 0)).join('')}${rootFiles.map((file) => `<button type="button" class="drawer-file${file.path === active ? ' on' : ''}" style="padding-left:8px" data-part-file="${esc(file.path)}">${esc(file.path)}</button>`).join('')}`;
+}
+
+function drawerView() {
+  if (!S.open || S.open.type !== 'part') return '';
+  const part = partOf(S.open.id);
+  if (!part) return '';
+  const files = part.files || [];
+  const active = S.activeFile || (files[0] ? files[0].path : '');
+  const patches = (S.adjust.patch || []).filter((item) => item.part === part.id);
+  return `<div class="editor-scrim" data-back></div>
+    <aside class="editor-drawer" role="dialog" aria-label="${esc(part.id)}">
+      <header class="drawer-head">
+        <div class="drawer-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.summary ? `<p>${esc(part.summary)}</p>` : ''}</div>
+        <div class="drawer-meta"><span>${patches.length} 条补丁</span><button class="drawer-close" type="button" data-back aria-label="关闭">×</button></div>
+      </header>
+      <div class="drawer-body">
+        ${files.length > 1 ? `<nav class="drawer-files">${resourceFileTree(files, active)}${patches.length ? `<div class="drawer-patches"><div class="drawer-dir">补丁</div>${patches.map((item) => `<div class="part-patch"><code>${esc(item.file || '正文')}</code>${item.at ? `<span>${esc(item.at)}</span>` : ''}</div>`).join('')}<button type="button" class="part-undo" data-undo-part="${esc(part.id)}">撤销全部补丁</button></div>` : ''}</nav>` : ''}
+        <div class="drawer-edit">${S.originOn ? originView() : (S.compareOn ? compareView() : focusView())}</div>
+      </div>
+    </aside>`;
+}
+
 /* ---------- 状态 ---------- */
 function editingPath() {
   if (!S.open) return '';
@@ -1322,7 +1358,6 @@ function render() {
   if (!S.pack) return;
   hideTip();
   document.body.classList.toggle('editing-mode', !!S.open);
-  document.body.classList.toggle('part-edit-mode', !!S.open && S.open.type === 'part');
   document.body.classList.toggle('home-mode', (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) && !S.open);
   document.body.classList.toggle('resource-mode', S.page === 'resource' && !S.open);
   document.body.classList.toggle('pack-mode', S.page === 'edit' && !S.open);

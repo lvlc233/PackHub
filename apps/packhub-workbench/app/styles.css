@@ -1,4 +1,4 @@
-/* PackHub 工作台 · 设计系统 v3
+﻿/* PackHub 工作台 · 设计系统 v3
  * 一个对象：包。包页是常驻画布；资源在包页里就地展开；关系面板只在需要时出现。
  * 颜色只做一件事：主行动=墨色，状态=绿点/绿字，选中=中性底，焦点=蓝环。
  */
@@ -1198,8 +1198,6 @@ body.pack-mode .canvas { padding: 0; overflow: auto; }
 .pw-hint.is-warn { color: var(--danger); }
 .pw-notes-text { display: block; width: calc(100% - 28px); margin: 12px 14px 14px; min-height: 130px; }
 /* 资源编辑：文件只是资源内部导航，不再暴露自由文件结构 */
-body.part-edit-mode .searchline,
-body.part-edit-mode .sidebar-foot { display: none; }
 .part-nav { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 10px; }
 .part-back { align-self: flex-start; border: 0; background: none; color: var(--ink-3); font-size: 12px; cursor: pointer; padding: 2px 4px; }
 .part-back:hover { color: var(--ink); }
@@ -1220,3 +1218,29 @@ body.part-edit-mode .sidebar-foot { display: none; }
 .part-banner { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 20px 12px; border-bottom: 1px solid var(--hairline); background: var(--surface); }
 .part-banner strong { font-size: 18px; margin-right: 8px; }
 .part-banner p { margin: 4px 0 0; color: var(--ink-3); font-size: 12px; }
+
+/* 资源编辑抽屉：包页保留，编辑只占一个较大的侧区 */
+.editor-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(20, 18, 16, .18); }
+.editor-drawer { position: fixed; z-index: 71; top: 64px; right: 20px; bottom: 20px; width: min(1040px, calc(100vw - 300px)); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 70px rgba(0,0,0,.22); overflow: hidden; }
+.drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 18px 12px; border-bottom: 1px solid var(--hairline); }
+.drawer-title strong { font-size: 18px; margin-right: 8px; }
+.drawer-title p { margin: 5px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.45; }
+.drawer-meta { display: flex; align-items: center; gap: 12px; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.drawer-close { border: 0; background: none; font-size: 22px; line-height: 1; color: var(--ink-3); cursor: pointer; padding: 0 2px; }
+.drawer-close:hover { color: var(--ink); }
+.drawer-body { flex: 1; min-height: 0; display: flex; }
+.drawer-files { width: 218px; flex: none; overflow: auto; border-right: 1px solid var(--hairline); padding: 10px 6px 16px; }
+.drawer-dir { color: var(--ink-3); font: 11px var(--mono); padding: 6px 8px 3px; }
+.drawer-file { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 5px; padding: 5px 8px; color: var(--ink-2); font: 12px var(--mono); cursor: pointer; overflow-wrap: anywhere; }
+.drawer-file:hover { background: var(--chrome-2); }
+.drawer-file.on { background: var(--select); color: var(--ink); }
+.drawer-patches { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--hairline); }
+.drawer-edit { flex: 1; min-width: 0; display: flex; overflow: hidden; }
+.drawer-edit .focus { flex: 1; min-width: 0; border: 0; }
+.drawer-edit .part-banner, .drawer-edit .file-strip, .drawer-edit .focus-foot { display: none; }
+.drawer-edit .focus-body { flex: 1; min-height: 0; }
+.drawer-edit .cm-host { height: 100%; }
+@media (max-width: 1100px) {
+  .editor-drawer { left: 20px; width: auto; }
+  .drawer-files { width: 180px; }
+}
