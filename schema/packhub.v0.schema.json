@@ -113,9 +113,6 @@
     "adjust": {
       "$ref": "#/definitions/adjust"
     },
-    "guide": {
-      "$ref": "#/definitions/guide"
-    },
     "resources": {
       "type": "array",
       "minItems": 1,
@@ -191,6 +188,11 @@
       "items": {
         "$ref": "#/definitions/check"
       }
+    },
+    "entry": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "入口资源 id：说明块按该资源的类型给出“先从这开始”。它是资源，不是独立材料。"
     }
   },
   "definitions": {
@@ -686,33 +688,6 @@
               }
             }
           }
-        }
-      }
-    },
-    "guide": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "入口指南：作者指定的 doc 部件，或编译期从整合事实生成的正文",
-      "oneOf": [
-        {
-          "required": [
-            "part"
-          ]
-        },
-        {
-          "required": [
-            "content"
-          ]
-        }
-      ],
-      "properties": {
-        "part": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9-]*$"
-        },
-        "content": {
-          "type": "string",
-          "minLength": 1
         }
       }
     }

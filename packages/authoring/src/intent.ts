@@ -389,13 +389,7 @@ function validatePart(
     if (typeof part.entry !== 'boolean') {
       issues.error({
         code: 'shape', file, line: lineOf(`${path}.entry`), field: 'entry',
-        message: 'entry 只能写 true；不写就是不选它当入口指南',
-      });
-    } else if (part.entry && kind !== 'doc') {
-      issues.error({
-        code: 'shape', file, line: lineOf(`${path}.entry`), field: 'entry',
-        message: `entry 只对资料（doc）部件有效：${kind} 不能当入口指南`,
-        fix: '把入口指南换成一份 doc 部件，或删掉 entry',
+        message: 'entry 只能写 true；不写就是不选它当入口',
       });
     }
   }
@@ -441,7 +435,7 @@ function validatePart(
 
 }
 
-/** 入口指南全包最多一个：多写就说不清从哪开始。 */
+/** 入口全包最多一个：多写就说不清从哪开始。 */
 function reportEntryCount(
   parts: unknown[],
   file: string,
@@ -450,13 +444,13 @@ function reportEntryCount(
 ): void {
   const entries = parts
     .map((raw, index) => ({ index, part: isObject(raw) ? raw : undefined }))
-    .filter((item) => item.part?.entry === true && item.part.kind === 'doc');
+    .filter((item) => item.part?.entry === true);
   if (entries.length <= 1) return;
   const second = entries[1]!;
   issues.error({
     code: 'shape', file, line: lineOf(`parts.${second.index}.entry`), field: 'entry',
-    message: `入口指南只能有一个：第 ${entries.map((item) => item.index + 1).join('、')} 个部件都写了 entry: true`,
-    fix: '只留一个最该先读的 doc，其余删掉 entry',
+    message: `入口只能有一个：第 ${entries.map((item) => item.index + 1).join('、')} 个部件都写了 entry: true`,
+    fix: '只留一个最该先用的资源，其余删掉 entry',
   });
 }
 

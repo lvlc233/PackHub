@@ -241,7 +241,7 @@ export interface SetEntryOptions {
   part: string;
 }
 
-/** 入口指南：清掉别的部件的 entry，只给这一个 doc 设 entry: true。 */
+/** 入口：清掉别的部件的 entry，只给这一个资源设 entry: true。 */
 export function setEntry(opts: SetEntryOptions): MutationResult {
   const dir = resolve(opts.dir);
   const file = join(dir, 'pack.yaml');
@@ -253,10 +253,6 @@ export function setEntry(opts: SetEntryOptions): MutationResult {
   if (!isMap(target)) {
     const ids = partsNode.items.filter(isMap).map((item) => String(item.get('id')));
     return { ok: false, issues: [issue('adjust', 'pack.yaml', 1, 'entry', `没有部件叫 ${opts.part}（可用的：${ids.join(' / ') || '（还没有部件）'}）`)], notices: [], wrote: false };
-  }
-  const kind = String(target.get('kind'));
-  if (kind !== 'doc') {
-    return { ok: false, issues: [issue('adjust', 'pack.yaml', 1, 'entry', `入口指南只能是资料（doc）部件：${opts.part} 是 ${kind}`)], notices: [], wrote: false };
   }
   for (const item of partsNode.items) {
     if (!isMap(item)) continue;
@@ -274,7 +270,7 @@ export interface ClearEntryOptions {
   dir: string;
 }
 
-/** 取消入口指南：所有部件的 entry 都去掉，指南改由编译期生成。 */
+/** 取消入口：所有部件的 entry 都去掉。 */
 export function clearEntry(opts: ClearEntryOptions): MutationResult {
   const dir = resolve(opts.dir);
   const file = join(dir, 'pack.yaml');
@@ -296,7 +292,7 @@ export function clearEntry(opts: ClearEntryOptions): MutationResult {
   return {
     ok: true,
     issues: [],
-    notices: cleared > 0 ? [`已取消入口指南（清掉 ${cleared} 个部件的 entry）`] : ['本来就没有入口指南'],
+    notices: cleared > 0 ? [`已取消入口（清掉 ${cleared} 个部件的 entry）`] : ['本来就没有入口'],
     wrote: true,
   };
 }
@@ -325,10 +321,10 @@ export function explainPack(dir: string): ExplainResult {
   const patch = loaded.intent.adjust?.patch ?? [];
   const excluded = new Set((loaded.intent.adjust?.exclude ?? []).map((item) => item.part));
   const lines = [`${loaded.intent.pack.name}@${loaded.intent.pack.version}`];
-  const guidePart = compiled.manifest?.guide?.part;
-  lines.push(`  入口指南：${guidePart ? `部件 ${guidePart}` : '编译期生成'}`);
+  const entryPart = compiled.manifest?.entry;
+  lines.push(`  入口：${entryPart ? `部件 ${entryPart}` : '没有'}`);
   for (const part of compiled.parts) {
-    const state = excluded.has(part.id) ? '（已排除，不装）' : part.entry ? '（入口指南）' : '';
+    const state = excluded.has(part.id) ? '（已排除，不装）' : part.entry ? '（入口）' : '';
     const note = part.note ? `：${part.note}` : '';
     lines.push(`  ${part.id}（${part.kind}）${state}${note}`);
   }

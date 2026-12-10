@@ -178,14 +178,15 @@ describe('adjust.exclude', () => {
     expect(compiled.issues.errors.some((i) => i.message.includes('排除指向不存在的部件'))).toBe(true);
   });
 
-  it('入口部件不能排除：先去掉 entry', () => {
+  it('入口资源可以被排除：清单里不再有 entry', () => {
     const dir = pack(`adjust:
   exclude:
     - part: guide
 `);
     patchText(dir, '    from: ./docs/guide.md\n', '    from: ./docs/guide.md\n    entry: true\n');
     const { compiled } = compile(dir);
-    expect(compiled.issues.errors.some((i) => i.message.includes('入口指南不能排除'))).toBe(true);
+    expect(compiled.issues.errors).toEqual([]);
+    expect(compiled.manifest?.entry).toBeUndefined();
   });
 
   it('同一个部件排除两次：意图层报错', () => {
@@ -255,57 +256,34 @@ describe('adjust.tune', () => {
   });
 });
 
-describe('部件的 entry 与 manifest.guide', () => {
-  it('entry 部件编译成 guide.part', () => {
+describe('部件的 entry 与 manifest.entry', () => {
+  it('entry 部件编译成 manifest.entry', () => {
     const dir = pack();
     patchText(dir, '    from: ./docs/guide.md\n', '    from: ./docs/guide.md\n    entry: true\n');
     const { compiled } = compile(dir);
     expect(compiled.issues.errors).toEqual([]);
-    expect(compiled.manifest?.guide).toEqual({ part: 'guide' });
+    expect(compiled.manifest?.entry).toBe('guide');
   });
 
-  it('没有 entry 时编译期生成 guide.content：部件清单 + 整合事实 + 状态目录', () => {
-    const dir = pack(`adjust:
-  exclude:
-    - part: review
-      reason: 与 guide 重复
-  tune:
-    - part: lint
-      config: { args: ["--fix"] }
-      note: 固定成 CI 用法
-data:
-  - id: memory
-    description: 审阅记录
-`);
-    const { compiled } = compile(dir);
+  it('没有 entry 时清单里没有入口，也不再生成指南正文', () => {
+    const { compiled } = compile(pack());
     expect(compiled.issues.errors).toEqual([]);
-    const content = compiled.manifest?.guide?.content ?? '';
-    expect(content).toContain('# 整合样例');
-    expect(content).toContain('把起步指南、审阅技能、检查命令整合成一个包');
-    expect(content).toContain('先读');
-    expect(content).toContain('`guide`（资料）');
-    expect(content).toContain('`tool`（命令）');
-    expect(content).toContain('命令 `do-it --check`');
-    expect(content).toContain('排除 `review`：与 guide 重复');
-    expect(content).toContain('调参 `lint`');
-    expect(content).toContain('固定成 CI 用法');
-    expect(content).toContain('状态目录');
-    expect(content).toContain('.packhub/state/memory');
-    // 被排除的部件不该出现在「装了什么」里
-    expect(content).not.toContain('`review`（技能）');
+    expect(compiled.manifest?.entry).toBeUndefined();
+    expect('guide' in (compiled.manifest ?? {})).toBe(false);
   });
 
-  it('entry 只能用在 doc 上', () => {
+  it('entry 可以打在任意资源上，不限于 doc', () => {
     const dir = pack(`  - id: lint2
     kind: mcp
     from: npm:lint@1.0.0
     entry: true
 `);
-    const { loaded } = compile(dir);
-    expect(loaded.issues.errors.some((i) => i.field === 'entry')).toBe(true);
+    const { compiled } = compile(dir);
+    expect(compiled.issues.errors).toEqual([]);
+    expect(compiled.manifest?.entry).toBe('lint2');
   });
 
-  it('全包最多一个入口指南', () => {
+  it('全包最多一个入口', () => {
     const dir = temp();
     newPack({ name: 'acme/adjust', dir });
     mkdirSync(join(dir, 'docs'), { recursive: true });
@@ -323,7 +301,7 @@ parts:
     from: ./docs/a.md
     entry: true
 `, 'utf8');
-    expect(compile(dir).loaded.issues.errors.some((i) => i.message.includes('入口指南只能有一个'))).toBe(true);
+    expect(compile(dir).loaded.issues.errors.some((i) => i.message.includes('入口只能有一个'))).toBe(true);
   });
 });
 
@@ -356,9 +334,10 @@ describe('scaffold 的整合动作', () => {
     expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).not.toContain('entry: true');
   });
 
-  it('setEntry 拒绝非 doc 部件与不存在的部件', () => {
+  it('setEntry 可以给任意资源设入口，不存在的部件报错', () => {
     const dir = pack();
-    expect(setEntry({ dir, part: 'lint' }).ok).toBe(false);
+    expect(setEntry({ dir, part: 'lint' }).ok).toBe(true);
+    expect(compile(dir).compiled.manifest?.entry).toBe('lint');
     expect(setEntry({ dir, part: 'nope' }).ok).toBe(false);
   });
 

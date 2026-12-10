@@ -51,11 +51,11 @@ adjust:
     expect((graph.resources.get('lint')?.config as { args: string[] }).args).toEqual(['--new']);
   });
 
-  it('排除入口指南、调参指向不存在的资源、补丁落在被排除资源上，都报错', () => {
+  it('入口资源可以被排除；调参指向不存在的资源、补丁落在被排除资源上，都报错', () => {
     const { issues } = graphOf(`${PARTS}  - id: guide
     type: knowledge
     source: ./guide.md
-guide: { part: guide }
+entry: guide
 adjust:
   exclude:
     - part: guide

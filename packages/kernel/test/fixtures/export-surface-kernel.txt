@@ -136,7 +136,6 @@ undoSharedPaths
 validateGraph
 VerifyCheck
 ExcludeSpec
-GuideSpec
 AdjustSpec
 PatchSpec
 TuneSpec

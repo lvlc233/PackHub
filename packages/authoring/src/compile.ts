@@ -5,7 +5,6 @@ import { existsSync, statSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import type {
   ExcludeSpec,
-  GuideSpec,
   AdjustSpec,
   Manifest,
   ModifySpec,
@@ -188,13 +187,6 @@ function resolveExclude(
         code: 'adjust', file, line, field,
         message: `排除指向不存在的部件：${item.part}`,
         fix: `可用的部件：${[...byId.keys()].join(' / ') || '（还没有部件）'}`,
-      });
-      return;
-    }
-    if (part.entry) {
-      issues.error({
-        code: 'adjust', file, line, field,
-        message: `入口指南不能排除：${part.id}（先把它的 entry 去掉）`,
       });
       return;
     }
@@ -489,9 +481,7 @@ function toManifest(
   const hasAdjust = Object.keys(adjustSpec).length > 0;
 
   const entry = parts.find((part) => part.entry === true);
-  const guide: GuideSpec = entry
-    ? { part: entry.id }
-    : { content: renderGuide(intent, installed, adjust, about) };
+  const excludedEntry = entry && adjust.excluded.has(entry.id);
 
   return {
     apiVersion: 'packhub.dev/v0',
@@ -508,63 +498,12 @@ function toManifest(
       ...(intent.pack.homepage ? { homepage: intent.pack.homepage } : {}),
     },
     resources,
+    ...(entry && !excludedEntry ? { entry: entry.id } : {}),
     ...(hasAdjust ? { adjust: adjustSpec } : {}),
-    guide,
     ...(adjust.modify.length > 0 ? { modify: adjust.modify } : {}),
     ...(state && state.length > 0 ? { state } : {}),
     ...(verify.length > 0 ? { verify } : {}),
   } as Manifest;
-}
-
-const KIND_LABELS: Record<PartKind, string> = {
-  skill: '技能',
-  mcp: 'MCP',
-  doc: '资料',
-  command: '命令',
-  config: '配置',
-};
-
-/**
- * 没有入口部件时生成的指南正文。
- * 只写「装了什么、怎么用、整合时做了哪些取舍」；不评体验，也不写评分。
- */
-function renderGuide(
-  intent: Intent,
-  installed: ResolvedPart[],
-  adjust: AdjustFacts,
-  about: string | undefined,
-): string {
-  const lines: string[] = [`# ${intent.pack.title ?? intent.pack.name}`, ''];
-  const lead = about ?? intent.pack.description;
-  if (lead) lines.push(lead, '');
-  lines.push('从这里开始：先读这份指南——它先说清这个包整合了什么，再列出装了哪些部件、各部件怎么用。', '');
-  lines.push('## 部件', '');
-  for (const part of installed) {
-    lines.push(`- \`${part.id}\`（${KIND_LABELS[part.kind]}）${part.note ? `：${part.note}` : ''}`);
-    for (const cmd of part.commands ?? []) lines.push(`  - 命令 \`${cmd.usage}\``);
-  }
-  const facts: string[] = [];
-  for (const item of adjust.excludeSpecs) {
-    facts.push(`- 排除 \`${item.part}\`${item.reason ? `：${item.reason}` : '（不装这个部件）'}`);
-  }
-  for (const item of adjust.tuneSpecs) {
-    facts.push(`- 调参 \`${item.part}\`：${JSON.stringify(item.config)}${item.note ? `（${item.note}）` : ''}`);
-  }
-  for (const item of adjust.patchSpecs) {
-    const target = [item.file, item.at ? `锚点 \`${item.at}\`` : ''].filter(Boolean).join(' · ');
-    facts.push(`- 补丁 \`${item.part}\`${target ? `（${target}）` : ''}${item.note ? `：${item.note}` : ''}`);
-  }
-  if (facts.length > 0) lines.push('', '## 整合事实', '', ...facts);
-  const dirs = intent.data ?? [];
-  if (dirs.length > 0) {
-    lines.push('', '## 状态目录', '');
-    for (const dir of dirs) {
-      const path = dir.path ?? `.packhub/state/${dir.id}`;
-      const retain = dir.retain === 'remove' ? '卸载时一起删除' : '卸载时保留';
-      lines.push(`- \`${dir.id}\`：${path}（${retain}）${dir.description ? `——${dir.description}` : ''}`);
-    }
-  }
-  return `${lines.join('\n').trimEnd()}\n`;
 }
 
 function resolveAbout(

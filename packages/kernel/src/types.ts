@@ -134,14 +134,7 @@ export interface AdjustSpec {
   patch?: PatchSpec[];
 }
 
-/** 入口指南：作者指定的 doc 部件，或编译期从整合事实生成的正文。 */
-export interface GuideSpec {
-  /** 指向已安装的 doc 部件；与 content 二选一 */
-  part?: string;
-  /** 没有声明入口部件时，编译期生成的正文 */
-  content?: string;
-}
-
+/** 入口：指向一个资源，说明块按资源类型给出“先从这开始”。它只是个指针，不是独立材料。 */
 export interface ExecSpec {
   command: string;
   args?: string[];
@@ -200,8 +193,8 @@ export interface Manifest {
     tune?: TuneSpec[];
     patch?: PatchSpec[];
   };
-  /** 入口指南：作者指定的 doc，或编译期生成的内容 */
-  guide?: { part?: string; content?: string };
+  /** 入口资源 id；说明块按它的类型给出入口行。没有就不写入口 */
+  entry?: string;
   /** 持久状态目录；资源里用 ${state.<id>} 引用 */
   state?: StateDirSpec[];
   /** 按资源做二次修改（整文件 / 一段 / 删掉 / 改参数） */

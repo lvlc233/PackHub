@@ -95,18 +95,10 @@ export function validateGraph(manifest: Manifest): { graph: Graph; issues: Issue
     issues.push(...checkSource(parsed, res.integrity, `${at}.source`));
   });
 
-  // 整合层：内核自己解释 exclude / tune，不依赖作者编译器的产出。
+  // 调整层：内核自己解释 exclude / tune，不依赖作者编译器的产出。
   const adjust = manifest.adjust;
   if (adjust) {
     for (const [i, item] of (adjust.exclude ?? []).entries()) {
-      if (manifest.guide?.part === item.part) {
-        issues.push({
-          code: ISSUE_CODES.adjustInvalid,
-          severity: 'error',
-          message: `adjust.exclude[${i}] 不能排除入口指南：${item.part}`,
-        });
-        continue;
-      }
       // 作者编译器已经把被排除的资源从 resources 里拿掉了；这里再见到它说明是
       // 手写清单或旧清单，内核自己补一次。已经不在集合里也照样记进 excluded。
       if (!resources.has(item.part)) {

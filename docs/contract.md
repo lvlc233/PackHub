@@ -127,7 +127,7 @@ parts:
   - id: guide
     kind: doc
     from: ./GUIDE.md
-    entry: true              # 入口指南，最多一个；不写就由编译期生成
+    entry: true              # 入口资源，最多一个；任意 kind 都行
   - id: review
     kind: skill
     from: ./skills/doc-review
@@ -151,18 +151,18 @@ checks:
 5. `https` 来源必须带 `integrity`，或 `build --fetch` 现算；`import` 保留作者写的摘要并校验。
 6. 意图编译成 §1 的 v0 清单与 §3 的锁；`build` 产出 `build/v0` 与 `.phub`。同一意图两次 build 的 `build/v0/*`、`build/stamp.json` 与 `.phub` 字节一致（归档不写 mtime）。
 7. **`adjust` 是作者对材料的调整**，只有三种：
-   - `exclude`：不装某个部件，记 reason；入口指南不能排除。
+   - `exclude`：不装某个部件，记 reason；入口资源也能被排除（排除后就没有入口）。
    - `tune`：只并 MCP 参数（`config`），不改正文。
    - `patch`：改正文，`part` + `file` / `at` / `nth` / `where` / `with`（文本替换或 `null` 删除）；对象参数不再接受，参数走 `tune`。编译成 v0 的 `modify`，原件不动。
-8. `entry: true` 只能给 doc，最多一个；编译成清单 `guide.part`。没有入口时编译期按部件与整合事实生成 `guide.content`，安装时落成一份指南文件。
+8. `entry: true` 可以给任意资源（doc / skill / mcp / command / config），最多一个；编译成清单 `entry: <资源 id>`。内核不生成指南：没有入口就没有“先从这里开始”那一行。
 9. `about` 只是一句描述，进 `metadata.description`；不再生成作者手写的前置上下文（`context` 已删除）。
 10. `import` 只做它能做的：`install.exec` / `scenario` / 四种旧检查类型 / 被引用的 `vars` 显式拒绝；未知或推断的字段不静默映射。
 11. **Pack 不管理资源依赖。** `provides` / `needs` / `optional` / `wire` 已从作者面与清单里删除；旧清单带这些字段会被点名拒绝。资源运行时需要另一个资源，是资源自身的打包问题，不属于 Pack。
-12. **整合层不编码运行顺序、固定产物链或循环。** 运行期用哪些能力、按什么顺序、组合几次，由 agent 按任务决定。内核只保证入口可读、安装与卸载可逆。
+12. **调整层不编码运行顺序、固定产物链或循环。** 运行期用哪些能力、按什么顺序、组合几次，由 agent 按任务决定。内核只保证入口可读、安装与卸载可逆。
 
 ## 1 Manifest（`packhub.dev/v0`）
 
-清单 `packhub.yaml` 的形状由 schema 给出（`schema/packhub.v0.schema.json`）。顶层字段是 `apiVersion` / `kind` / `metadata` / `requires` / `vars` / `adjust` / `guide` / `resources` / `state` / `modify` / `signatures` / `install` / `verify`；资源之间没有依赖字段：
+清单 `packhub.yaml` 的形状由 schema 给出（`schema/packhub.v0.schema.json`）。顶层字段是 `apiVersion` / `kind` / `metadata` / `requires` / `vars` / `adjust` / `entry` / `resources` / `state` / `modify` / `signatures` / `install` / `verify`；资源之间没有依赖字段：
 
 ```yaml
 resources:
@@ -182,7 +182,7 @@ resources:
 1. 资源按清单顺序安装；没有 `provides` / `needs` / `optional`，也不存在依赖图、拓扑排序或成环检查。某个资源缺了什么，是它自己的问题，不是 Pack 负责补的。
 2. 清单不声明「只装其中一个实现」：没有互斥组，也没有选择字段；`additionalProperties: false`，schema 没定义的字段判 schema error。
 3. `adjust` 由内核自己解释，不只给人看：`exclude` 把资源从集合里拿掉（`plan.excluded` 带 `adjust-exclude: <理由>`），`tune` 把参数并进 MCP 的 `config`。手写清单与作者编译出的清单走同一套语义。
-4. `guide` 是入口：`{ part }` 指向已装的 doc，`{ content }` 由安装期写成知识目录里的指南文件。宿主说明块由整合事实派生（排除 / 调参 / 补丁 / 指南路径 / 部件 `note` + 落点），作者不再写前置散文；`context` 字段已删除。
+4. `entry` 是资源指针：`entry: <资源 id>`，说明块按该资源的类型给出入口行（doc 给路径、command 给命令名、MCP 给资源 id、skill 给目录）。没有 `entry` 就没有入口行；入口资源被排除就是没有入口。
 5. 每个部件可写一行 `note`（≤300 字）：这个能力读什么、写什么、什么时候有用。它只进说明块与指南，内核不做语义检查；排除的部件不会出现在能力地图里。
 
 ### 清单插值
