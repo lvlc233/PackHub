@@ -1,4 +1,4 @@
-apiVersion: packhub.dev/v0
+﻿apiVersion: packhub.dev/v0
 kind: Pack
 
 metadata:
@@ -21,23 +21,18 @@ resources:
     config:
       command: npx
       args: ["-y", "@dougis/markdown-lint-mcp@1.0.5"]
-    provides: [tool/lint@1]
 
   - id: review-rubric
     type: knowledge
     source: ./resources/review-rubric.md
-    provides: [content/review-rubric@1]
 
   - id: reader-brief
     type: prompt
     source: ./resources/reader-brief.md
-    provides: [content/reader-brief@1]
 
   - id: doc-review
     type: skill
     source: ./skills/doc-review
-    needs: [tool/lint@1, content/review-rubric@1, content/reader-brief@1]
-    provides: [skill/doc-review@1]
 
 verify:
   # 落盘文件的哈希由计划里的 write.integrity 自动派生，门禁项不靠作者手写。

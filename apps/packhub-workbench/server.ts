@@ -24,7 +24,6 @@ import {
   removeEdit,
   shipPack,
   updateIntent,
-  wirePart,
   type AuthorIssue,
 } from '@packhub/authoring';
 
@@ -383,7 +382,7 @@ function syncDerived(derived: Derived[]): { ok: true; added: string[] } | { ok: 
       if ((intent.parts ?? []).some((p) => p.id === item.id)) { conflict = item.id; return; }
       intent.parts = intent.parts ?? [];
       intent.parts.push({
-        id: item.id, kind: item.kind as never, from: item.from, needs: [],
+        id: item.id, kind: item.kind as never, from: item.from,
         ...(item.commands ? { commands: item.commands } : {}),
       });
       added.push(item.id);
@@ -438,13 +437,12 @@ function preview(): Preview {
 function state() {
   const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
   const intent = loaded.intent;
-  const compiled = compileIntent(intent, { dir: packDir, mode: 'check', line: loaded.line });
-  const provides = new Map((compiled.parts ?? []).map((p) => [p.id, p.tokens]));
   const parts = (intent.parts ?? []).map((part) => ({
-    id: part.id ?? '', kind: part.kind, from: part.from, needs: part.needs ?? [],
+    id: part.id ?? '', kind: part.kind, from: part.from,
     ...(part.role ? { role: part.role } : {}),
-    ...(part.optional ? { optional: true } : {}),
-    provides: provides.get(part.id ?? '') ?? [], files: filesFor(part.from),
+    ...(part.entry ? { entry: true } : {}),
+    ...(part.note ? { note: part.note } : {}),
+    files: filesFor(part.from),
     description: part.from.startsWith('./') ? describeSource(resolve(packDir, part.from)) : '',
     mode: part.from.startsWith('./') ? modeOf(part.id, part.from.slice(2)) : 'overlay',
     ...(part.commands ? { commands: part.commands } : {}),
@@ -967,14 +965,12 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const id = String(input.id ?? '');
       const role = input.role === undefined ? undefined : String(input.role);
-      const optional = input.optional === undefined ? undefined : Boolean(input.optional);
       const exists = loadIntentFile(join(packDir, 'pack.yaml')).intent.parts?.some((p) => p.id === id);
       if (!exists) return fail(res, 404, 'part-missing', '没有这个资源');
       const result = updateIntent(packDir, (intent) => {
         const part = intent.parts?.find((p) => p.id === id);
         if (!part) return;
         if (role !== undefined) part.role = role as 'knowledge' | 'prompt';
-        if (optional !== undefined) part.optional = optional;
       });
       if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
       json(res, 200, { ok: true });
@@ -1018,7 +1014,7 @@ const server = createServer(async (req, res) => {
       if ((loaded.intent.parts ?? []).some((p) => p.id === id || p.from === from)) return fail(res, 409, 'remote-conflict', `已存在：${id}`);
       const result = updateIntent(packDir, (intent) => {
         intent.parts = intent.parts ?? [];
-        intent.parts.push({ id, kind: kind as never, from, needs: [] });
+        intent.parts.push({ id, kind: kind as never, from });
       });
       if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
       json(res, 200, { ok: true, id });
@@ -1125,13 +1121,6 @@ const server = createServer(async (req, res) => {
       const indexes = (loaded.intent.integration?.patch ?? []).map((e, i) => (e.part === part ? i + 1 : 0)).filter(Boolean).sort((a, b) => b - a);
       for (const index of indexes) removeEdit({ dir: packDir, index });
       json(res, 200, { ok: true, removed: indexes.length });
-      return;
-    }
-    if (url.pathname === '/api/needs' && req.method === 'POST') {
-      const input = await body(req);
-      const needs = Array.isArray(input.needs) ? input.needs.map(String) : [];
-      const result = wirePart({ dir: packDir, consumer: String(input.part ?? ''), needs, mode: input.mode === 'set' ? 'set' : 'merge' });
-      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }
     if (url.pathname === '/api/part/remove' && req.method === 'POST') {

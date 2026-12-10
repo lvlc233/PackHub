@@ -43,17 +43,11 @@ Pack 里的一条能力声明，它相对于 Agent，而不是相对于整个 ha
 
 可以指向包内文件、代码仓库、包管理器或 URL。
 
-### Composition（能力依赖）
+### Composition（资源之间没有依赖）
 
-`provides` / `needs` 只表达能力依赖与**安装顺序**：谁提供什么能力、谁需要什么能力。它不是运行流程，也不携带运行期产物；安装顺序不等于使用顺序。
+Pack 不管理资源之间的依赖：没有 `provides` / `needs` / `optional`，也没有 `wire`。资源按清单顺序独立安装，装不装只由作者的选择决定。
 
-这是唯一的依赖关系：没有互斥组，也没有「这次只装其中一个实现」的选择。作者面按**部件 id** 写依赖（`wire a --needs b`），编译期再解析成令牌。
-
-能力写成令牌 `<form>/<name>@<major>`（`tool/repo-search@1`、`skill/doc-review@1`）。`form` 是闭集 `tool` / `skill` / `content` / `config`，表示能力被消费的形态——工具调用、技能、可读内容、配置——**不是资源类型**：`mcp` / `tool2` 通常给 `tool/*`，`skill` 给 `skill/*`，`prompt` / `knowledge` 给 `content/*`，`config` 给 `config/*`。名字只描述能做什么，不泄漏资源类型；`@` 后是接口主版本（不小于 1 的整数），主版本不同就是两种能力。
-
-`needs` 同时是能力依赖和安装顺序：多个资源可以 `provides` 同一令牌（能力叠加），它们全部安装、不互斥；消费者的每个 `needs` 只要至少有一个 provider 就算满足。所有 provider 都排在消费者之前，成环报错。没有单独的 `dependsOn`。
-
-没有 `composition` 块：依赖由 `provides` / `needs` 承载。运行期怎么组合由 agent 决定，内核不生成、也不检查固定路径。
+某个资源在运行时需要另一个资源，是资源自身的打包问题；真要做依赖分析，是另一个工具的事，不进入 Pack 格式。Pack 只负责选择、调参、补丁、入口与共享工作区。
 
 ### 不编码 Workflow（边界）
 
@@ -63,7 +57,7 @@ Pack 不编码运行顺序、固定产物链或循环。把「先 A 再 B 再 C�
 
 ### Intent（意图）
 
-意图是作者的书面声明（`pack.yaml`）：包身份、部件（skill / mcp / doc / command / config）、整合（`integration`：排除 / 调参 / 补丁）、入口指南（`entry`）、持久目录（`data`）、检查命令（`checks`）。作者不写宿主路径、不写能力令牌、不写 v0 字段：令牌由 `kind + id` 推导，路径由编译器按宿主落点生成。
+意图是作者的书面声明（`pack.yaml`）：包身份、部件（skill / mcp / doc / command / config）、整合（`integration`：排除 / 调参 / 补丁）、入口指南（`entry`）、持久目录（`data`）、检查命令（`checks`）。作者不写宿主路径、不写 v0 字段：路径由编译器按宿主落点生成。
 
 意图编译成 v0 清单与锁，再打包成 `.phub`；它只属于作者层（`packages/authoring`），消费侧（`pal` / kernel / runtime）只认 v0。格式见 [contract.md](contract.md) 的 §1.0。
 
@@ -85,7 +79,7 @@ v0 清单是**编译产物与消费契约**：有哪些资源、整合记录（�
 
 清单、锁和要随包带走的内容进同一个归档。它只负责把包送到；
 
-打包不负责整合：不挑资源、不改接线、不做调校，也不生成安装计划。默认自包含；打包也不安装——产物交给 `pal install`（见 Install 词条）。
+打包不负责整合：不挑资源、不调参、不打补丁，也不生成安装计划。默认自包含；打包也不安装——产物交给 `pal install`（见 Install 词条）。
 
 ### Plan（计划）
 
@@ -132,7 +126,7 @@ remove 对两类 home 不同：managed 删整根（默认直接删根，`--keep-
 
 清单里的 `${layout.*}` 是这套落点回答的派生视图：`skillsDir` / `knowledgeDir` / `promptsDir` / `binDir` / `configDir` / `cacheDir` 分别等于对应 `destination(kind)`，`configFile` = `destination('mcp')`、`instructionFile` = `destination('instruction')`，`root` 是包自己的 `.packhub` 状态根（不是安装根）；没有指令面的形态（平铺目录）不派生 `instructionFile`，清单里写了就报未定义变量。带 `base: 'home'` 的落点给 home 下的相对路径，带 `base: 'absolute'` 的落点给绝对路径；宿主改掉自己的回答，插值跟着变。
 
-它在 `pal install` 上是**安装参数**（`--host`）；`packhub check` 只拿 `--host` 在临时目录里真装，不写用户目录。它不是 Pack 属性：不进锁、不进内容哈希，作者面的 `add` / `wire` 都不接受它；同一个 Pack 装到不同宿主，锁与签名不变，变的只是落点与计划（`planFor` 现算）。清单与资源也都不声明安装形态——旧清单带 `targets` 会被判 schema error。
+它在 `pal install` 上是**安装参数**（`--host`）；`packhub check` 只拿 `--host` 在临时目录里真装，不写用户目录。它不是 Pack 属性：不进锁、不进内容哈希，作者面的 `add` / `edit` 都不接受它；同一个 Pack 装到不同宿主，锁与签名不变，变的只是落点与计划（`planFor` 现算）。清单与资源也都不声明安装形态——旧清单带 `targets` 会被判 schema error。
 
 宿主的全部知识在 kernel 的宿主注册表里：`kernel/src/harness/contract.ts` 定义 `HarnessSpec` 与查表 API，`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes` 各自一个模块，在模块里 `registerHarness`——落点回答（`destination`）、环境 home 与环境变量、MCP 方言、可执行名与版本参数、凭据文件、启动模式表与探针配方都在各自文件里；`harness/index.ts` import 一遍完成注册。加一个宿主 = 新建 `harness/<id>.ts` + 在 index 加一行 import，launcher / runtime / 探针都从注册表查，不用改。`HarnessId` 是运行期字符串：编译期穷尽性没有了，靠 `isHarnessId()` 与 schema 的 pattern 兜底；注册是 import 副作用，重复 id 或非法 id 直接抛错。注册表在代码里、不在用户数据里，第三方宿主仍不能自己加（见 decisions）。
 

@@ -19,7 +19,6 @@ export interface IngestProposal {
   transport?: 'stdio' | 'http';
   args?: string[];
   commands?: IntentCommand[];
-  needs: string[];
   issues: AuthorIssue[];
   notes: string[];
   /** --fix 时会写回的文件（相对 pack 目录）与内容 */
@@ -288,7 +287,6 @@ export function inspectSource(dir: string, source: string): { proposal?: IngestP
       ...(transport ? { transport } : {}),
       ...(args ? { args } : {}),
       ...(commands ? { commands } : {}),
-      needs: [],
       issues,
       notes,
       fixes,

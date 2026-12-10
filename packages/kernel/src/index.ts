@@ -26,20 +26,7 @@ export {
   PACK_VERSION_PATTERN,
   type LoadResult,
 } from './manifest.ts';
-export { validateGraph, type Graph, type GraphEdge } from './graph.ts';
-export {
-  CAPABILITY_FORMS,
-  CAPABILITY_TOKEN_PATTERN,
-  isCapabilityToken,
-  parseCapabilityToken,
-  type CapabilityForm,
-  type ParsedCapability,
-} from './capability.ts';
-export {
-  describeComposition,
-  type Composition,
-  type CompositionContext,
-} from './composition.ts';
+export { validateGraph, type Graph } from './graph.ts';
 export {
   RESOURCE_KINDS,
   buildMcpSpec,

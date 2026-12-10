@@ -15,7 +15,7 @@ const PACK_KEYS = new Set([
   'name', 'version', 'title', 'description', 'license', 'visibility', 'keywords', 'authors', 'homepage',
 ]);
 const PART_KEYS = new Set([
-  'id', 'kind', 'from', 'role', 'integrity', 'provides', 'needs', 'optional', 'entry', 'bridge', 'note',
+  'id', 'kind', 'from', 'role', 'integrity', 'entry', 'note',
   'args', 'env', 'token', 'transport', 'commands',
 ]);
 const COMMAND_KEYS = new Set(['name', 'run', 'usage', 'args', 'env']);
@@ -24,7 +24,6 @@ const EXCLUDE_KEYS = new Set(['part', 'reason']);
 const TUNE_KEYS = new Set(['part', 'config', 'note']);
 const PATCH_KEYS = new Set(['part', 'file', 'at', 'nth', 'where', 'with', 'note']);
 const VISIBILITY = new Set(['public', 'unlisted', 'internal', 'private']);
-const TOKEN_PATTERN = /^(tool|skill|content|config)\/[a-z][a-z0-9-]*@[1-9][0-9]*$/;
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
@@ -362,20 +361,6 @@ function validatePart(
     }
   }
 
-  if (part.provides !== undefined) {
-    if (!isStringArray(part.provides)) {
-      issues.error({ code: 'shape', file, line: lineOf(`${path}.provides`), field: 'provides', message: 'provides 要是能力数组' });
-    } else {
-      for (const token of part.provides) {
-        if (!TOKEN_PATTERN.test(token)) {
-          issues.error({
-            code: 'shape', file, line: lineOf(`${path}.provides`), field: 'provides',
-            message: `能力要写成 <form>/<name>@1，例如 tool/lint@1（现在是 ${token}）`,
-          });
-        }
-      }
-    }
-  }
   if (part.args !== undefined && isStringArray(part.args) && part.args.some((a) => a.includes('{{'))) {
     issues.error({
       code: 'shape', file, line: lineOf(`${path}.args`), field: 'args',
@@ -400,10 +385,6 @@ function validatePart(
       });
     }
   }
-  if (part.needs !== undefined && !isStringArray(part.needs)) {
-    issues.error({ code: 'shape', file, line: lineOf(`${path}.needs`), field: 'needs', message: 'needs 要是部件 id 数组' });
-  }
-
   if (part.entry !== undefined) {
     if (typeof part.entry !== 'boolean') {
       issues.error({
@@ -424,34 +405,6 @@ function validatePart(
       issues.error({ code: 'shape', file, line: lineOf(`${path}.note`), field: 'note', message: 'note 要写一句话，说明这个部件在这里做什么' });
     } else if ([...part.note].length > 300) {
       issues.error({ code: 'shape', file, line: lineOf(`${path}.note`), field: 'note', message: `note 最多 300 字（现在 ${[...part.note].length} 字）` });
-    }
-  }
-
-  if (part.bridge !== undefined) {
-    if (!isStringArray(part.bridge)) {
-      issues.error({ code: 'shape', file, line: lineOf(`${path}.bridge`), field: 'bridge', message: 'bridge 要是部件 id 数组' });
-    } else {
-      if (part.bridge.length < 2) {
-        issues.error({
-          code: 'shape', file, line: lineOf(`${path}.bridge`), field: 'bridge',
-          message: 'bridge 至少写两个部件 id：这个部件把哪两端接起来',
-        });
-      }
-      const seen = new Set<string>();
-      for (const id of part.bridge) {
-        if (!ID_PATTERN.test(id)) {
-          issues.error({
-            code: 'shape', file, line: lineOf(`${path}.bridge`), field: 'bridge',
-            message: `bridge 里要写部件 id（小写字母、数字、-）：${id}`,
-          });
-        } else if (seen.has(id)) {
-          issues.error({
-            code: 'shape', file, line: lineOf(`${path}.bridge`), field: 'bridge',
-            message: `bridge 里的部件 id 重复：${id}`,
-          });
-        }
-        seen.add(id);
-      }
     }
   }
 

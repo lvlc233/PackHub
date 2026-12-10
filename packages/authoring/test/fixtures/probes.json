@@ -1,10 +1,9 @@
 {
   "apiVersion": "rebuild.probe/v0",
-  "note": "G0 的 12 例错误 + 4 类反例 + 3 个迁移拒绝的可执行断言。G3 按此写测试。行号按 fixture 的 pack.yaml 实际行（不含 ±1 容忍）；校验顺序固定：1 形状（未知字段/种类/按种类必填/版本类型）→ 2 来源（语法、存在性、种类匹配、模板位置）→ 3 接线（needs 存在、成环）。顺序本身是断言的一部分。",
+  "note": "G0 的 12 例错误 + 4 类反例 + 3 个迁移拒绝的可执行断言。G3 按此写测试。行号按 fixture 的 pack.yaml 实际行（不含 ±1 容忍）；校验顺序固定：1 形状（未知字段/种类/按种类必填/版本类型）→ 2 来源（语法、存在性、种类匹配、模板位置）。顺序本身是断言的一部分。",
   "validationOrder": [
     "shape",
-    "source",
-    "wiring"
+    "source"
   ],
   "orderNotes": "source 阶段：模板位置检查先于本地来源存在性（C4 断言）；mcp/command 的按种类必填在 shape 阶段（05/06 断言）。",
   "fixtures": {
@@ -35,18 +34,6 @@
     "08-version-number": [
       "pack.yaml",
       "d.md"
-    ],
-    "09-bad-capability": [
-      "pack.yaml"
-    ],
-    "10-unmet-need": [
-      "pack.yaml",
-      "skills/review/SKILL.md"
-    ],
-    "11-cycle": [
-      "pack.yaml",
-      "a.md",
-      "b.md"
     ],
     "12-unpinned-npm": [
       "pack.yaml"
@@ -309,54 +296,6 @@
             "版本",
             "字符串",
             "1.0"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "09-bad-capability",
-      "cmd": "check",
-      "exit": 1,
-      "expect": [
-        {
-          "file": "pack.yaml",
-          "line": 7,
-          "field": "provides",
-          "messageContains": [
-            "@1",
-            "tool/lint@1"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "10-unmet-need",
-      "cmd": "check",
-      "exit": 1,
-      "expect": [
-        {
-          "file": "pack.yaml",
-          "line": 7,
-          "field": "needs",
-          "messageContains": [
-            "ghost",
-            "没有部件"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "11-cycle",
-      "cmd": "check",
-      "exit": 1,
-      "expect": [
-        {
-          "file": "pack.yaml",
-          "line": 7,
-          "field": "needs",
-          "messageContains": [
-            "成环",
-            "a → b → a"
           ]
         }
       ]

@@ -1,5 +1,5 @@
 // 作者面的类型：只属于 @packhub/authoring，不进 kernel。
-// 作者写的是「部件 + 整合 + 检查」，路径 / 令牌 / 宿主落点由编译器产出。
+// 作者写的是「部件 + 整合 + 检查」，路径 / 宿主落点由编译器产出。
 
 export const AUTHOR_API_VERSION = 'packhub.dev/author/v0';
 
@@ -9,9 +9,6 @@ export type PartKind = (typeof PART_KINDS)[number];
 
 /** 资料的角色：知识（默认）还是提示词。 */
 export type DocRole = 'knowledge' | 'prompt';
-
-/** 能力的消费形态（与 v0 的令牌 form 同源，但作者默认不写）。 */
-export type CapabilityForm = 'tool' | 'skill' | 'content' | 'config';
 
 export interface IntentPack {
   name: string;
@@ -54,7 +51,7 @@ export interface IntentTune {
   note?: string;
 }
 
-/** 整合层：选择（exclude）、调参（tune）、补丁（patch）。桥接写在部件上。 */
+/** 整合层：选择（exclude）、调参（tune）、补丁（patch）。 */
 export interface IntentIntegration {
   exclude?: IntentExclude[];
   tune?: IntentTune[];
@@ -77,13 +74,8 @@ export interface IntentPart {
   from: string;
   role?: DocRole;
   integrity?: string;
-  provides?: string[];
-  needs?: string[];
-  optional?: boolean;
   /** 入口指南：整个包最多一个；不写就由编译期生成 */
   entry?: boolean;
-  /** 桥接：这个部件把哪两个部件接起来（≥2 个 id），编译期自动加安装依赖 */
-  bridge?: string[];
   /** 给人看的说明，写进指南 */
   note?: string;
   // mcp
@@ -117,11 +109,9 @@ export interface Intent {
   checks?: IntentCheck[];
 }
 
-/** 编译期从意图推导出来的部件视图（含 id、能力令牌）。 */
+/** 编译期从意图推导出来的部件视图（含 id、路径变量）。 */
 export interface ResolvedPart extends IntentPart {
   id: string;
-  form: CapabilityForm;
-  tokens: string[];
   /** `{{parts.<id>.dir|file|entry|config}}` 的替换值（v0 的 `${layout.*}` 写法） */
   vars: Partial<Record<'dir' | 'file' | 'entry' | 'config', string>>;
 }

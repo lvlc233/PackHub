@@ -17,11 +17,9 @@ const PARTS = `resources:
   - id: rules
     type: knowledge
     source: ./rules.md
-    provides: [content/rules@1]
   - id: extra
     type: knowledge
     source: ./extra.md
-    provides: [content/extra@1]
 `;
 
 describe('内核解释整合层', () => {
@@ -53,42 +51,18 @@ integration:
     expect((graph.resources.get('lint')?.config as { args: string[] }).args).toEqual(['--new']);
   });
 
-  it('bridge：两端先装，桥后装；端点令牌进 needs', () => {
-    const { graph, issues } = graphOf(`${PARTS}  - id: link
-    type: knowledge
-    source: ./link.md
-    provides: [content/link@1]
-integration:
-  bridge:
-    - part: link
-      between: [rules, extra]
-`);
-    expect(issues).toEqual([]);
-    expect(graph.resources.get('link')?.needs).toEqual(
-      expect.arrayContaining(['content/rules@1', 'content/extra@1']),
-    );
-    const order = graph.order;
-    expect(order.indexOf('link')).toBeGreaterThan(order.indexOf('rules'));
-    expect(order.indexOf('link')).toBeGreaterThan(order.indexOf('extra'));
-    expect(graph.edges.filter((e) => e.consumer === 'link')).toHaveLength(2);
-  });
-
-  it('指向不存在的部件、排除入口指南、补丁落在被排除资源上，都报错', () => {
+  it('排除入口指南、调参指向不存在的资源、补丁落在被排除资源上，都报错', () => {
     const { issues } = graphOf(`${PARTS}  - id: guide
     type: knowledge
     source: ./guide.md
-    provides: [content/guide@1]
 guide: { part: guide }
 integration:
   exclude:
     - part: guide
-    - part: nope
     - part: extra
-  bridge:
+  tune:
     - part: nope
-      between: [rules, extra]
-  patch:
-    - part: rules
+      config: { x: 1 }
 modify:
   - resource: extra
     with: x

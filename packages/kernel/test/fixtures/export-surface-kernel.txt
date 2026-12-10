@@ -15,22 +15,16 @@ buildLock
 buildMcpSpec
 buildPlan
 canonicalize
-CAPABILITY_FORMS
-CAPABILITY_TOKEN_PATTERN
-CapabilityForm
 CatalogEntry
 CatalogHit
 checkLockConsistency
 checkSource
 claimServerName
 CODEX_SKILL_YAML
-Composition
-CompositionContext
 contentHashOf
 deepMerge
 defaultLaunchMode
 describeAction
-describeComposition
 Destination
 DestinationContext
 DestinationKind
@@ -44,7 +38,6 @@ ExecSpec
 execWrapperPath
 findLaunchMode
 Graph
-GraphEdge
 harness
 HARNESS_ID_PATTERN
 harnesses
@@ -55,7 +48,6 @@ INDEX_API_VERSION
 InstalledResource
 instructionFileFor
 interpolate
-isCapabilityToken
 isHarnessId
 isPlainObject
 isResourceType
@@ -92,9 +84,7 @@ PACK_NAME_PATTERN
 PACK_VERSION_PATTERN
 PackContext
 PACKHUB_ENV
-parseCapabilityToken
 parseCatalog
-ParsedCapability
 ParsedSource
 parseManifest
 parseSource
@@ -145,7 +135,6 @@ toServerName
 undoSharedPaths
 validateGraph
 VerifyCheck
-BridgeSpec
 ExcludeSpec
 GuideSpec
 IntegrationSpec

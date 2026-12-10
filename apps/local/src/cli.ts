@@ -13,7 +13,6 @@ import {
   planCommand,
   shipCommand,
   verifyCommand,
-  wireCommand,
 } from './commands/author.ts';
 import {
   trustAdd,
@@ -161,12 +160,11 @@ export const main: CommandDef = command({
   meta: { name: 'packhub', version: pkg.version, description: 'Agent 能力的整合包工具' },
   // 命令面按「对象」划分：packhub 只做生产（Pack 目录：清单 / 锁 / 打包 / 发布 / 签名），
   // 安装与运行归 pal（安装进项目、起实例都不在这里）。
-  // 作者面：new / add / wire / explain / check / build / ship / import / diff。
+  // 作者面：new / add / explain / check / build / ship / import / diff。
   // 旧作者命令（init / plan / verify / lock / pack / publish / resource）已删除，不留转发。
   subCommands: {
     new: newCommand,
     add: addCommand,
-    wire: wireCommand,
     edit: editCommand,
     explain: explainCommand,
     plan: planCommand,

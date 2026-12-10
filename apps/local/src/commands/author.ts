@@ -1,4 +1,4 @@
-// 作者命令：new / add / wire / explain / check / build / ship / import / diff。
+// 作者命令：new / add / explain / check / build / ship / import / diff。
 // 命令只解析参数、调 authoring、排版输出；判定逻辑都在 @packhub/authoring。
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -22,7 +22,6 @@ import {
   loadIntentFile,
   newPack,
   shipPack,
-  wirePart,
   type CheckResult,
   type AuthorIssue,
   type IngestProposal,
@@ -35,7 +34,6 @@ const KIND_LABEL: Record<string, string> = { skill: '技能', mcp: '工具服务
 const API = {
   new: 'packhub.dev/author-new/v0',
   add: 'packhub.dev/author-add/v0',
-  wire: 'packhub.dev/author-wire/v0',
   explain: 'packhub.dev/author-explain/v0',
   check: 'packhub.dev/author-check/v0',
   build: 'packhub.dev/author-build/v0',
@@ -139,7 +137,7 @@ export const addCommand = command({
     token: { type: 'string', description: '凭证环境变量名' },
     transport: { type: 'string', description: 'stdio | http' },
     integrity: { type: 'string', description: '远程来源的摘要' },
-    needs: { type: 'string', description: '需要的部件 id，逗号分隔' },
+    note: { type: 'string', description: '给人看的说明，写进指南' },
     command: { type: 'string', description: '命令部件的 name=run[,name=run]（usage 默认等于 name）' },
   },
   run({ args }) {
@@ -198,7 +196,7 @@ export const addCommand = command({
       ...(args.token ? { token: String(args.token) } : {}),
       ...(args.transport ? { transport: String(args.transport) as 'stdio' | 'http' } : {}),
       ...(args.integrity ? { integrity: String(args.integrity) } : {}),
-      ...(args.needs ? { needs: list(args.needs) } : {}),
+      ...(args.note ? { note: String(args.note) } : {}),
       ...(commands.length > 0 ? { commands } : {}),
     });
     if (!result.ok) fail(result.issues, jsonMode, exitFor(result.issues), API.add);
@@ -207,7 +205,6 @@ export const addCommand = command({
       return;
     }
     say(`+ ${result.id}（${KIND_LABEL[kind] ?? kind}）`);
-    if (result.id) say(`  接线用部件 id：packhub wire <消费方> --needs ${result.id}`);
   },
 });
 
@@ -222,25 +219,6 @@ function printProposal(proposal: IngestProposal): void {
   for (const fix of proposal.fixes) say(`  · 可补写 ${fix.file} 的 frontmatter（--fix）`);
   for (const issue of proposal.issues) say(`  ${issue.severity === 'error' ? 'x' : 'warn'} ${issue.message}`);
 }
-
-export const wireCommand = command({
-  meta: { name: 'wire', description: '按部件 id 接线：某个部件需要另外几个部件' },
-  args: {
-    consumer: { type: 'positional', required: true, description: '消费方部件 id' },
-    needs: { type: 'string', required: true, description: '提供方部件 id，逗号分隔' },
-    dir: { type: 'string', default: '.', description: 'Pack 目录' },
-    json: { type: 'boolean', default: false },
-  },
-  run({ args }) {
-    const result = wirePart({ dir: resolve(String(args.dir)), consumer: String(args.consumer), needs: list(args.needs) });
-    if (!result.ok) fail(result.issues, Boolean(args.json), exitFor(result.issues), API.wire);
-    if (args.json) {
-      json({ apiVersion: API.wire, ok: true, consumer: String(args.consumer), needs: list(args.needs) });
-      return;
-    }
-    say(`已接线：${String(args.consumer)} 用到 ${list(args.needs).join('、')}`);
-  },
-});
 
 export const editCommand = command({
   meta: { name: 'edit', description: '覆盖式修改：改某个资源的一段，不改原件；--list 看已有修改' },
@@ -571,15 +549,12 @@ export const diffCommand = command({
     const result = diffPack(resolve(String(args.dir)));
     if (!result.ok) fail(result.issues, jsonMode, exitFor(result.issues), API.diff);
     if (jsonMode) {
-      json({ apiVersion: API.diff, ok: true, parts: result.parts, wiring: result.wiring, files: result.targets, patch: result.patch });
+      json({ apiVersion: API.diff, ok: true, parts: result.parts, files: result.targets, patch: result.patch });
       return;
     }
     say(`部件：+${result.parts.added.length} / -${result.parts.removed.length}`);
     for (const id of result.parts.added) say(`  + ${id}`);
     for (const id of result.parts.removed) say(`  - ${id}`);
-    say(`接线：+${result.wiring.added.length} / -${result.wiring.removed.length}`);
-    for (const edge of result.wiring.added) say(`  + ${edge}`);
-    for (const edge of result.wiring.removed) say(`  - ${edge}`);
     say(`补丁：+${result.patch.added.length} / -${result.patch.removed.length} / ~${result.patch.changed.length}`);
     for (const line of result.patch.added) say(`  + ${line}`);
     for (const line of result.patch.removed) say(`  - ${line}`);

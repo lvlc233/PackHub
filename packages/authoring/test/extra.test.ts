@@ -23,7 +23,6 @@ describe('id 推导与冲突', () => {
       header(`parts:\n  - kind: mcp\n    from: npm:@scope/foo-mcp@1.0.0\n`),
     );
     expect(compiled.parts[0]!.id).toBe('foo');
-    expect(compiled.parts[0]!.tokens).toEqual(['tool/foo@1']);
   });
 
   it('同名 id 自动加 -2，并给作者一条说明', () => {

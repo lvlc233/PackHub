@@ -13,7 +13,7 @@ npm i -g dist/local       # 得到 packhub / pal 两个命令
 
 ## 写一个整合包（作者面）
 
-作者只写一份 `pack.yaml`（意图），不写 v0 清单、不写宿主路径、不写能力令牌：
+作者只写一份 `pack.yaml`（意图），不写 v0 清单、不写宿主路径：
 
 ```bash
 pnpm packhub new acme/review-kit ./review-kit
@@ -22,8 +22,7 @@ pnpm packhub add ./skills/doc-review --dir review-kit          # 预览：识别
 pnpm packhub add ./skills/doc-review --dir review-kit --yes    # 复制进 resources/ 并写入 pack.yaml
 pnpm packhub add --scan ./sources --dir review-kit --yes       # 扫一个目录，一次导入认得出的资源
 pnpm packhub add mcp npm:@dougis/markdown-lint-mcp@1.0.5 --dir review-kit   # 显式类型仍可用
-pnpm packhub wire doc-review --needs markdown-lint --dir review-kit
-# 整合：排除不装的、调 MCP 参数、桥接两个资源、给正文打补丁
+# 整合：排除不装的、调 MCP 参数、给正文打补丁
 pnpm packhub edit rubric --at '# 评审标准' --with '换成团队自己的标准' --dir review-kit
 pnpm packhub edit --list --dir review-kit
 # 在目标宿主上真装一遍：每格给 可安装 / 需启动 / 不完整 / 未验证 / 不可
@@ -45,7 +44,7 @@ pnpm packhub ship review-kit --to ./registry
 
 ## 两个命令族
 
-`packhub` 只碰 Pack 目录（作者面）：`new` / `add` / `wire` 写意图，`check` 在目标宿主上真装一遍，`build` 出包，`ship` 发版，`import` 迁移旧 v0 包。`pal` 负责装和跑：安装类命令 `install` / `uninstall` / `verify` / `rollback` / `update` 的 target 是 home（`--home <路径|名字>`，managed 用名字、attached 用路径或名字）或项目（`--project <目录>`）；`install` 不给 target 时在 PAL 数据目录建一个 managed 命名 home（名字 `<host>-<packSlug>`），`--home` 则装进宿主的真实全局目录（attached）。attached 的默认名撞车会自动改用 `<名字>-attached`；`remove` 对 managed 删整根、对 attached 只摘记录（卸包 + 删 PAL 记录，目录与用户文件保留）；clone / backup / restore / migrate 仍只对 managed。home 侧还有 `adopt` 与起停看护，本机状态看 `list` / `ps` / `health`，审计看 `list --history`。
+`packhub` 只碰 Pack 目录（作者面）：`new` / `add` 写意图，`check` 在目标宿主上真装一遍，`build` 出包，`ship` 发版，`import` 迁移旧 v0 包。`pal` 负责装和跑：安装类命令 `install` / `uninstall` / `verify` / `rollback` / `update` 的 target 是 home（`--home <路径|名字>`，managed 用名字、attached 用路径或名字）或项目（`--project <目录>`）；`install` 不给 target 时在 PAL 数据目录建一个 managed 命名 home（名字 `<host>-<packSlug>`），`--home` 则装进宿主的真实全局目录（attached）。attached 的默认名撞车会自动改用 `<名字>-attached`；`remove` 对 managed 删整根、对 attached 只摘记录（卸包 + 删 PAL 记录，目录与用户文件保留）；clone / backup / restore / migrate 仍只对 managed。home 侧还有 `adopt` 与起停看护，本机状态看 `list` / `ps` / `health`，审计看 `list --history`。
 
 宿主（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes`）在 kernel 的注册表里：每个宿主一个模块，加宿主 = 新模块 + `harness/index.ts` 一行 import；落点由宿主模块的 `destination` 自己回答，启动方式由同一个模块的 `modes` / `defaultMode` 声明（`kind` 决定交给 core、前台 exec 还是 detached app，`available` 回答「这份 home 上能不能用」），attached home 只对已验证全局落点的宿主开放（opencode / claude-code / codex / hermes / workbody / dsh）；hermes 没有项目级落点（不能用 `--project`，用默认命名 home 或 `--home`）；第三方宿主暂不支持（见 [docs/concepts.md](docs/concepts.md) 的 Harness 词条）。dsh 的 MCP 是 per-profile 的：attached 安装默认写进 `<home>/profiles/*/cordis.patch.yml` 里**已有**的每一个 profile；加 `--profile <名字>` 只装那一个（profile 不存在会报错、不创建），一个 profile 都没有且没指定时也报错（先启动一次 dsh 生成 profile）；装完再新建的 profile 不在安装时补，`pal health` 会枚举当前所有 profile——`all` 记录把缺条目的报成警告，单个 profile 的记录把其它 profile 显示成 scope 外「未安装」并提示 `pal update --profile <名字>`；`pal update --profile <名字>` 可以直接换安装范围（`--profile all` 回到全部），旧 profile 的本包条目摘掉、用户条目保留，不必先 uninstall。
 
@@ -132,8 +131,8 @@ pnpm pal config <home> --name <新名字>    # 给 home 改名
 | `packages/runner` | 干净目录 install + verify，产出报告 |
 | `packages/registry` | 发布、索引生成、门禁 |
 | `packages/launcher` | PAL：home 内核（managed / attached、启停与看护、体检、基线）与安装 target 命令 |
-| `apps/local` | `packhub` 命令（作者面：new / add / wire / explain / check / build / ship / import / diff） |
-| `apps/packhub-workbench` | 工作台：本机服务 + 四区（资源 / 内容 / 接线 / 预览）；`pnpm workbench <pack-dir>` 起服务，浏览器打开 |
+| `apps/local` | `packhub` 命令（作者面：new / add / edit / explain / check / build / ship / import / diff） |
+| `apps/packhub-workbench` | 工作台：本机服务 + 资源页；`pnpm workbench <pack-dir>` 起服务，浏览器打开 |
 | `apps/pal-desktop` | PAL 桌面端（Electron）：实例 / 安装 / 整合包 / 项目 / 宿主 / 设置；设计与验收见该目录的 `README.md`、`docs/design-system.md`、`CONTRACT.md` |
 
 ## 本地开发

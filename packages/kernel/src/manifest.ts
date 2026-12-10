@@ -91,7 +91,12 @@ const REMOVED_FIELDS: { where: 'top' | 'resource' | 'requires' | 'metadata'; key
   {
     where: 'top',
     keys: ['slots', 'bindings', 'roles'],
-    message: '已删除：可替换位/备选组模型已移除；依赖关系用资源级 provides / needs 表达。删掉这个键。',
+    message: '已删除：可替换位/备选组模型已移除。删掉这个键。',
+  },
+  {
+    where: 'resource',
+    keys: ['provides', 'needs', 'optional'],
+    message: '已删除：Pack 不管理资源依赖，资源按清单顺序独立安装。删掉这些键。',
   },
   {
     where: 'resource',
@@ -106,7 +111,7 @@ const REMOVED_FIELDS: { where: 'top' | 'resource' | 'requires' | 'metadata'; key
   {
     where: 'resource',
     keys: ['dependsOn'],
-    message: '已删除：needs 同时决定安装顺序，不再需要 dependsOn。删掉这个键。',
+    message: '已删除：Pack 不管理资源依赖；删掉这个键，资源各自独立安装。',
   },
   {
     where: 'requires',

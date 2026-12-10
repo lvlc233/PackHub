@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 describe('作者 CLI', () => {
-  it('new → add → wire → explain', () => {
+  it('new → add → explain', () => {
     const dir = temp();
     expect(packhub(['new', 'acme/kit', '.'], dir).code).toBe(0);
     mkdirSync(join(dir, 'skills/review'), { recursive: true });
@@ -46,12 +46,10 @@ describe('作者 CLI', () => {
 
     expect(packhub(['add', 'skill', './skills/review', '--dir', '.'], dir).code).toBe(0);
     expect(packhub(['add', 'doc', './docs/rubric.md', '--dir', '.'], dir).code).toBe(0);
-    const wired = packhub(['wire', 'review', '--needs', 'rubric', '--dir', '.'], dir);
-    expect(wired.code).toBe(0);
     const explained = packhub(['explain'], dir);
     expect(explained.code).toBe(0);
-    expect(explained.out).toContain('skill/review@1');
-    expect(explained.out).toContain('需要 rubric');
+    expect(explained.out).toContain('review（skill）');
+    expect(explained.out).toContain('rubric（doc）');
   });
 
   it('check 给矩阵；--require 不满足时退 1', () => {
@@ -97,7 +95,6 @@ function prepared(): string {
   writeFileSync(join(dir, 'docs/rubric.md'), '# rubric\n');
   expect(packhub(['add', 'skill', './skills/review', '--dir', '.'], dir).code).toBe(0);
   expect(packhub(['add', 'doc', './docs/rubric.md', '--dir', '.'], dir).code).toBe(0);
-  expect(packhub(['wire', 'review', '--needs', 'rubric', '--dir', '.'], dir).code).toBe(0);
   const pack = readFileSync(join(dir, 'pack.yaml'), 'utf8').replace('visibility: private', 'visibility: public');
   writeFileSync(join(dir, 'pack.yaml'), pack);
   return dir;

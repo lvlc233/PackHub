@@ -1,4 +1,4 @@
-﻿apiVersion: packhub.dev/author/v0
+apiVersion: packhub.dev/author/v0
 pack:
   name: acme/basic
   version: "0.1.0"
@@ -7,7 +7,6 @@ parts:
   - id: review
     kind: skill
     from: ./skills/review
-    needs: [lint]
   - id: lint
     kind: mcp
     from: npm:markdownlint-cli2@0.14.0

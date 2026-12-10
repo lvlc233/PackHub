@@ -1,11 +1,11 @@
-// 作者动作：new / add / wire / explain 与 ship / diff。
+// 作者动作：new / add / explain 与 ship / diff。
 
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addPart, explainPack, newPack, wirePart } from '../src/scaffold.ts';
+import { addPart, explainPack, newPack } from '../src/scaffold.ts';
 import { build } from '../src/build.ts';
 import { shipPack } from '../src/ship.ts';
 import { diffPack } from '../src/diff.ts';
@@ -23,8 +23,8 @@ afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-describe('new / add / wire / explain', () => {
-  it('new 创建 pack.yaml，add/wire 成功后 explain 能列出能力', () => {
+describe('new / add / explain', () => {
+  it('new 创建 pack.yaml，add 成功后 explain 能列出部件', () => {
     const dir = temp();
     expect(newPack({ name: 'acme/kit', dir }).ok).toBe(true);
     mkdirSync(join(dir, 'skills/review'), { recursive: true });
@@ -34,13 +34,11 @@ describe('new / add / wire / explain', () => {
 
     expect(addPart({ dir, kind: 'skill', from: './skills/review' }).ok).toBe(true);
     expect(addPart({ dir, kind: 'doc', from: './docs/rubric.md' }).ok).toBe(true);
-    const wired = wirePart({ dir, consumer: 'review', needs: ['rubric'] });
-    expect(wired.ok).toBe(true);
 
     const explained = explainPack(dir);
     expect(explained.ok).toBe(true);
-    expect(explained.lines.join('\n')).toContain('skill/review@1');
-    expect(explained.lines.join('\n')).toContain('需要 rubric');
+    expect(explained.lines.join('\n')).toContain('review（skill）');
+    expect(explained.lines.join('\n')).toContain('rubric（doc）');
   });
 
   it('add 写坏条目不落盘：mcp 本地来源直接拒绝，文件保持原样', () => {

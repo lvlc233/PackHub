@@ -22,21 +22,13 @@ resources:
   - id: rules
     type: knowledge
     source: ./rules.md
-    provides: [content/rules@1]
   - id: extra
     type: knowledge
     source: ./extra.md
-    provides: [content/extra@1]
   - id: lint
     type: mcp
     source: npm:@acme/lint@1.0.0
     transport: stdio
-    provides: [tool/lint@1]
-  - id: bridge
-    type: knowledge
-    source: ./bridge.md
-    provides: [content/bridge@1]
-    needs: [content/rules@1, content/extra@1]
 ${extra}
 `;
 
@@ -46,13 +38,11 @@ describe('整合事实与入口指南', () => {
       'packhub.yaml': base(`integration:
   exclude: [{ part: old, reason: 和 rules 重复 }]
   tune: [{ part: lint, config: { level: 2 } }]
-  bridge: [{ part: bridge, between: [rules, extra] }]
   patch: [{ part: rules, at: '## 规则', note: 收紧一段 }]
 guide: { content: "# 入口\\n先读 rules。\\n" }
 `),
       'rules.md': '# 规则\n',
       'extra.md': '# 额外\n',
-      'bridge.md': '# 桥\n',
     });
     const { plan, issues } = planFor(loadPack(dir), { harness: 'dsh' });
     expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
@@ -62,7 +52,6 @@ guide: { content: "# 入口\\n先读 rules。\\n" }
     expect(content).toContain('这个项目装了一个整合包');
     expect(content).toContain('排除：`old`（和 rules 重复）');
     expect(content).toContain('调整：`lint`（level）');
-    expect(content).toContain('桥接：`bridge`（rules ↔ extra）');
     expect(content).toContain('补丁：`rules`（## 规则）');
     rmSync(dir, { recursive: true, force: true });
   });

@@ -123,7 +123,6 @@ integration:
     - part: rubric
       at: "# 评审标准"
       with: 换成团队自己的评审标准。
-  # 桥接写在部件上：bridge: [a, b]
 parts:
   - id: guide
     kind: doc
@@ -132,23 +131,13 @@ parts:
   - id: review
     kind: skill
     from: ./skills/doc-review
-    needs: [lint]
   - id: lint
     kind: mcp
     from: npm:@dougis/markdown-lint-mcp@1.0.5
-    provides: [tool/lint@1]
   - id: rubric
     kind: doc
     from: ./docs/rubric.md
     role: knowledge
-  - id: review-to-rubric
-    kind: command
-    from: ./bridges/review-to-rubric
-    bridge: [review, rubric]  # 跨资源适配；编译期自动加两端的安装依赖
-    commands:
-      - name: review-check
-        run: check.mjs
-        usage: 按 rubric 检查 review 的产出
 checks:
   - run: ["node", "{{parts.review.dir}}/scripts/check-structure.mjs"]
 ```
@@ -157,40 +146,43 @@ checks:
 
 1. 必填只有 `apiVersion` / `pack.name` / `pack.version` / 至少一个 part；未知字段报错，带文件名、行号、字段与修法。
 2. `parts[].kind` 是闭集 `skill` / `mcp` / `doc` / `command` / `config`；`from` 只认 `./` / `npm:` / `https://` / `github:`（`github:` 只用于技能）。
-3. 作者不写令牌：默认按 `kind + id` 推导，`provides` 只用于覆盖；`needs` 写**部件 id**，编译期解析成令牌。
+3. 作者不写令牌，也不写资源之间的依赖：资源按清单顺序独立安装，装不装只由作者的选择决定。
 4. `{{parts.<id>.dir|file|entry|config}}` 只允许出现在 `checks.run` 与 `about`；编译成 §2 里的 `${layout.*}`。
 5. `https` 来源必须带 `integrity`，或 `build --fetch` 现算；`import` 保留作者写的摘要并校验。
 6. 意图编译成 §1 的 v0 清单与 §3 的锁；`build` 产出 `build/v0` 与 `.phub`。同一意图两次 build 的 `build/v0/*`、`build/stamp.json` 与 `.phub` 字节一致（归档不写 mtime）。
-7. **`integration` 是整合层**，只有四种：
-   - `exclude`：不装某个部件，记 reason；被 `needs` 引用、桥接部件、入口指南不能排除。
+7. **`integration` 是整合层**，只有三种：
+   - `exclude`：不装某个部件，记 reason；入口指南不能排除。
    - `tune`：只并 MCP 参数（`config`），不改正文。
    - `patch`：改正文，`part` + `file` / `at` / `nth` / `where` / `with`（文本替换或 `null` 删除）；对象参数不再接受，参数走 `tune`。编译成 v0 的 `modify`，原件不动。
-   - `bridge`：写在部件上（`bridge: [a, b]`，≥2 个已存在部件）。桥自己是一份材料，编译期给它加两端的能力依赖，并在清单 `integration.bridge` 留记录。
 8. `entry: true` 只能给 doc，最多一个；编译成清单 `guide.part`。没有入口时编译期按部件与整合事实生成 `guide.content`，安装时落成一份指南文件。
 9. `about` 只是一句描述，进 `metadata.description`；不再生成作者手写的前置上下文（`context` 已删除）。
 10. `import` 只做它能做的：`install.exec` / `scenario` / 四种旧检查类型 / 被引用的 `vars` 显式拒绝；未知或推断的字段不静默映射。
-11. **整合层不编码运行顺序、固定产物链或循环。** `bridge` 只表示「桥接部件依赖两端安装」，不是运行期边，也不规定谁先用；运行期用哪些能力、按什么顺序、组合几次，由 agent 按任务决定。内核只保证共享工作区可用、格式可组合、入口可读。
+11. **Pack 不管理资源依赖。** `provides` / `needs` / `optional` / `wire` 已从作者面与清单里删除；旧清单带这些字段会被点名拒绝。资源运行时需要另一个资源，是资源自身的打包问题，不属于 Pack。
+12. **整合层不编码运行顺序、固定产物链或循环。** 运行期用哪些能力、按什么顺序、组合几次，由 agent 按任务决定。内核只保证入口可读、安装与卸载可逆。
 
 ## 1 Manifest（`packhub.dev/v0`）
 
-清单 `packhub.yaml` 的形状由 schema 给出（`schema/packhub.v0.schema.json`）。顶层字段是 `apiVersion` / `kind` / `metadata` / `requires` / `vars` / `integration` / `guide` / `resources` / `state` / `modify` / `signatures` / `install` / `verify`；接线不占顶层字段，写在资源自己的 `provides` / `needs` 上：
+清单 `packhub.yaml` 的形状由 schema 给出（`schema/packhub.v0.schema.json`）。顶层字段是 `apiVersion` / `kind` / `metadata` / `requires` / `vars` / `integration` / `guide` / `resources` / `state` / `modify` / `signatures` / `install` / `verify`；资源之间没有依赖字段：
 
 ```yaml
 resources:
   - id: markdownlint
     type: tool2
-    provides: [tool/lint@1]
+    source: npm:markdownlint-cli2@0.14.0
+    commands:
+      - name: markdownlint
+        usage: 检查 Markdown
   - id: doc-review
     type: skill
-    needs: [tool/lint@1]
+    source: ./skills/doc-review
 ```
 
 不变量：
 
-1. `provides` / `needs` 都写成能力令牌（写法见 §2）。同一令牌允许多个 provider：它们全部安装、不互斥，消费者的每个 `needs` 只要至少有一个 provider 就算满足。
+1. 资源按清单顺序安装；没有 `provides` / `needs` / `optional`，也不存在依赖图、拓扑排序或成环检查。某个资源缺了什么，是它自己的问题，不是 Pack 负责补的。
 2. 清单不声明「只装其中一个实现」：没有互斥组，也没有选择字段；`additionalProperties: false`，schema 没定义的字段判 schema error。
-3. `integration` 由内核自己解释，不只给人看：`exclude` 把资源从集合里拿掉（`plan.excluded` 带 `integration-exclude: <理由>`），`tune` 把参数并进 MCP 的 `config`，`bridge` 把两端的 `provides` 令牌加进桥的 `needs`（两端先装、桥后装）。手写清单与作者编译出的清单走同一套语义。
-4. `guide` 是入口：`{ part }` 指向已装的 doc，`{ content }` 由安装期写成知识目录里的指南文件。宿主说明块由整合事实派生（排除 / 调参 / 桥接 / 补丁 / 指南路径 + 能力与落点），作者不再写前置散文；`context` 字段已删除。
+3. `integration` 由内核自己解释，不只给人看：`exclude` 把资源从集合里拿掉（`plan.excluded` 带 `integration-exclude: <理由>`），`tune` 把参数并进 MCP 的 `config`。手写清单与作者编译出的清单走同一套语义。
+4. `guide` 是入口：`{ part }` 指向已装的 doc，`{ content }` 由安装期写成知识目录里的指南文件。宿主说明块由整合事实派生（排除 / 调参 / 补丁 / 指南路径 + 落点），作者不再写前置散文；`context` 字段已删除。
 
 ### 清单插值
 
@@ -215,14 +207,13 @@ resources:
     { "actionId": "write#1", "op": "write", "to": ".packhub/knowledge/style-guide.md", "from": "./resources/style-guide.md", "integrity": "sha256-…", "resource": "style-guide" }
   ],
   "verify": [{ "type": "command", "run": ["node", "scripts/self-test.mjs"] }],
-  "excluded": [{ "resource": "tts-a", "reason": "optional-unmet" }],
+  "excluded": [{ "resource": "tts-a", "reason": "integration-exclude: 和 tts-b 重复" }],
   "planHash": "sha256-…"
 }
 ```
 
 1. `planHash` = 计划自身的哈希，用于确保版本一致性。
 2. `harness` 可选：写 `dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes` 时按该宿主的落点回答（`destination`）物化；不写就是平铺目录，计划里没有这个字段。
-3. `plan --json` 在计划对象外带一份 `wiring`：`describeComposition` 从清单派生的接线，只有两组——`capabilities`（能力令牌 → provider 列表，按令牌排序）与 `edges`（`needs` 派生的 provider → consumer 边）。它是 CLI 输出，不进 `planHash`、不进锁，也不进 state 里的计划快照。
 
 动作原语：`fetch`、`unpack`、`copy`、`write`、`delete`、`link.skill`、`link.exec`、`register.mcp`、`exec`、`instruction`、`state.dir`。
 
@@ -273,9 +264,7 @@ resources:
 - `state.dir` 只建目录；清单里的 `state` 块决定路径与 `retain`，目录不参与 `written`、不随快照回滚删除。
 - `exec` 带 `command/args/cwd/env/timeout` 与 `approval: required`：计划里永远标待批准，执行层必须显式 `--allow-exec` 才跑。退出码非零算失败，触发整次安装回滚。`undo` 目前只作记录，不自动执行。
 
-`excluded` 记录没进计划的资源，`reason` 两种：`optional-unmet`（可选资源缺依赖，级联跳过）、`host-managed`（调用方按资源类型跳过，不进安装计划）。它们不进动作列表，但必须在计划里可见。
-
-能力令牌统一写成 `<form>/<name>@<major>`：`form` 是闭集 `tool` / `skill` / `content` / `config`，表示能力的消费形态、不是资源类型；`name` 匹配 `[a-z][a-z0-9-]*`，只描述能做什么；`major` 是从 1 起的正整数，主版本不同就视为不兼容的两种能力（目前只有精确匹配，没有范围）。资源的 `provides` / `needs` 共用这套写法，schema 用同一个正则 `^(tool|skill|content|config)/[a-z][a-z0-9-]*@[1-9][0-9]*$`。
+`excluded` 记录没进计划的资源，`reason` 两种：`integration-exclude: <理由>`（作者选择不装）、`host-managed`（调用方按资源类型跳过，不进安装计划）。它们不进动作列表，但必须在计划里可见。
 
 ## 3 Lock（`packhub.dev/lock/v0`）
 

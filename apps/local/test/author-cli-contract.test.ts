@@ -1,5 +1,5 @@
 // B1–B4 + B6/B8 的 CLI 契约：未知宿主不假绿、--remove 只收正整数、
-// new/add/wire/plan/build 的 --json 与失败信封、清单类错统一退 2（人读与 JSON 同码）、
+// new/add/plan/build 的 --json 与失败信封、清单类错统一退 2（人读与 JSON 同码）、
 // build --no-check 仍做锚点校验、本地 mcp.json 拒绝且不复制。
 
 import { execFileSync } from 'node:child_process';
@@ -97,7 +97,7 @@ integration:
   });
 });
 
-describe('B3 new / add / wire / plan 的 --json', () => {
+describe('B3 new / add / plan 的 --json', () => {
   it('new --json 有信封与 file', () => {
     const dir = temp();
     const result = packhub(['new', 'acme/nj', '.', '--json'], dir);
@@ -119,13 +119,6 @@ describe('B3 new / add / wire / plan 的 --json', () => {
     expect((JSON.parse(a.out) as { apiVersion: string; ok: boolean; id: string }).id).toBe('a');
     const b = packhub(['add', 'doc', './docs/b.md', '--dir', '.', '--json'], dir);
     expect((JSON.parse(b.out) as { id: string }).id).toBe('b');
-
-    const wired = packhub(['wire', 'b', '--needs', 'a', '--dir', '.', '--json'], dir);
-    expect(wired.code).toBe(0);
-    const wiredJson = JSON.parse(wired.out) as { apiVersion: string; ok: boolean; consumer: string; needs: string[] };
-    expect(wiredJson.apiVersion).toBe('packhub.dev/author-wire/v0');
-    expect(wiredJson.consumer).toBe('b');
-    expect(wiredJson.needs).toEqual(['a']);
   });
 
   it('plan --harness 拼错退 2 且带 JSON（不再是空 stdout）', () => {

@@ -53,9 +53,7 @@ export interface AddPartOptions {
   token?: string;
   transport?: 'stdio' | 'http';
   integrity?: string;
-  needs?: string[];
   entry?: boolean;
-  bridge?: string[];
   note?: string;
   commands?: { name: string; run: string; usage?: string }[];
 }
@@ -90,9 +88,7 @@ export function addPart(opts: AddPartOptions): MutationResult {
     ...(opts.token ? { token: opts.token } : {}),
     ...(opts.transport ? { transport: opts.transport } : {}),
     ...(opts.integrity ? { integrity: opts.integrity } : {}),
-    ...(opts.needs ? { needs: opts.needs } : {}),
     ...(opts.entry ? { entry: true } : {}),
-    ...(opts.bridge ? { bridge: opts.bridge } : {}),
     ...(opts.note ? { note: opts.note } : {}),
     ...(opts.commands
       ? { commands: opts.commands.map((c) => ({ name: c.name, run: c.run, usage: c.usage ?? c.name })) }
@@ -201,50 +197,13 @@ export function removeEdit(opts: RemoveEditOptions): MutationResult {
   return { ok: true, issues: [], notices: [], wrote: true };
 }
 
-export interface WireOptions {
-  dir: string;
-  consumer: string;
-  needs: string[];
-  mode?: 'merge' | 'set';
-}
-
-export function wirePart(opts: WireOptions): MutationResult {
-  const dir = resolve(opts.dir);
-  const file = join(dir, 'pack.yaml');
-  if (!existsSync(file)) return { ok: false, issues: [missing()], notices: [], wrote: false };
-  const text = readFileSync(file, 'utf8');
-  const doc = parseDocument(text);
-  const partsNode = doc.get('parts', true);
-  if (!isSeq(partsNode)) return { ok: false, issues: [issue('shape', 'pack.yaml', 1, '', '还没有部件，先 add')], notices: [], wrote: false };
-  let found = false;
-  for (const item of partsNode.items) {
-    if (isMap(item) && String(item.get('id')) === opts.consumer) {
-      found = true;
-      const current = item.get('needs');
-      const values = isSeq(current) ? current.items.map((n) => String(n)) : [];
-      const merged = opts.mode === 'set' ? [...new Set(opts.needs)] : [...new Set([...values, ...opts.needs])];
-      item.set('needs', doc.createNode(merged));
-    }
-  }
-  if (!found) {
-    return { ok: false, issues: [issue('wiring', 'pack.yaml', 1, 'needs', `没有部件叫 ${opts.consumer}`)], notices: [], wrote: false };
-  }
-  const next = String(doc);
-  const issues = validate(dir, next);
-  if (issues.some((i) => i.severity === 'error')) return { ok: false, issues, notices: [], wrote: false };
-  writeFileSync(file, next, 'utf8');
-  return { ok: true, issues: [], notices: [], wrote: true };
-}
-
 export interface RemovePartOptions {
   dir: string;
   id: string;
 }
 
 /**
- * 删部件：同时清掉别处对它的引用——
- * needs 里的它、其它部件的 bridge 里的它、integration 的 exclude / tune / patch。
- * 桥接失去一端就凑不够两端，那个桥也一起删掉。
+ * 删部件：同时清掉 integration 的 exclude / tune / patch 里对它的引用。
  */
 export function removePart(opts: RemovePartOptions): MutationResult {
   const dir = resolve(opts.dir);
@@ -254,46 +213,17 @@ export function removePart(opts: RemovePartOptions): MutationResult {
   const doc = parseDocument(text);
   const partsNode = doc.get('parts', true);
   if (!isSeq(partsNode)) return { ok: false, issues: [issue('shape', 'pack.yaml', 1, '', '还没有部件')], notices: [], wrote: false };
-  const idsOf = (): string[] => partsNode.items.filter(isMap).map((item) => String(item.get('id')));
-  if (!idsOf().includes(opts.id)) {
+  if (!partsNode.items.some((item) => isMap(item) && String(item.get('id')) === opts.id)) {
     return { ok: false, issues: [issue('remove', 'pack.yaml', 1, 'id', `没有部件叫 ${opts.id}`)], notices: [], wrote: false };
   }
-
-  const removed = new Set<string>([opts.id]);
-  const notices: string[] = [];
-  for (;;) {
-    partsNode.items = partsNode.items.filter((item) => !(isMap(item) && removed.has(String(item.get('id')))));
-    let again = false;
-    for (const item of [...partsNode.items]) {
-      if (!isMap(item)) continue;
-      const id = String(item.get('id'));
-      const needs = item.get('needs');
-      if (isSeq(needs)) {
-        const kept = needs.items.map((n) => String(n)).filter((n) => !removed.has(n));
-        if (kept.length > 0) item.set('needs', doc.createNode(kept));
-        else item.delete('needs');
-      }
-      const bridge = item.get('bridge');
-      if (!isSeq(bridge)) continue;
-      const kept = bridge.items.map((n) => String(n)).filter((n) => !removed.has(n));
-      if (kept.length < 2) {
-        // 端点不够两个，这个桥接就没意义了：一起删掉。
-        removed.add(id);
-        again = true;
-        notices.push(`桥接部件 ${id} 的端点不完整了，一起删掉`);
-        continue;
-      }
-      if (kept.length !== bridge.items.length) item.set('bridge', doc.createNode(kept));
-    }
-    if (!again) break;
-  }
+  partsNode.items = partsNode.items.filter((item) => !(isMap(item) && String(item.get('id')) === opts.id));
 
   const integration = doc.get('integration', true);
   if (isMap(integration)) {
     for (const key of ['exclude', 'tune', 'patch'] as const) {
       const seq = integration.get(key, true);
       if (!isSeq(seq)) continue;
-      seq.items = seq.items.filter((item) => !(isMap(item) && removed.has(String(item.get('part')))));
+      seq.items = seq.items.filter((item) => !(isMap(item) && String(item.get('part')) === opts.id));
       if (seq.items.length === 0) integration.delete(key);
     }
     dropEmptyIntegration(doc);
@@ -303,7 +233,7 @@ export function removePart(opts: RemovePartOptions): MutationResult {
   const issues = validate(dir, next);
   if (issues.some((i) => i.severity === 'error')) return { ok: false, issues, notices: [], wrote: false };
   writeFileSync(file, next, 'utf8');
-  return { ok: true, issues: [], notices, wrote: true };
+  return { ok: true, issues: [], notices: [], wrote: true };
 }
 
 export interface SetEntryOptions {
@@ -398,12 +328,9 @@ export function explainPack(dir: string): ExplainResult {
   const guidePart = compiled.manifest?.guide?.part;
   lines.push(`  入口指南：${guidePart ? `部件 ${guidePart}` : '编译期生成'}`);
   for (const part of compiled.parts) {
-    const state = excluded.has(part.id)
-      ? '（已排除，不装）'
-      : part.needs && part.needs.length > 0
-        ? ` → 需要 ${part.needs.join('、')}`
-        : '';
-    lines.push(`  ${part.id}（${part.kind}）${state}  提供 ${part.tokens.join('、')}`);
+    const state = excluded.has(part.id) ? '（已排除，不装）' : part.entry ? '（入口指南）' : '';
+    const note = part.note ? `：${part.note}` : '';
+    lines.push(`  ${part.id}（${part.kind}）${state}${note}`);
   }
   if (patch.length === 0) {
     lines.push('  没有补丁');

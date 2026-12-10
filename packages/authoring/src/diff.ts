@@ -1,4 +1,4 @@
-// diff：当前意图 vs 上次 build 的部件/接线/补丁；不做 git（--since 留给 G4）。
+// diff：当前意图 vs 上次 build 的部件/补丁；不做 git（--since 留给 G4）。
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -12,7 +12,6 @@ export interface DiffResult {
   ok: boolean;
   issues: AuthorIssue[];
   parts: { added: string[]; removed: string[] };
-  wiring: { added: string[]; removed: string[] };
   targets: { added: string[]; removed: string[] };
   /** 补丁的差异：added / removed / changed 都是人类可读摘要，空数组表示这类没变 */
   patch: { added: string[]; removed: string[]; changed: string[] };
@@ -30,17 +29,16 @@ export function diffPack(dir: string): DiffResult {
       ok: false,
       issues: [{ code: 'build-missing', file: 'pack.yaml', line: 1, field: '', message: '没有 build/stamp.json，先跑 packhub build', severity: 'error' }],
       parts: { added: [], removed: [] },
-      wiring: { added: [], removed: [] },
       targets: { added: [], removed: [] },
       patch: emptyPatch(),
     };
   }
-  const stamp = JSON.parse(readFileSync(stampPath, 'utf8')) as { parts?: { id: string; needs: string[] }[] };
+  const stamp = JSON.parse(readFileSync(stampPath, 'utf8')) as { parts?: { id: string }[] };
   const previous = new Map((stamp.parts ?? []).map((p) => [p.id, p]));
   const loaded = loadIntentFile(join(root, 'pack.yaml'));
-  if (loaded.issues.errors.length > 0) return { ok: false, issues: loaded.issues.errors, parts: { added: [], removed: [] }, wiring: { added: [], removed: [] }, targets: { added: [], removed: [] }, patch: emptyPatch() };
+  if (loaded.issues.errors.length > 0) return { ok: false, issues: loaded.issues.errors, parts: { added: [], removed: [] }, targets: { added: [], removed: [] }, patch: emptyPatch() };
   const compiled = compileIntent(loaded.intent, { dir: root, mode: 'check', line: loaded.line, file: 'pack.yaml' });
-  if (compiled.issues.errors.length > 0) return { ok: false, issues: compiled.issues.errors, parts: { added: [], removed: [] }, wiring: { added: [], removed: [] }, targets: { added: [], removed: [] }, patch: emptyPatch() };
+  if (compiled.issues.errors.length > 0) return { ok: false, issues: compiled.issues.errors, parts: { added: [], removed: [] }, targets: { added: [], removed: [] }, patch: emptyPatch() };
 
   // 只比「装了的」部件：被排除的不算新增，也不算少了。
   const current = new Map(compiled.installed.map((p) => [p.id, p]));
@@ -48,18 +46,10 @@ export function diffPack(dir: string): DiffResult {
     added: [...current.keys()].filter((id) => !previous.has(id)),
     removed: [...previous.keys()].filter((id) => !current.has(id)),
   };
-  const oldWiring = new Set<string>();
-  for (const part of previous.values()) for (const need of part.needs ?? []) oldWiring.add(`${need} → ${part.id}`);
-  const newWiring = new Set<string>();
-  for (const part of compiled.installed.values()) for (const need of part.needs ?? []) newWiring.add(`${need} → ${part.id}`);
   return {
     ok: true,
     issues: [],
     parts,
-    wiring: {
-      added: [...newWiring].filter((edge) => !oldWiring.has(edge)),
-      removed: [...oldWiring].filter((edge) => !newWiring.has(edge)),
-    },
     targets: { added: [], removed: [] },
     patch: diffPatch(previousModify(root), loaded.intent.integration?.patch ?? []),
   };

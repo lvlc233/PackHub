@@ -16,7 +16,6 @@ export const ISSUE_CODES = {
   catalogVersion: 'catalog-version',
   contextFileMissing: 'context-file-missing',
   contextOutsidePack: 'context-outside-pack',
-  dependencyCycle: 'dependency-cycle',
   duplicateCommandName: 'duplicate-command-name',
   duplicateMcpServer: 'duplicate-mcp-server',
   duplicateResourceId: 'duplicate-resource-id',
@@ -61,7 +60,6 @@ export const ISSUE_CODES = {
   undefinedVariable: 'undefined-variable',
   unknownHarness: 'unknown-harness',
   unknownResourceType: 'unknown-resource-type',
-  unmetNeed: 'unmet-need',
   unpinnedSource: 'unpinned-source',
   yamlSyntax: 'yaml-syntax',
 } as const;

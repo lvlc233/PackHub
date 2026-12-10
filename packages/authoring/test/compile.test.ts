@@ -19,14 +19,12 @@ describe('compileIntent', () => {
     expect(compiled.manifest).toBeTruthy();
   });
 
-  it('能力令牌由 kind + id 推导，needs 由部件 id 解析成令牌', () => {
+  it('资源按部件种类映射，清单里不再有 provides / needs', () => {
     const compiled = compileIntent(loaded.intent, { dir, mode: 'check', line: loaded.line, file: 'pack.yaml' });
     const manifest = compiled.manifest!;
     const review = manifest.resources.find((r) => r.id === 'review')!;
-    const lint = manifest.resources.find((r) => r.id === 'lint')!;
-    expect(lint.provides).toEqual(['tool/lint@1']);
-    expect(review.provides).toEqual(['skill/review@1']);
-    expect(review.needs).toEqual(['tool/lint@1']);
+    expect('provides' in review).toBe(false);
+    expect('needs' in review).toBe(false);
   });
 
   it('资源类型按部件种类映射', () => {

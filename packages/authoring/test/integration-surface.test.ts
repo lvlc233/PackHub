@@ -289,11 +289,11 @@ describe('整合字段与 v0 清单的镜像（schema 是权威）', () => {
     expect([...categoriesOf(fields.get('with')?.node)].sort()).toEqual(['null', 'string']);
   });
 
-  it('IntentIntegration 的三类事实与 schema 的 integration 对齐，bridge 不在其中', () => {
+  it('IntentIntegration 的三类事实与 schema 的 integration 对齐', () => {
     const fields = interfaceFields('IntentIntegration');
     expect([...fields.keys()].sort()).toEqual(['exclude', 'patch', 'tune']);
     const integration = deref(root.properties?.integration);
-    expect(Object.keys(integration.properties ?? {}).sort()).toEqual(['bridge', 'exclude', 'patch', 'tune']);
+    expect(Object.keys(integration.properties ?? {}).sort()).toEqual(['exclude', 'patch', 'tune']);
   });
 
   it('六种字段都能编译成 schema 接受的 modify（compiled keys ⊆ schema properties）', () => {

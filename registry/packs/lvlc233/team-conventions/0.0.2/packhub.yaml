@@ -23,7 +23,6 @@ resources:
   - id: commit-rules
     type: prompt
     source: ./resources/commit-rules.md
-    provides: [content/commit-message@1]
 
   - id: editor-config
     type: config
@@ -32,4 +31,5 @@ resources:
 
 vars:
   conventionsDir: ".packhub/conventions"
+
 

@@ -76,7 +76,7 @@ const help = execFileSync(process.execPath, ['--experimental-strip-types', 'apps
   encoding: 'utf8',
   stdio: ['ignore', 'pipe', 'ignore'],
 });
-for (const name of ['new', 'add', 'wire', 'explain', 'check', 'build', 'ship', 'import', 'diff']) {
+for (const name of ['new', 'add', 'edit', 'explain', 'check', 'build', 'ship', 'import', 'diff']) {
   if (!new RegExp(`\\b${name}\\b`).test(help)) failures.push(`gate6 帮助里没有新命令 ${name}`);
 }
 for (const name of ['init', 'lock', 'publish', 'resource']) {

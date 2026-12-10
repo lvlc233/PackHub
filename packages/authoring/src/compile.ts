@@ -1,10 +1,9 @@
-// 意图 → v0 清单：来源检查、id 推导、接线解析、整合层（排除 / 调参 / 桥接 / 补丁 / 指南）。
+// 意图 → v0 清单：来源检查、id 推导、整合层（排除 / 调参 / 补丁 / 指南）。
 // 只产出内存里的 Manifest；写盘 / 锁 / 打包在 build 层。
 
 import { existsSync, statSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import type {
-  BridgeSpec,
   ExcludeSpec,
   GuideSpec,
   IntegrationSpec,
@@ -16,7 +15,7 @@ import type {
   TuneSpec,
   VerifyCheck,
 } from '@packhub/kernel';
-import type { CapabilityForm, Intent, IntentPart, IntentPatch, PartKind, ResolvedPart } from './types.ts';
+import type { Intent, IntentPart, IntentPatch, PartKind, ResolvedPart } from './types.ts';
 import { IssueList } from './errors.ts';
 
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
@@ -41,7 +40,7 @@ export interface CompileResult {
   /** 真正装进包里的部件（排除之后；build / 计划用） */
   installed: ResolvedPart[];
   issues: IssueList;
-  /** 作者可读的说明（id 被自动改、桥接自动加的依赖等） */
+  /** 作者可读的说明（id 被自动改、调参并进资源等） */
   notices: string[];
 }
 
@@ -51,7 +50,6 @@ interface IntegrationFacts {
   excludeSpecs: ExcludeSpec[];
   tuneSpecs: TuneSpec[];
   tuneConfigs: Map<string, Record<string, unknown>>;
-  bridges: BridgeSpec[];
   patchSpecs: PatchSpec[];
   modify: ModifySpec[];
 }
@@ -62,17 +60,14 @@ export function compileIntent(intent: Intent, opts: CompileOptions): CompileResu
   const notices: string[] = [];
 
   const parts = resolveParts(intent, issues, file, opts.line, notices);
-  // 选择与桥接先解析：来源检查要知道哪些部件不装，接线要知道桥接补了哪些依赖。
+  // 选择先解析：来源检查要知道哪些部件不装。
   const exclude = resolveExclude(intent.integration?.exclude ?? [], parts, opts, issues, file);
-  const bridges = resolveBridge(parts, exclude.excluded, opts, issues, file, notices);
   const installed = parts.filter((part) => !exclude.excluded.has(part.id));
 
   checkSources(parts, exclude.excluded, opts, issues, file);
   if (!issues.ok) return { parts, installed, issues, notices };
-  checkWiring(parts, issues, file, opts.line);
-  if (!issues.ok) return { parts, installed, issues, notices };
 
-  // 调参与补丁放在接线之后：它们要按「已存在的部件」解释。
+  // 调参与补丁：它们要按「已存在的部件」解释。
   const tune = resolveTune(intent.integration?.tune ?? [], parts, exclude.excluded, opts, issues, file);
   const patch = resolvePatch(intent.integration?.patch ?? [], parts, exclude.excluded, opts, issues, file);
   const facts: IntegrationFacts = {
@@ -80,7 +75,6 @@ export function compileIntent(intent: Intent, opts: CompileOptions): CompileResu
     excludeSpecs: exclude.specs,
     tuneSpecs: tune.specs,
     tuneConfigs: tune.configs,
-    bridges,
     patchSpecs: patch.specs,
     modify: patch.modify,
   };
@@ -115,23 +109,12 @@ function resolveParts(
       });
     }
     used.add(finalId);
-    const form = formOf(part);
-    const tokens = part.provides ? part.provides : [`${form}/${finalId}@1`];
     return {
       ...part,
       id: finalId,
-      form,
-      tokens,
       vars: varsOf(part, finalId),
     };
   });
-}
-
-function formOf(part: IntentPart): CapabilityForm {
-  if (part.kind === 'skill') return 'skill';
-  if (part.kind === 'doc') return 'content';
-  if (part.kind === 'config') return 'config';
-  return 'tool';
 }
 
 export function derivePartId(part: IntentPart, index: number): string {
@@ -194,12 +177,6 @@ function resolveExclude(
   file: string,
 ): { excluded: Set<string>; specs: ExcludeSpec[] } {
   const byId = new Map(parts.map((part) => [part.id, part]));
-  const neededBy = new Map<string, string[]>();
-  for (const part of parts) {
-    for (const need of part.needs ?? []) {
-      neededBy.set(need, [...(neededBy.get(need) ?? []), part.id]);
-    }
-  }
   const excluded = new Set<string>();
   const specs: ExcludeSpec[] = [];
   list.forEach((item, index) => {
@@ -221,80 +198,10 @@ function resolveExclude(
       });
       return;
     }
-    if ((part.bridge ?? []).length > 0) {
-      issues.error({
-        code: 'integration', file, line, field,
-        message: `桥接部件不能排除：${part.id}（它把 ${(part.bridge ?? []).join('、')} 接在一起）`,
-      });
-      return;
-    }
-    const users = neededBy.get(part.id) ?? [];
-    if (users.length > 0) {
-      issues.error({
-        code: 'integration', file, line, field,
-        message: `部件 ${part.id} 还被 ${users.join('、')} 需要，不能排除`,
-        fix: '先改掉那些部件的 needs，再来排除',
-      });
-      return;
-    }
     excluded.add(part.id);
     specs.push({ part: part.id, ...(item.reason ? { reason: item.reason } : {}) });
   });
   return { excluded, specs };
-}
-
-/**
- * 桥接：桥自己是一份材料，`bridge` 指出它接的是哪两端。
- * 编译期给桥加上两端的能力依赖，保证「两端先装、桥后装」。
- */
-function resolveBridge(
-  parts: ResolvedPart[],
-  excluded: Set<string>,
-  opts: CompileOptions,
-  issues: IssueList,
-  file: string,
-  notices: string[],
-): BridgeSpec[] {
-  const byId = new Map(parts.map((part) => [part.id, part]));
-  const bridges: BridgeSpec[] = [];
-  parts.forEach((part, index) => {
-    const between = part.bridge;
-    if (!between || between.length < 2) return;
-    const line = opts.line(`parts.${index}.bridge`);
-    const field = `parts[${index}].bridge`;
-    const ends: string[] = [];
-    for (const id of between) {
-      if (id === part.id) {
-        issues.error({
-          code: 'integration', file, line, field,
-          message: `桥接 ${part.id} 不能把自己当端点`,
-        });
-        continue;
-      }
-      const end = byId.get(id);
-      if (!end) {
-        issues.error({
-          code: 'integration', file, line, field,
-          message: `桥接 ${part.id} 指向不存在的部件：${id}`,
-          fix: `可用的部件：${[...byId.keys()].join(' / ')}`,
-        });
-        continue;
-      }
-      if (excluded.has(id)) {
-        issues.error({
-          code: 'integration', file, line, field,
-          message: `桥接 ${part.id} 的端点 ${id} 已被排除：桥接需要两端都装`,
-        });
-        continue;
-      }
-      ends.push(id);
-    }
-    if (ends.length < 2) return;
-    part.needs = [...new Set([...(part.needs ?? []), ...ends])];
-    bridges.push({ part: part.id, between: ends, ...(part.note ? { note: part.note } : {}) });
-    notices.push(`部件 ${part.id} 是桥接：自动把 ${ends.join('、')} 记进它的安装依赖`);
-  });
-  return bridges;
 }
 
 /** 调参：只并资源参数（ResourceSpec.config），不改正文。 */
@@ -500,48 +407,6 @@ function checkSources(
   });
 }
 
-function checkWiring(parts: ResolvedPart[], issues: IssueList, file: string, line: (path: string) => number): void {
-  const byId = new Map(parts.map((p) => [p.id, p]));
-  parts.forEach((part, index) => {
-    for (const needId of part.needs ?? []) {
-      if (!byId.has(needId)) {
-        issues.error({
-          code: 'wiring', file, line: line(`parts.${index}.needs`), field: 'needs',
-          message: `部件 ${part.id} 需要 ${needId}，但没有部件叫 ${needId}`,
-        });
-      }
-    }
-  });
-  // 成环：只沿 needs 走；报第一条环路
-  const state = new Map<string, 0 | 1 | 2>();
-  const stack: string[] = [];
-  const visit = (id: string): boolean => {
-    const st = state.get(id) ?? 0;
-    if (st === 2) return false;
-    if (st === 1) {
-      const at = stack.indexOf(id);
-      const chain = [...stack.slice(at), id].join(' → ');
-      const index = parts.findIndex((p) => p.id === id);
-      issues.error({
-        code: 'wiring', file, line: line(`parts.${index}.needs`), field: 'needs',
-        message: `接线成环：${chain}`,
-      });
-      return true;
-    }
-    state.set(id, 1);
-    stack.push(id);
-    for (const needId of byId.get(id)?.needs ?? []) {
-      if (visit(needId)) return true;
-    }
-    stack.pop();
-    state.set(id, 2);
-    return false;
-  };
-  for (const part of parts) {
-    if (visit(part.id)) break;
-  }
-}
-
 function toManifest(
   intent: Intent,
   parts: ResolvedPart[],
@@ -552,18 +417,13 @@ function toManifest(
   issues: IssueList,
   file: string,
 ): Manifest | undefined {
-  const byId = new Map(parts.map((p) => [p.id, p]));
   const resources: ResourceSpec[] = [];
   for (const part of installed) {
-    const needs = [...new Set((part.needs ?? []).flatMap((id) => byId.get(id)?.tokens ?? []))];
     const base: ResourceSpec = {
       id: part.id,
       type: 'knowledge',
       source: part.from,
       ...(part.integrity ? { integrity: part.integrity } : {}),
-      provides: part.tokens,
-      ...(needs.length > 0 ? { needs } : {}),
-      ...(part.optional ? { optional: true } : {}),
     };
     if (part.kind === 'skill') {
       resources.push({ ...base, type: 'skill' });
@@ -623,7 +483,6 @@ function toManifest(
   const integrationSpec: IntegrationSpec = {
     ...(integration.excludeSpecs.length > 0 ? { exclude: integration.excludeSpecs } : {}),
     ...(integration.tuneSpecs.length > 0 ? { tune: integration.tuneSpecs } : {}),
-    ...(integration.bridges.length > 0 ? { bridge: integration.bridges } : {}),
     ...(integration.patchSpecs.length > 0 ? { patch: integration.patchSpecs } : {}),
   };
   const hasIntegration = Object.keys(integrationSpec).length > 0;
@@ -689,10 +548,6 @@ function renderGuide(
   }
   for (const item of integration.tuneSpecs) {
     facts.push(`- 调参 \`${item.part}\`：${JSON.stringify(item.config)}${item.note ? `（${item.note}）` : ''}`);
-  }
-  for (const item of integration.bridges) {
-    const ends = item.between.map((id) => `\`${id}\``).join(' 与 ');
-    facts.push(`- 桥接 \`${item.part}\`：把 ${ends} 接起来${item.note ? `（${item.note}）` : ''}`);
   }
   for (const item of integration.patchSpecs) {
     const target = [item.file, item.at ? `锚点 \`${item.at}\`` : ''].filter(Boolean).join(' · ');

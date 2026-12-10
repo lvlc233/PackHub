@@ -43,8 +43,6 @@ export function compareV0(v0Dir: string, authorDir?: string): CompareResult {
     }
     if (a.type !== b.type) differences.push(`部件 ${id} 类型变了：${a.type} → ${b.type}`);
     if (a.source !== b.source) differences.push(`部件 ${id} 来源变了：${a.source} → ${b.source}`);
-    if (!sameSet(a.needs, b.needs)) differences.push(`部件 ${id} 的连线变了：${(a.needs ?? []).join(',')} → ${(b.needs ?? []).join(',')}`);
-    if (!sameSet(a.provides, b.provides)) differences.push(`部件 ${id} 的能力变了：${(a.provides ?? []).join(',')} → ${(b.provides ?? []).join(',')}`);
   }
 
   const originalTargets = flatTargets(original);
@@ -84,12 +82,6 @@ function flatTargets(ctx: PackContext): Set<string> {
     else targets.add(`${action.op}:${'path' in action && typeof action.path === 'string' ? action.path : ''}`);
   }
   return targets;
-}
-
-function sameSet(a: string[] | undefined, b: string[] | undefined): boolean {
-  const left = [...new Set(a ?? [])].sort();
-  const right = [...new Set(b ?? [])].sort();
-  return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 function issue(message: string): AuthorIssue {

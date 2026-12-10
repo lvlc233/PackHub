@@ -47,17 +47,9 @@ export function importV0(dir: string, opts: { write?: boolean; to?: string } = {
     };
   }
 
-  const byId = new Map(manifest.resources.map((r) => [r.id, r]));
-  const tokenProviders = new Map<string, string[]>();
-  for (const resource of manifest.resources) {
-    for (const token of resource.provides ?? []) {
-      tokenProviders.set(token, [...(tokenProviders.get(token) ?? []), resource.id]);
-    }
-  }
-
   const parts: IntentPart[] = [];
   for (const resource of manifest.resources) {
-    const part = toPart(resource, byId, tokenProviders, packDir, refused, differences);
+    const part = toPart(resource, packDir, refused, differences);
     if (part) parts.push(part);
   }
   if (refused.length > 0) {
@@ -119,20 +111,14 @@ export function importV0(dir: string, opts: { write?: boolean; to?: string } = {
 
 function toPart(
   resource: ResourceSpec,
-  byId: Map<string, ResourceSpec>,
-  tokenProviders: Map<string, string[]>,
   packDir: string,
   refused: string[],
   differences: string[],
 ): IntentPart | undefined {
-  const needs = resolveNeeds(resource, tokenProviders, refused);
   const base: IntentPart = {
     id: resource.id,
     kind: 'doc',
     from: resource.source,
-    provides: resource.provides ?? [],
-    ...(needs.length > 0 ? { needs } : {}),
-    ...(resource.optional ? { optional: true } : {}),
     ...(resource.integrity ? { integrity: resource.integrity } : {}),
   };
   if (resource.type === 'skill') {
@@ -200,7 +186,6 @@ function toPart(
  * - modify（参数对象）→ integration.tune：只有 MCP 能调参，其它部件的参数型修改只能记成差异。
  * - integration.exclude → 只能记成差异：被排除的部件已经不在清单里，导不回来。
  * - integration.tune → 已经并进资源参数，同样只记差异（参数本身不会丢）。
- * - integration.bridge → 映射回部件的 bridge 字段。
  * - integration.patch 摘要 → 由 modify 重建，摘要里的 note 从 modify 拿。
  * - guide.part → 该部件的 entry；guide.content 是编译期生成的，只记差异。
  */
@@ -242,15 +227,6 @@ function toIntegration(manifest: Manifest, parts: IntentPart[], differences: str
   if (tuned.length > 0) {
     differences.push(`integration.tune：${tuned.length} 条调参已并进资源参数，导入后不再单独保留`);
   }
-  for (const item of integration?.bridge ?? []) {
-    const part = parts.find((p) => p.id === item.part);
-    if (!part) {
-      differences.push(`integration.bridge：${item.part} 不在清单里，桥接无法恢复`);
-      continue;
-    }
-    part.bridge = [...item.between];
-    if (item.note) part.note = item.note;
-  }
   if (manifest.guide?.part) {
     const part = parts.find((p) => p.id === manifest.guide!.part);
     if (part) part.entry = true;
@@ -263,21 +239,6 @@ function toIntegration(manifest: Manifest, parts: IntentPart[], differences: str
     ...(patches.length > 0 ? { patch: patches } : {}),
     ...(tunes.length > 0 ? { tune: tunes } : {}),
   };
-}
-
-function resolveNeeds(resource: ResourceSpec, tokenProviders: Map<string, string[]>, refused: string[]): string[] {
-  const needs: string[] = [];
-  for (const token of resource.needs ?? []) {
-    const providers = (tokenProviders.get(token) ?? []).filter((id) => id !== resource.id);
-    if (providers.length === 1) {
-      needs.push(providers[0]!);
-    } else if (providers.length === 0) {
-      refused.push(`${resource.id} 的 needs ${token} 找不到提供者`);
-    } else {
-      refused.push(`${resource.id} 的 needs ${token} 有多个提供者（${providers.join('、')}），v1 只能按部件接线`);
-    }
-  }
-  return [...new Set(needs)];
 }
 
 function toIntentArg(arg: string, manifest: Manifest, differences: string[], refused: string[]): string {

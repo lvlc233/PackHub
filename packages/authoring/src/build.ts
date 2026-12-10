@@ -31,7 +31,7 @@ export interface MaterializeResult {
   manifestHash?: string;
   lockHash?: string;
   version?: string;
-  parts?: { id: string; needs: string[] }[];
+  parts?: { id: string }[];
 }
 
 export interface BuildResult extends MaterializeResult {
@@ -46,7 +46,7 @@ export interface BuildStamp {
   lockHash: string;
   version: string;
   files: string[];
-  parts: { id: string; needs: string[] }[];
+  parts: { id: string }[];
 }
 
 export function hashText(text: string): string {
@@ -148,7 +148,7 @@ export async function materialize(opts: MaterializeOptions): Promise<Materialize
     manifestHash: hashText(manifestText),
     lockHash: hashText(lockText),
     version: manifest.metadata.version,
-    parts: compiled.installed.map((p) => ({ id: p.id, needs: p.needs ?? [] })),
+    parts: compiled.installed.map((p) => ({ id: p.id })),
   };
 }
 

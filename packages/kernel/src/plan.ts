@@ -837,11 +837,6 @@ function instructionBlock(
       `- 调整：\`${item.part}\`${keys ? `（${keys}）` : ''}${item.note ? ` · ${item.note}` : ''}`,
     );
   }
-  for (const item of manifest.integration?.bridge ?? []) {
-    integrationLines.push(
-      `- 桥接：\`${item.part}\`（${item.between.join(' ↔ ')}）${item.note ? ` · ${item.note}` : ''}`,
-    );
-  }
   for (const item of manifest.integration?.patch ?? []) {
     const where = [item.file, item.at].filter(Boolean).join(' · ');
     integrationLines.push(
@@ -862,10 +857,7 @@ function instructionBlock(
     ...(integrationLines.length > 0 ? ['', '这个包对材料做了什么：', ...integrationLines] : []),
     '',
     '可用的能力：',
-    ...active.map((r) => {
-      const caps = (r.provides ?? []).join('、');
-      return `- \`${r.id}\`（${r.type}）${caps ? ` → ${caps}` : ''}`;
-    }),
+    ...active.map((r) => `- \`${r.id}\`（${r.type}）`),
     ...(commands.length > 0 ? ['', '可用的命令：', ...commands] : []),
     '',
     '文件位置：',

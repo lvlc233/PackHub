@@ -1,4 +1,4 @@
-// 整合层：patch（改正文）/ exclude（不装）/ tune（调参）/ bridge（跨资源桥接）/ entry（入口指南）。
+// 整合层：patch（改正文）/ exclude（不装）/ tune（调参）/ entry（入口指南）。
 // 作者只写「选了什么、调了什么、接到哪」，清单里的资源、依赖、指南由编译期补齐。
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -178,16 +178,6 @@ describe('integration.exclude', () => {
     expect(compiled.issues.errors.some((i) => i.message.includes('排除指向不存在的部件'))).toBe(true);
   });
 
-  it('被 needs 引用的部件不能排除', () => {
-    const dir = pack(`integration:
-  exclude:
-    - part: lint
-`);
-    patchText(dir, '    from: ./skills/review\n', '    from: ./skills/review\n    needs: [lint]\n');
-    const { compiled } = compile(dir);
-    expect(compiled.issues.errors.some((i) => i.message.includes('不能排除'))).toBe(true);
-  });
-
   it('入口部件不能排除：先去掉 entry', () => {
     const dir = pack(`integration:
   exclude:
@@ -262,80 +252,6 @@ describe('integration.tune', () => {
 `);
     const { loaded } = compile(dir);
     expect(loaded.issues.errors.some((i) => i.field === 'integration.tune[0].config')).toBe(true);
-  });
-});
-
-describe('部件的 bridge', () => {
-  const BRIDGED = `  - id: link
-    kind: doc
-    from: ./docs/a.md
-    bridge: [review, lint]
-    note: 把审阅结论喂给检查命令
-`;
-
-  it('桥接自动给这个部件加上两端的安装依赖，并记进 manifest.integration.bridge', () => {
-    const dir = pack(BRIDGED);
-    const { compiled } = compile(dir);
-    expect(compiled.issues.errors).toEqual([]);
-    const link = compiled.manifest?.resources.find((r) => r.id === 'link');
-    expect(link?.needs).toEqual(['skill/review@1', 'tool/lint@1']);
-    expect(compiled.manifest?.integration?.bridge).toEqual([
-      { part: 'link', between: ['review', 'lint'], note: '把审阅结论喂给检查命令' },
-    ]);
-    expect(compiled.notices.join('\n')).toContain('桥接');
-  });
-
-  it('端点不存在：报错并给可用部件', () => {
-    const dir = pack(`  - id: link
-    kind: doc
-    from: ./docs/a.md
-    bridge: [review, ghost]
-`);
-    const { compiled } = compile(dir);
-    const error = compiled.issues.errors.find((i) => i.message.includes('ghost'));
-    expect(error?.message).toContain('桥接');
-    expect(error?.fix).toContain('review');
-  });
-
-  it('端点被排除：报错（桥接需要两端都装）', () => {
-    const dir = pack(`${BRIDGED}integration:
-  exclude:
-    - part: lint
-`);
-    const { compiled } = compile(dir);
-    expect(compiled.issues.errors.some((i) => i.message.includes('已被排除'))).toBe(true);
-  });
-
-  it('桥接部件本身不能排除', () => {
-    const dir = pack(`${BRIDGED}integration:
-  exclude:
-    - part: link
-`);
-    const { compiled } = compile(dir);
-    expect(compiled.issues.errors.some((i) => i.message.includes('桥接部件不能排除'))).toBe(true);
-  });
-
-  it('把自己当端点、少于两个端点、重复端点都报错', () => {
-    const self = pack(`  - id: link
-    kind: doc
-    from: ./docs/a.md
-    bridge: [link, review]
-`);
-    expect(compile(self).compiled.issues.errors.some((i) => i.message.includes('不能把自己当端点'))).toBe(true);
-
-    const one = pack(`  - id: link
-    kind: doc
-    from: ./docs/a.md
-    bridge: [review]
-`);
-    expect(compile(one).loaded.issues.errors.some((i) => i.message.includes('至少写两个'))).toBe(true);
-
-    const dup = pack(`  - id: link
-    kind: doc
-    from: ./docs/a.md
-    bridge: [review, review]
-`);
-    expect(compile(dup).loaded.issues.errors.some((i) => i.message.includes('重复'))).toBe(true);
   });
 });
 
@@ -446,12 +362,8 @@ describe('scaffold 的整合动作', () => {
     expect(setEntry({ dir, part: 'nope' }).ok).toBe(false);
   });
 
-  it('removePart 清掉 patch / exclude 里的引用，以及其他部件的 bridge', () => {
-    const dir = pack(`  - id: link
-    kind: doc
-    from: ./docs/a.md
-    bridge: [review, tool]
-integration:
+  it('removePart 清掉 patch / exclude 里的引用', () => {
+    const dir = pack(`integration:
   exclude:
     - part: lint
   patch:
@@ -467,9 +379,6 @@ integration:
     const text = readFileSync(join(dir, 'pack.yaml'), 'utf8');
     expect(text).not.toContain('part: review');
     expect(text).toContain('part: guide');
-    // 桥接只剩 tool 一个端点 → 桥部件也删掉
-    expect(text).not.toContain('id: link');
-    expect(result.notices.join('\n')).toContain('桥接部件 link');
   });
 
   it('removePart 删掉被排除的部件，exclude 记录跟着清', () => {

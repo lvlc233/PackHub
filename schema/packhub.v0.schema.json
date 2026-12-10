@@ -286,16 +286,6 @@
         },
         "config": {
           "type": "object"
-        },
-        "provides": {
-          "$ref": "#/definitions/capabilities"
-        },
-        "needs": {
-          "$ref": "#/definitions/capabilities"
-        },
-        "optional": {
-          "type": "boolean",
-          "default": false
         }
       },
       "allOf": [
@@ -415,15 +405,6 @@
           "uniqueItems": true
         }
       }
-    },
-    "capabilities": {
-      "$comment": "能力令牌 `<form>/<name>@<major>`：form 是消费形态的闭集，major 从 1 起。kernel 从这个 pattern 建 CAPABILITY_TOKEN_PATTERN（packages/kernel/src/capability.ts），改这里就行，别在 TS 里另写正则。",
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^(tool|skill|content|config)/[a-z][a-z0-9-]*@[1-9][0-9]*$"
-      },
-      "uniqueItems": true
     },
     "modify": {
       "type": "array",
@@ -664,37 +645,6 @@
               },
               "config": {
                 "type": "object"
-              },
-              "note": {
-                "type": "string",
-                "maxLength": 300
-              }
-            }
-          }
-        },
-        "bridge": {
-          "type": "array",
-          "description": "跨资源适配：桥自己是一份材料，between 指出接的是哪两个部件",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "part",
-              "between"
-            ],
-            "properties": {
-              "part": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]*$"
-              },
-              "between": {
-                "type": "array",
-                "minItems": 2,
-                "uniqueItems": true,
-                "items": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]*$"
-                }
               },
               "note": {
                 "type": "string",

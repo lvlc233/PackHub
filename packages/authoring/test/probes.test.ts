@@ -1,4 +1,4 @@
-// 16 个错误 fixture 的可执行断言：文件 + 行号 + 字段 + 消息必须命中。
+// 13 个错误 fixture 的可执行断言：文件 + 行号 + 字段 + 消息必须命中。
 // 断言数据在 test/fixtures/probes.json（与 tmp/rebuild/fixtures/probes.json 同源）。
 
 import { readFileSync } from 'node:fs';
@@ -25,9 +25,9 @@ const probes = JSON.parse(readFileSync(join(fixtures, 'probes.json'), 'utf8')) a
 
 const cases = probes.cases.filter((c) => c.cmd === 'check' || c.cmd === 'build');
 
-describe('意图错误探针（12 例错误 + 4 类反例）', () => {
-  it('探针数量是冻结的 16 条', () => {
-    expect(cases.length).toBe(16);
+describe('意图错误探针（13 例错误 + 4 类反例）', () => {
+  it('探针数量是冻结的 13 条', () => {
+    expect(cases.length).toBe(13);
   });
 
   for (const c of cases) {

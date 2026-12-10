@@ -10,12 +10,10 @@ const repo = join(here, '../../..');
 const registry = join(repo, 'registry/packs/lvlc233');
 
 describe('import v0 → 意图', () => {
-  it('doc-review：needs 解析成部件 id，检查命令映射成 {{parts.*}}', () => {
+  it('doc-review：检查命令映射成 {{parts.*}}', () => {
     const result = importV0(join(registry, 'doc-review/0.1.0'), { write: false });
     expect(result.ok).toBe(true);
     const intent = result.intent!;
-    const docReview = intent.parts.find((p) => p.id === 'doc-review')!;
-    expect(docReview.needs).toEqual(['markdownlint', 'review-rubric', 'reader-brief']);
     expect(intent.checks?.[0]?.run[1]).toBe('{{parts.doc-review.dir}}/scripts/check-structure.mjs');
     expect(result.differences.join('\n')).toContain('{{parts.doc-review.dir}}');
   });

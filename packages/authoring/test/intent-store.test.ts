@@ -17,7 +17,7 @@ describe('updateIntent', () => {
     writeFileSync(join(dir, 'resources', 'skills', 'foo', 'SKILL.md'), '---\nname: foo\n---\n# Foo\n');
     const result = updateIntent(dir, (intent) => {
       intent.parts = intent.parts ?? [];
-      intent.parts.push({ id: 'foo', kind: 'skill', from: './resources/skills/foo', needs: [] });
+      intent.parts.push({ id: 'foo', kind: 'skill', from: './resources/skills/foo' });
     });
     expect(result.ok).toBe(true);
     expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).toContain('id: foo');
@@ -28,7 +28,7 @@ describe('updateIntent', () => {
     const before = readFileSync(join(dir, 'pack.yaml'), 'utf8');
     const result = updateIntent(dir, (intent) => {
       intent.parts = intent.parts ?? [];
-      intent.parts.push({ id: 'nope', kind: 'skill', from: './resources/nope', needs: [] });
+      intent.parts.push({ id: 'nope', kind: 'skill', from: './resources/nope' });
     });
     expect(result.ok).toBe(false);
     expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).toBe(before);

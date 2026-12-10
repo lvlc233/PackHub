@@ -15,7 +15,6 @@ import type {
   ResourceType,
   ToolRuntime,
 } from './types.ts';
-import type { CapabilityForm } from './capability.ts';
 import type { Destination, DestinationKind } from './harness/contract.ts';
 import { claimServerName } from './mcp.ts';
 import { parseSource } from './ref.ts';
@@ -52,8 +51,6 @@ export interface KindContext {
 
 export interface ResourceKind {
   id: ResourceType;
-  /** 这个类型提供的能力属于哪种消费形态（能力令牌的 form 段） */
-  form: CapabilityForm;
   /** 对象形式的 modify 并到哪儿：mcp → config，tool2 → env，其余没有参数面 */
   paramPatch: 'config' | 'env' | null;
   materialize(ctx: KindContext, res: ResourceSpec): void;
@@ -463,12 +460,12 @@ function materializeTool(ctx: KindContext, res: ResourceSpec): void {
 
 /** 每种资源类型只在这里声明一次；Record 的键强制覆盖 ResourceType 全集。 */
 export const RESOURCE_KINDS: Record<ResourceType, ResourceKind> = {
-  mcp: { id: 'mcp', form: 'tool', paramPatch: 'config', materialize: materializeMcp },
-  skill: { id: 'skill', form: 'skill', paramPatch: null, materialize: materializeSkill },
-  prompt: { id: 'prompt', form: 'content', paramPatch: null, materialize: materializeContent },
-  knowledge: { id: 'knowledge', form: 'content', paramPatch: null, materialize: materializeContent },
-  config: { id: 'config', form: 'config', paramPatch: null, materialize: materializeConfig },
-  tool2: { id: 'tool2', form: 'tool', paramPatch: 'env', materialize: materializeTool },
+  mcp: { id: 'mcp', paramPatch: 'config', materialize: materializeMcp },
+  skill: { id: 'skill', paramPatch: null, materialize: materializeSkill },
+  prompt: { id: 'prompt', paramPatch: null, materialize: materializeContent },
+  knowledge: { id: 'knowledge', paramPatch: null, materialize: materializeContent },
+  config: { id: 'config', paramPatch: null, materialize: materializeConfig },
+  tool2: { id: 'tool2', paramPatch: 'env', materialize: materializeTool },
 };
 
 export function buildMcpSpec(res: ResourceSpec, raw: Record<string, unknown>): Record<string, unknown> {

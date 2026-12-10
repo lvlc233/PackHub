@@ -26,7 +26,7 @@ export {
 export { importV0, type ImportResult } from './import.ts';
 export { planIntent, verifyIntent, type PreviewOptions, type PreviewResult, type VerifyIntentResult } from './preview.ts';
 export { updateIntent, type UpdateIntentResult } from './intent-store.ts';
-export { newPack, addPart, wirePart, removePart, setEntry, clearEntry, editPart, removeEdit, explainPack, describeEdit, type NewPackOptions, type AddPartOptions, type EditPartOptions, type RemovePartOptions, type SetEntryOptions, type ClearEntryOptions, type RemoveEditOptions, type MutationResult, type ExplainResult } from './scaffold.ts';
+export { newPack, addPart, removePart, setEntry, clearEntry, editPart, removeEdit, explainPack, describeEdit, type NewPackOptions, type AddPartOptions, type EditPartOptions, type RemovePartOptions, type SetEntryOptions, type ClearEntryOptions, type RemoveEditOptions, type MutationResult, type ExplainResult } from './scaffold.ts';
 export {
   ingest,
   ingestScan,
@@ -45,7 +45,6 @@ export { IssueList, type AuthorIssue } from './errors.ts';
 export {
   AUTHOR_API_VERSION,
   PART_KINDS,
-  type CapabilityForm,
   type DocRole,
   type Intent,
   type IntentCheck,

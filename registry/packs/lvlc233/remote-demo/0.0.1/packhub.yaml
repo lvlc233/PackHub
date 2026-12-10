@@ -17,10 +17,10 @@ resources:
   - id: repo-docs
     type: skill
     source: github:lvlc233/PackHub@533147315257260f9054947f1ece2ba20588bc93
-    provides: [content/repo-docs@1]
 
   - id: readme
     type: knowledge
     source: https://raw.githubusercontent.com/lvlc233/PackHub/533147315257260f9054947f1ece2ba20588bc93/README.md
     integrity: sha256-CtMPyOdCbw/DtVRSFoKxJ4FbnhiPq2f92mvzzF5MR5Q=
+
 

@@ -60,11 +60,6 @@ export interface ResourceSpec {
   commands?: ToolCommand[];
   /** 工具：资源级环境变量；命令级同名覆盖 */
   env?: Record<string, string>;
-  /** 这个资源提供的能力令牌（`<form>/<name>@<major>`） */
-  provides?: string[];
-  /** 这个资源需要的能力令牌；安装顺序由它派生 */
-  needs?: string[];
-  optional?: boolean;
 }
 
 /** 持久状态目录：装进项目、升级与卸载默认保留（记忆、索引、会话存档）。 */
@@ -117,13 +112,6 @@ export interface TuneSpec {
   note?: string;
 }
 
-/** 整合：跨资源适配。桥自己也是一份材料，`between` 指出它接的是哪两个部件。 */
-export interface BridgeSpec {
-  part: string;
-  between: string[];
-  note?: string;
-}
-
 /** 整合：补丁摘要（正文怎么被改的，给人读；实际写入由 `modify` 执行）。 */
 export interface PatchSpec {
   part: string;
@@ -141,7 +129,6 @@ export interface PatchSpec {
 export interface IntegrationSpec {
   exclude?: ExcludeSpec[];
   tune?: TuneSpec[];
-  bridge?: BridgeSpec[];
   patch?: PatchSpec[];
 }
 
@@ -209,7 +196,6 @@ export interface Manifest {
   integration?: {
     exclude?: ExcludeSpec[];
     tune?: TuneSpec[];
-    bridge?: BridgeSpec[];
     patch?: PatchSpec[];
   };
   /** 入口指南：作者指定的 doc，或编译期生成的内容 */
