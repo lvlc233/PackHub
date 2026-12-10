@@ -7,6 +7,7 @@ parts:
   - id: review
     kind: skill
     from: ./skills/review
+    note: 读改动 → 产出评审意见
   - id: lint
     kind: mcp
     from: npm:markdownlint-cli2@0.14.0

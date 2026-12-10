@@ -225,6 +225,11 @@
           "type": "string",
           "pattern": "^sha256-[A-Za-z0-9+/=]+$"
         },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "作者写的一行说明：这个能力读什么、写什么、什么时候有用；只进说明块与指南"
+        },
         "auth": {
           "type": "object",
           "additionalProperties": false,

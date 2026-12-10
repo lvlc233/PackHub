@@ -424,6 +424,7 @@ function toManifest(
       type: 'knowledge',
       source: part.from,
       ...(part.integrity ? { integrity: part.integrity } : {}),
+      ...(part.note ? { note: part.note } : {}),
     };
     if (part.kind === 'skill') {
       resources.push({ ...base, type: 'skill' });

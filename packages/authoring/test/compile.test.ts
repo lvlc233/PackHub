@@ -23,6 +23,7 @@ describe('compileIntent', () => {
     const compiled = compileIntent(loaded.intent, { dir, mode: 'check', line: loaded.line, file: 'pack.yaml' });
     const manifest = compiled.manifest!;
     const review = manifest.resources.find((r) => r.id === 'review')!;
+    expect(review.note).toBe('读改动 → 产出评审意见');
     expect('provides' in review).toBe(false);
     expect('needs' in review).toBe(false);
   });

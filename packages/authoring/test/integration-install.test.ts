@@ -34,9 +34,11 @@ parts:
   - id: rules
     kind: doc
     from: ./rules.md
+    note: 读规则 → 产出结论
   - id: extra
     kind: doc
     from: ./extra.md
+    note: 额外材料，按需读
   - id: skipped
     kind: doc
     from: ./skipped.md
@@ -83,6 +85,8 @@ describe('整合层端到端', () => {
       const agents = readFileSync(join(project, 'AGENTS.md'), 'utf8');
       expect(agents).toContain('排除：`skipped`（与 rules 重复）');
       expect(agents).toContain('调整：`lint`（args）');
+      expect(agents).toContain('`rules`（knowledge）：读规则 → 产出结论');
+      expect(agents).toContain('`extra`（knowledge）：额外材料，按需读');
       expect(agents).toContain('入口指南：');
       expect(agents).toContain('GUIDE.md');
 

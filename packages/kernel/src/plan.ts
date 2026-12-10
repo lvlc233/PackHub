@@ -857,7 +857,7 @@ function instructionBlock(
     ...(integrationLines.length > 0 ? ['', '这个包对材料做了什么：', ...integrationLines] : []),
     '',
     '可用的能力：',
-    ...active.map((r) => `- \`${r.id}\`（${r.type}）`),
+    ...active.map((r) => `- \`${r.id}\`（${r.type}）${r.note ? `：${r.note}` : ''}`),
     ...(commands.length > 0 ? ['', '可用的命令：', ...commands] : []),
     '',
     '文件位置：',

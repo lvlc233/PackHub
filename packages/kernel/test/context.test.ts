@@ -22,6 +22,7 @@ resources:
   - id: rules
     type: knowledge
     source: ./rules.md
+    note: 读规则 → 产出结论
   - id: extra
     type: knowledge
     source: ./extra.md
@@ -50,6 +51,7 @@ guide: { content: "# 入口\\n先读 rules。\\n" }
     const content = inst && inst.op === 'instruction' ? inst.content : '';
     expect(content).not.toContain('这个环境是给');
     expect(content).toContain('这个项目装了一个整合包');
+    expect(content).toContain('`rules`（knowledge）：读规则 → 产出结论');
     expect(content).toContain('排除：`old`（和 rules 重复）');
     expect(content).toContain('调整：`lint`（level）');
     expect(content).toContain('补丁：`rules`（## 规则）');
