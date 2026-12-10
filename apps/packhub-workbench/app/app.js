@@ -6,7 +6,7 @@
 
 const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], adjust: {}, built: null,
-  preview: { content: '', files: [] }, issues: [], authorNotes: '',
+  preview: { content: '', files: [] }, issues: [], authorNotes: '', peek: '',
   open: null,    // {type:'part'|'plain', id?, path?}
   text: '', origin: '', draft: null, tab: 'edit', originOpen: false, saveError: '', lastFile: null,
   dirty: false,
@@ -395,6 +395,7 @@ const saved = document.querySelector('[data-saved]');
 if (saved) saved.textContent = '未保存';
 const preview = document.querySelector('[data-preview]');
 if (preview) preview.innerHTML = mdRender(value);
+if (S.peek === 'diff') schedulePeekRender();
 scheduleSave();
     },
     onCursor(line, column) {
@@ -1297,7 +1298,8 @@ function drawerView() {
       <header class="drawer-head">
         <div class="drawer-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.summary ? `<p>${esc(part.summary)}</p>` : ''}</div>
         <div class="drawer-meta">
-          <button class="drawer-tool ${S.originOn ? 'on' : ''}" type="button" data-origin>原件</button><button class="drawer-tool ${S.compareOn ? 'on' : ''}" type="button" data-compare>对比</button>
+          <button class="drawer-tool ${S.peek === 'origin' ? 'on' : ''}" type="button" data-peek="origin">原件</button>
+          <button class="drawer-tool ${S.peek === 'diff' ? 'on' : ''}" type="button" data-peek="diff">对比</button>
           ${S.saveFailed ? '<button class="drawer-tool is-danger" type="button" data-retry>重试</button><button class="drawer-tool" type="button" data-discard>放弃</button>' : ''}
           <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
           <span>${patches.length} 条补丁</span>
@@ -1306,9 +1308,40 @@ function drawerView() {
       </header>
       <div class="drawer-body">
         ${(files.length > 1 || patches.length) ? `<nav class="drawer-files">${files.length > 1 ? resourceFileTree(files, active, new Set(patches.map((item) => item.file || ''))) : ''}${patches.length ? `<div class="drawer-patches"><div class="drawer-dir">补丁</div>${patches.map((item) => `<div class="part-patch"><code>${esc(item.file || '正文')}</code>${item.at ? `<span>${esc(item.at)}</span>` : ''}</div>`).join('')}<button type="button" class="part-undo" data-undo-part="${esc(part.id)}">撤销全部补丁</button></div>` : ''}</nav>` : ''}
-        <div class="drawer-edit">${S.originOn ? originView() : (S.compareOn ? compareView() : focusView())}</div>
+        <div class="drawer-edit">${focusView()}<div id="editor-peek" hidden></div></div>
       </div>
     </aside>`;
+}
+
+let peekTimer = null;
+function schedulePeekRender() {
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => { if (S.peek === 'diff') renderPeek(); }, 350);
+}
+function renderPeek() {
+  const root = document.querySelector('#editor-peek');
+  if (!root) return;
+  for (const button of document.querySelectorAll('[data-peek]')) {
+    button.classList.toggle('on', button.dataset.peek === S.peek);
+  }
+  if (!S.open || !S.peek) { root.hidden = true; root.innerHTML = ''; return; }
+  const origin = S.origin || '';
+  const current = S.draft === null ? S.text : S.draft;
+  let body;
+  if (S.peek === 'origin') {
+    body = `<pre class="peek-pre">${esc(origin || '（原件为空）')}</pre>`;
+  } else {
+    const lines = diffLines(origin, current);
+    const changed = lines.some(([sign]) => sign !== ' ');
+    body = changed
+      ? lines.map(([sign, text]) => `<div class="diff-line ${sign === '+' ? 'add' : sign === '-' ? 'del' : ''}"><span class="diff-sign">${sign === ' ' ? '' : sign}</span><span class="diff-text">${esc(text)}</span></div>`).join('')
+      : '<div class="diff-empty">没有差异</div>';
+  }
+  root.hidden = false;
+  root.innerHTML = `<aside class="peek-panel" aria-label="${S.peek === 'origin' ? '原件' : '对比'}">
+    <header class="peek-head"><span>${S.peek === 'origin' ? '原件 · 只读' : '对比 · 原件 → 当前'}</span><code>${esc(editingPath())}</code><button type="button" data-peek-close aria-label="关闭">×</button></header>
+    <div class="peek-body">${body}</div>
+  </aside>`;
 }
 
 /* ---------- 状态 ---------- */
@@ -1387,6 +1420,7 @@ function render() {
   renderCanvas();
   renderStatus();
   mountEditor();
+  renderPeek();
   mountResourceCode();
   syncHash('replace');
 }
@@ -1461,6 +1495,7 @@ async function openPartFile(id, path) {
     && document.querySelector('.editor-drawer') && cm && S.tab === 'edit' && !S.originOn && !S.compareOn;
   if (sameDrawer) {
     S.activeFile = key;
+    S.peek = '';
     S.origin = origin;
     S.text = text;
     S.draft = null;
@@ -1481,6 +1516,7 @@ async function openPartFile(id, path) {
     S.lastFile = { type: 'part', id, activeFile: key };
     S.saveError = '';
     S.saveFailed = false;
+    renderPeek();
     requestAnimationFrame(() => cm?.focus());
     return;
   }
@@ -1494,6 +1530,7 @@ async function openPartFile(id, path) {
   S.originOpen = false;
   S.originOn = false;
   S.compareOn = false;
+  S.peek = '';
   S.activeFile = key;
   try {
     const savedDraft = localStorage.getItem(draftKey());
@@ -1547,6 +1584,7 @@ async function leaveEditor() {
   destroyEditor();
   S.open = null;
   S.draft = null;
+  S.peek = '';
   S.relation = false;
   S.originOpen = false;
   setSideTab('library');
@@ -1771,15 +1809,25 @@ document.addEventListener('click', async (event) => {
     if (S.originOn) destroyEditor();
     renderCanvas();
     renderStatus();
+    mountEditor();
     if (!S.originOn) requestAnimationFrame(() => cm?.focus());
     return;
   }
+  const peekBtn = event.target.closest('[data-peek]');
+  if (peekBtn) {
+    const mode = peekBtn.dataset.peek;
+    S.peek = S.peek === mode ? '' : mode;
+    renderPeek();
+    return;
+  }
+  if (event.target.closest('[data-peek-close]')) { S.peek = ''; renderPeek(); return; }
   if (event.target.closest('[data-compare]')) {
     S.compareOn = !S.compareOn;
     S.originOn = false;
     if (S.compareOn) destroyEditor();
     renderCanvas();
     renderStatus();
+    mountEditor();
     if (!S.compareOn) requestAnimationFrame(() => cm?.focus());
     return;
   }

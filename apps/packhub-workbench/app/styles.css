@@ -1301,3 +1301,27 @@ body.pack-mode.editing-mode .canvas-body { padding: var(--s7) var(--s7) var(--s6
 .compare-body::-webkit-scrollbar-track { background: transparent; }
 .compare-body::-webkit-scrollbar-thumb { background: rgba(109, 109, 109, .28); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
 .compare-body::-webkit-scrollbar-thumb:hover { background: rgba(109, 109, 109, .5); background-clip: padding-box; }
+/* 原件 / 对比：不替换编辑器，只在抽屉右侧浮一层，随时可关 */
+.drawer-edit { position: relative; }
+.peek-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; width: min(42%, 400px); display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--hairline); box-shadow: -18px 0 40px -30px rgba(20,20,20,.35); animation: peek-in 140ms ease-out; }
+@keyframes peek-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+.peek-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--hairline); font-size: 12px; color: var(--ink-3); }
+.peek-head code { font: 11px var(--mono); color: var(--ink-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peek-head button { margin-left: auto; border: 0; background: none; color: var(--ink-3); font-size: 20px; line-height: 1; cursor: pointer; }
+.peek-head button:hover { color: var(--ink); }
+.peek-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(109,109,109,.28) transparent; }
+.peek-pre { margin: 0; padding: 14px 16px; font: 12px/1.65 var(--mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.peek-body .diff-line { display: flex; gap: 10px; padding: 0 14px; min-height: 1.65em; font: 12px/1.65 var(--mono); }
+.peek-body .diff-sign { width: 12px; flex: none; color: var(--ink-4); }
+.peek-body .diff-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
+.peek-body .diff-line.add { background: rgba(47,107,79,.08); }
+.peek-body .diff-line.del { background: rgba(161,61,47,.07); }
+.peek-body .diff-line.add .diff-text { color: var(--ok); }
+.peek-body .diff-line.del .diff-text { color: var(--danger); text-decoration: line-through; opacity: .78; }
+.peek-body .diff-empty { padding: 16px; color: var(--ink-3); font-size: 12px; }
+
+.peek-body { scrollbar-gutter: stable; }
+.peek-body::-webkit-scrollbar { width: 10px; height: 10px; }
+.peek-body::-webkit-scrollbar-track { background: transparent; }
+.peek-body::-webkit-scrollbar-thumb { background: rgba(109,109,109,.28); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
+.peek-body::-webkit-scrollbar-thumb:hover { background: rgba(109,109,109,.5); background-clip: padding-box; }
