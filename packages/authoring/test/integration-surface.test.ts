@@ -61,7 +61,6 @@ describe('explain 接补丁', () => {
 
     const result = explainPack(dir);
     const text = result.lines.join('\n');
-    expect(text).toContain('入口：没有');
     expect(text).toContain('补丁：2 条');
     expect(text).toContain('doc · # 标题 → 替换为 "# 我的标题"');
     expect(text).toContain('doc · 正文 → 替换为 "补一句"');

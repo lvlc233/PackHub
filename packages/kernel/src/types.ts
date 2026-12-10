@@ -187,14 +187,12 @@ export interface Manifest {
   requires?: { packhub: string };
   vars?: Record<string, string | number | boolean>;
   resources: ResourceSpec[];
-  /** 整合层：排除 / 调参 / 桥接 / 补丁摘要；不是自由文本 */
+  /** 调整层：排除 / 调参 / 补丁摘要；不是自由文本 */
   adjust?: {
     exclude?: ExcludeSpec[];
     tune?: TuneSpec[];
     patch?: PatchSpec[];
   };
-  /** 入口资源 id；说明块按它的类型给出入口行。没有就不写入口 */
-  entry?: string;
   /** 持久状态目录；资源里用 ${state.<id>} 引用 */
   state?: StateDirSpec[];
   /** 按资源做二次修改（整文件 / 一段 / 删掉 / 改参数） */

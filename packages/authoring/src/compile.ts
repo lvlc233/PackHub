@@ -480,9 +480,6 @@ function toManifest(
   };
   const hasAdjust = Object.keys(adjustSpec).length > 0;
 
-  const entry = parts.find((part) => part.entry === true);
-  const excludedEntry = entry && adjust.excluded.has(entry.id);
-
   return {
     apiVersion: 'packhub.dev/v0',
     kind: 'Pack',
@@ -498,7 +495,6 @@ function toManifest(
       ...(intent.pack.homepage ? { homepage: intent.pack.homepage } : {}),
     },
     resources,
-    ...(entry && !excludedEntry ? { entry: entry.id } : {}),
     ...(hasAdjust ? { adjust: adjustSpec } : {}),
     ...(adjust.modify.length > 0 ? { modify: adjust.modify } : {}),
     ...(state && state.length > 0 ? { state } : {}),

@@ -33,7 +33,7 @@ resources:
 ${extra}
 `;
 
-describe('调整事实与入口指针', () => {
+describe('调整事实与说明块', () => {
   it('说明块从 adjust 派生，不再接受作者手写的 context', () => {
     const dir = pack({
       'packhub.yaml': base(`adjust:
@@ -57,60 +57,6 @@ describe('调整事实与入口指针', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('entry 指向 doc：说明块给出已安装的路径', () => {
-    const dir = pack({
-      'packhub.yaml': `${base('')}\nentry: rules\n`,
-      'rules.md': '# 规则\n',
-      'extra.md': '# 额外\n',
-    });
-    const { plan } = planFor(loadPack(dir), { harness: 'dsh' });
-    const inst = plan!.actions.find((a) => a.op === 'instruction');
-    const content = inst && inst.op === 'instruction' ? inst.content : '';
-    expect(content).toContain('入口：');
-    expect(content).toContain('rules.md');
-    expect(content).toContain('（资料）');
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('entry 指向 MCP：说明块给资源名', () => {
-    const dir = pack({
-      'packhub.yaml': `${base('')}\nentry: lint\n`,
-      'rules.md': '# 规则\n',
-      'extra.md': '# 额外\n',
-    });
-    const { plan } = planFor(loadPack(dir), { harness: 'dsh' });
-    const inst = plan!.actions.find((a) => a.op === 'instruction');
-    const content = inst && inst.op === 'instruction' ? inst.content : '';
-    expect(content).toContain('入口：MCP `lint`');
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('entry 指向不存在的资源 → entry-part-missing', () => {
-    const dir = pack({
-      'packhub.yaml': `${base('')}\nentry: nope\n`,
-      'rules.md': '# 规则\n',
-      'extra.md': '# 额外\n',
-    });
-    const { plan, issues } = planFor(loadPack(dir), { harness: 'dsh' });
-    expect(issues.map((i) => i.code)).toContain('entry-part-missing');
-    expect(plan).toBeUndefined();
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('入口资源被排除：不报错，只是没有入口行', () => {
-    const dir = pack({
-      'packhub.yaml': `${base('')}\nentry: extra\nadjust:\n  exclude:\n    - part: extra\n`,
-      'rules.md': '# 规则\n',
-      'extra.md': '# 额外\n',
-    });
-    const { plan, issues } = planFor(loadPack(dir), { harness: 'dsh' });
-    expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
-    const inst = plan!.actions.find((a) => a.op === 'instruction');
-    const content = inst && inst.op === 'instruction' ? inst.content : '';
-    expect(content).not.toMatch(/(^|\n)入口：/);
-    rmSync(dir, { recursive: true, force: true });
-  });
-
   it('空资源清单也能出计划：没有资源、没有入口', () => {
     const dir = pack({
       'packhub.yaml': `apiVersion: packhub.dev/v0
@@ -125,7 +71,6 @@ resources: []
     const inst = plan!.actions.find((a) => a.op === 'instruction');
     const content = inst && inst.op === 'instruction' ? inst.content : '';
     expect(content).toContain('这个项目装了一个整合包');
-    expect(content).not.toMatch(/(^|\n)入口：/);
     rmSync(dir, { recursive: true, force: true });
   });
 

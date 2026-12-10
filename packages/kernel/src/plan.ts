@@ -354,17 +354,15 @@ export function buildPlan(
     }
   }
 
-  // 宿主的指令面：入口是资源指针，不是独立材料。
-  // 不再有作者手写的前置散文，也不再生成通用指南。
+  // 宿主的指令面：由清单里的资源和调整事实派生，不写作者手写的前置散文。
   const instructionDest = dest('instruction');
-  const entryLine = resolveEntry(manifest, graph, installed, issues);
   if (instructionDest.path) {
     push({
       op: 'instruction',
       file: instructionDest.path,
       ...baseField(instructionDest.base),
       blockId: manifest.metadata.name,
-      content: instructionBlock(manifest, graph, layout, statePaths, entryLine),
+      content: instructionBlock(manifest, graph, layout, statePaths),
     });
   }
 
@@ -785,51 +783,8 @@ function splitBlock(text: string, eol: string): string[] {
   return body.split('\n');
 }
 
-const ENTRY_LABELS: Record<ResourceType, string> = {
-  skill: '技能',
-  mcp: 'MCP',
-  prompt: '提示词',
-  knowledge: '资料',
-  config: '配置',
-  tool2: '命令',
-};
-
 /**
- * 把 `manifest.entry` 这个资源指针解析成说明块里的一行。
- * 入口是普通资源：doc 给路径，command 给命令名，MCP 给资源 id，skill 给目录。
- * 入口资源被排除时就是没有入口，不再特殊报错。
- */
-function resolveEntry(
-  manifest: Manifest,
-  graph: Graph,
-  installed: Map<string, InstalledResource>,
-  issues: Issue[],
-): string | undefined {
-  const id = manifest.entry;
-  if (!id) return undefined;
-  const res = manifest.resources.find((r) => r.id === id);
-  if (!res) {
-    if (!graph.excluded.some((e) => e.resource === id)) {
-      issues.push({
-        code: ISSUE_CODES.entryPartMissing,
-        severity: 'error',
-        message: `entry 指向不存在的资源：${id}`,
-      });
-    }
-    return undefined;
-  }
-  if (!graph.resources.has(id)) return undefined;
-  if (res.type === 'mcp') return `MCP \`${id}\``;
-  if (res.type === 'tool2') {
-    const names = (res.commands ?? []).map((c) => `\`${c.name}\``).join('、');
-    return names ? `命令 ${names}` : `命令 \`${id}\``;
-  }
-  const path = installed.get(id)?.to ?? id;
-  return `\`${path}\`（${ENTRY_LABELS[res.type]}）`;
-}
-
-/**
- * 给宿主的说明块：这个包调整了什么、入口在哪、能力与文件在哪儿。
+ * 给宿主的说明块：这个包调整了什么、能力与文件在哪儿。
  *
  * 不写作者手写的体验散文。调整事实从 `manifest.adjust` 派生：
  * 排除了谁、调了什么、补了哪段。模型读到的是装完的真实状态，
@@ -840,7 +795,6 @@ function instructionBlock(
   graph: Graph,
   layout: Record<string, string>,
   statePaths: Record<string, string>,
-  entryLine?: string,
 ): string {
   const active = manifest.resources.filter((r) => graph.resources.has(r.id));
   const stateLines = (manifest.state ?? [])
@@ -876,7 +830,6 @@ function instructionBlock(
     `这个项目装了一个整合包：**${manifest.metadata.title ?? manifest.metadata.name}**（${manifest.metadata.version}）。`,
     '',
     manifest.metadata.description ?? '',
-    ...(entryLine ? ['', `入口：${entryLine}`] : []),
     ...(adjustLines.length > 0 ? ['', '这个包对材料做了什么：', ...adjustLines] : []),
     '',
     '可用的能力：',

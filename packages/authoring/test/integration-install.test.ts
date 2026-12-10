@@ -30,7 +30,6 @@ parts:
   - id: guide
     kind: doc
     from: ./GUIDE.md
-    entry: true
   - id: rules
     kind: doc
     from: ./rules.md
@@ -87,9 +86,6 @@ describe('整合层端到端', () => {
       expect(agents).toContain('调整：`lint`（args）');
       expect(agents).toContain('`rules`（knowledge）：读规则 → 产出结论');
       expect(agents).toContain('`extra`（knowledge）：额外材料，按需读');
-      expect(agents).toMatch(/(^|\n)入口：/);
-      expect(agents).toContain('GUIDE.md');
-      expect(agents).toContain('（资料）');
 
       removePack(project);
       expect(existsSync(join(knowledge, 'GUIDE.md'))).toBe(false);

@@ -1,4 +1,4 @@
-// 作者动作：new / add / wire / entry / patch。都改 pack.yaml 这一份真相源，写完立刻用编译校验。
+// 作者动作：new / add / remove / edit。都改 pack.yaml 这一份真相源，写完立刻用编译校验。
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -53,7 +53,6 @@ export interface AddPartOptions {
   token?: string;
   transport?: 'stdio' | 'http';
   integrity?: string;
-  entry?: boolean;
   summary?: string;
   commands?: { name: string; run: string; usage?: string }[];
 }
@@ -88,7 +87,6 @@ export function addPart(opts: AddPartOptions): MutationResult {
     ...(opts.token ? { token: opts.token } : {}),
     ...(opts.transport ? { transport: opts.transport } : {}),
     ...(opts.integrity ? { integrity: opts.integrity } : {}),
-    ...(opts.entry ? { entry: true } : {}),
     ...(opts.summary ? { summary: opts.summary } : {}),
     ...(opts.commands
       ? { commands: opts.commands.map((c) => ({ name: c.name, run: c.run, usage: c.usage ?? c.name })) }
@@ -236,67 +234,6 @@ export function removePart(opts: RemovePartOptions): MutationResult {
   return { ok: true, issues: [], notices: [], wrote: true };
 }
 
-export interface SetEntryOptions {
-  dir: string;
-  part: string;
-}
-
-/** 入口：清掉别的部件的 entry，只给这一个资源设 entry: true。 */
-export function setEntry(opts: SetEntryOptions): MutationResult {
-  const dir = resolve(opts.dir);
-  const file = join(dir, 'pack.yaml');
-  if (!existsSync(file)) return { ok: false, issues: [missing()], notices: [], wrote: false };
-  const doc = parseDocument(readFileSync(file, 'utf8'));
-  const partsNode = doc.get('parts', true);
-  if (!isSeq(partsNode)) return { ok: false, issues: [issue('shape', 'pack.yaml', 1, '', '还没有部件，先 add')], notices: [], wrote: false };
-  const target = partsNode.items.find((item) => isMap(item) && String(item.get('id')) === opts.part);
-  if (!isMap(target)) {
-    const ids = partsNode.items.filter(isMap).map((item) => String(item.get('id')));
-    return { ok: false, issues: [issue('adjust', 'pack.yaml', 1, 'entry', `没有部件叫 ${opts.part}（可用的：${ids.join(' / ') || '（还没有部件）'}）`)], notices: [], wrote: false };
-  }
-  for (const item of partsNode.items) {
-    if (!isMap(item)) continue;
-    if (item === target) item.set('entry', true);
-    else item.delete('entry');
-  }
-  const next = String(doc);
-  const issues = validate(dir, next);
-  if (issues.some((i) => i.severity === 'error')) return { ok: false, issues, notices: [], wrote: false };
-  writeFileSync(file, next, 'utf8');
-  return { ok: true, id: opts.part, issues: [], notices: [], wrote: true };
-}
-
-export interface ClearEntryOptions {
-  dir: string;
-}
-
-/** 取消入口：所有部件的 entry 都去掉。 */
-export function clearEntry(opts: ClearEntryOptions): MutationResult {
-  const dir = resolve(opts.dir);
-  const file = join(dir, 'pack.yaml');
-  if (!existsSync(file)) return { ok: false, issues: [missing()], notices: [], wrote: false };
-  const doc = parseDocument(readFileSync(file, 'utf8'));
-  const partsNode = doc.get('parts', true);
-  if (!isSeq(partsNode)) return { ok: false, issues: [issue('shape', 'pack.yaml', 1, '', '还没有部件')], notices: [], wrote: false };
-  let cleared = 0;
-  for (const item of partsNode.items) {
-    if (isMap(item) && item.has('entry')) {
-      item.delete('entry');
-      cleared += 1;
-    }
-  }
-  const next = String(doc);
-  const issues = validate(dir, next);
-  if (issues.some((i) => i.severity === 'error')) return { ok: false, issues, notices: [], wrote: false };
-  writeFileSync(file, next, 'utf8');
-  return {
-    ok: true,
-    issues: [],
-    notices: cleared > 0 ? [`已取消入口（清掉 ${cleared} 个部件的 entry）`] : ['本来就没有入口'],
-    wrote: true,
-  };
-}
-
 export interface ExplainResult {
   ok: boolean;
   issues: AuthorIssue[];
@@ -321,10 +258,8 @@ export function explainPack(dir: string): ExplainResult {
   const patch = loaded.intent.adjust?.patch ?? [];
   const excluded = new Set((loaded.intent.adjust?.exclude ?? []).map((item) => item.part));
   const lines = [`${loaded.intent.pack.name}@${loaded.intent.pack.version}`];
-  const entryPart = compiled.manifest?.entry;
-  lines.push(`  入口：${entryPart ? `部件 ${entryPart}` : '没有'}`);
   for (const part of compiled.parts) {
-    const state = excluded.has(part.id) ? '（已排除，不装）' : part.entry ? '（入口）' : '';
+    const state = excluded.has(part.id) ? '（已排除，不装）' : '';
     const summary = part.summary ? `：${part.summary}` : '';
     lines.push(`  ${part.id}（${part.kind}）${state}${summary}`);
   }

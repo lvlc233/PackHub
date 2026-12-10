@@ -187,11 +187,6 @@
       "items": {
         "$ref": "#/definitions/check"
       }
-    },
-    "entry": {
-      "type": "string",
-      "pattern": "^[a-z][a-z0-9-]*$",
-      "description": "入口资源 id：说明块按该资源的类型给出“先从这开始”。它是资源，不是独立材料。"
     }
   },
   "definitions": {

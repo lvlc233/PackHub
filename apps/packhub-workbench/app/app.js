@@ -1070,13 +1070,11 @@ function packSimpleView() {
   const excluded = adjustExcluded();
   const rows = S.parts.map((part) => {
     const isExcluded = excluded.has(part.id);
-    const entryActive = part.entry && !isExcluded;
     const patches = patchesFor(part.id);
     const tune = tuneFor(part.id);
     return `<div class="pw-row${isExcluded ? ' is-excluded' : ''}${S.selectedPart === part.id ? ' is-selected' : ''}" data-select-part="${esc(part.id)}" tabindex="0" role="button">
-      <span class="pw-entry${entryActive ? ' on' : ''}" title="${part.entry ? (isExcluded ? '入口资源已被排除，不会生效' : '入口') : '未设入口'}" aria-label="${part.entry ? '入口' : '未设入口'}">${part.entry ? '★' : '☆'}</span>
       <div class="pw-row-main">
-        <div class="pw-row-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${part.entry && isExcluded ? '<span class="pw-tag is-danger">入口失效</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
+        <div class="pw-row-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
         <div class="pw-row-note">${esc(part.summary || '没有说明')}</div>
       </div>
     </div>`;
@@ -1091,11 +1089,9 @@ function packSimpleView() {
     <div class="pw-field"><label for="summary-input">能力摘要（会进 agent 视角）</label><input id="summary-input" class="input" data-summary-input="${esc(selected.id)}" value="${esc(selected.summary || '')}" placeholder="读什么 → 写什么" /></div>
     <div class="pw-inline">
       <button class="btn btn-ghost btn-small" type="button" data-res-edit="${esc(selected.id)}">打开源文件</button>
-      <button class="btn btn-ghost btn-small" type="button" data-entry-part="${esc(selected.id)}">${selected.entry ? '取消入口' : '设为入口'}</button>
       <button class="btn btn-ghost btn-small" type="button" data-exclude-part="${esc(selected.id)}" title="${selectedExcluded ? '重新装回这个资源' : '不装这个资源，但保留在包里'}">${selectedExcluded ? '取消排除' : '排除'}</button>
       <button class="btn btn-ghost btn-small" type="button" data-res-remove="${esc(selected.id)}" title="从包里删掉这一条，文件仍留在磁盘">从包中移除</button>
     </div>
-    ${selected.entry && selectedExcluded ? '<div class="pw-hint is-warn">入口资源已被排除，说明块里不会出现入口。</div>' : ''}
     ${selected.kind === 'mcp' ? `<div class="pw-field"><label for="tune-input">MCP 参数（JSON）</label><textarea id="tune-input" class="pw-textarea" data-tune-input="${esc(selected.id)}" spellcheck="false" placeholder='{ "args": ["--fix"] }'>${esc(selectedTune ? JSON.stringify(selectedTune.config, null, 2) : '')}</textarea><div class="pw-inline"><button class="btn btn-ghost btn-small" type="button" data-tune-save="${esc(selected.id)}">保存调参</button>${selectedTune ? `<button class="btn btn-ghost btn-small" type="button" data-tune-remove="${esc(selected.id)}">清除</button>` : ''}</div></div>` : ''}
     <div class="pw-field"><label>补丁</label>${selectedPatches.length ? `<div class="pw-mini-list">${selectedPatches.map((p) => `<button type="button" class="pw-mini" data-open-patch="${esc(p.part)}">${esc(p.file || '正文')}${p.at ? ` · ${esc(p.at)}` : ''}</button>`).join('')}</div>` : '<span class="pw-muted">没有补丁</span>'}</div>
   </div>` : '<div class="pw-inspector"><div class="pw-muted">选中一个资源</div></div>';
@@ -1971,14 +1967,6 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     return;
   }
   if (event.target.closest('[data-trial]')) { if (S.trial) stopTrial(); else startTrial(); return; }
-  const entryBtn = event.target.closest('[data-entry-part]');
-  if (entryBtn) {
-    const id = entryBtn.dataset.entryPart;
-    const isEntry = !!partOf(id)?.entry;
-    const { data } = await api('/api/entry', { method: 'POST', body: JSON.stringify({ part: isEntry ? '' : id }) });
-    await refresh(data.ok ? (isEntry ? '已取消入口' : `入口：${id}`) : (data.issues?.[0]?.message || '保存失败'));
-    return;
-  }
   const excludeBtn = event.target.closest('[data-exclude-part]');
   if (excludeBtn) {
     const id = excludeBtn.dataset.excludePart;

@@ -21,7 +21,6 @@ export const ISSUE_CODES = {
   duplicateResourceId: 'duplicate-resource-id',
   duplicateStateId: 'duplicate-state-id',
   duplicateStatePath: 'duplicate-state-path',
-  entryPartMissing: 'entry-part-missing',
   adjustInvalid: 'adjust-invalid',
   adjustUnknownPart: 'adjust-unknown-part',
   httpMissingIntegrity: 'http-missing-integrity',

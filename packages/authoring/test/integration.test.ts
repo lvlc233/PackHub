@@ -1,19 +1,16 @@
-// 整合层：patch（改正文）/ exclude（不装）/ tune（调参）/ entry（入口指南）。
-// 作者只写「选了什么、调了什么、接到哪」，清单里的资源、依赖、指南由编译期补齐。
+// 调整层：patch（改正文）/ exclude（不装）/ tune（调参）。
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  clearEntry,
   compileIntent,
   editPart,
   loadIntentFile,
   newPack,
   removeEdit,
   removePart,
-  setEntry,
 } from '../src/index.ts';
 
 const temps: string[] = [];
@@ -72,7 +69,7 @@ function compile(dir: string) {
   return { loaded, compiled };
 }
 
-/** 在 pack.yaml 里做一处文本替换（给部件加 entry / needs 用）。 */
+/** 在 pack.yaml 里做一处文本替换。 */
 function patchText(dir: string, from: string, to: string): void {
   const text = readFileSync(join(dir, 'pack.yaml'), 'utf8');
   writeFileSync(join(dir, 'pack.yaml'), text.replace(from, to), 'utf8');
@@ -178,17 +175,6 @@ describe('adjust.exclude', () => {
     expect(compiled.issues.errors.some((i) => i.message.includes('排除指向不存在的部件'))).toBe(true);
   });
 
-  it('入口资源可以被排除：清单里不再有 entry', () => {
-    const dir = pack(`adjust:
-  exclude:
-    - part: guide
-`);
-    patchText(dir, '    from: ./docs/guide.md\n', '    from: ./docs/guide.md\n    entry: true\n');
-    const { compiled } = compile(dir);
-    expect(compiled.issues.errors).toEqual([]);
-    expect(compiled.manifest?.entry).toBeUndefined();
-  });
-
   it('同一个部件排除两次：意图层报错', () => {
     const dir = pack(`adjust:
   exclude:
@@ -256,55 +242,6 @@ describe('adjust.tune', () => {
   });
 });
 
-describe('部件的 entry 与 manifest.entry', () => {
-  it('entry 部件编译成 manifest.entry', () => {
-    const dir = pack();
-    patchText(dir, '    from: ./docs/guide.md\n', '    from: ./docs/guide.md\n    entry: true\n');
-    const { compiled } = compile(dir);
-    expect(compiled.issues.errors).toEqual([]);
-    expect(compiled.manifest?.entry).toBe('guide');
-  });
-
-  it('没有 entry 时清单里没有入口，也不再生成指南正文', () => {
-    const { compiled } = compile(pack());
-    expect(compiled.issues.errors).toEqual([]);
-    expect(compiled.manifest?.entry).toBeUndefined();
-    expect('guide' in (compiled.manifest ?? {})).toBe(false);
-  });
-
-  it('entry 可以打在任意资源上，不限于 doc', () => {
-    const dir = pack(`  - id: lint2
-    kind: mcp
-    from: npm:lint@1.0.0
-    entry: true
-`);
-    const { compiled } = compile(dir);
-    expect(compiled.issues.errors).toEqual([]);
-    expect(compiled.manifest?.entry).toBe('lint2');
-  });
-
-  it('全包最多一个入口', () => {
-    const dir = temp();
-    newPack({ name: 'acme/adjust', dir });
-    mkdirSync(join(dir, 'docs'), { recursive: true });
-    writeFileSync(join(dir, 'docs/guide.md'), '# 指南\n', 'utf8');
-    writeFileSync(join(dir, 'docs/a.md'), '# a\n', 'utf8');
-    writeFileSync(join(dir, 'pack.yaml'), `apiVersion: packhub.dev/author/v0
-pack: { name: acme/adjust, version: "0.1.0" }
-parts:
-  - id: one
-    kind: doc
-    from: ./docs/guide.md
-    entry: true
-  - id: two
-    kind: doc
-    from: ./docs/a.md
-    entry: true
-`, 'utf8');
-    expect(compile(dir).loaded.issues.errors.some((i) => i.message.includes('入口只能有一个'))).toBe(true);
-  });
-});
-
 describe('顶层字段', () => {
   it('experience / edits / context 都报不认识的字段', () => {
     for (const [key, extra] of [
@@ -322,25 +259,6 @@ describe('顶层字段', () => {
 });
 
 describe('scaffold 的整合动作', () => {
-  it('setEntry 清掉其它 entry，clearEntry 全部清空', () => {
-    const dir = pack();
-    expect(setEntry({ dir, part: 'guide' }).ok).toBe(true);
-    expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).toContain('entry: true');
-
-    expect(setEntry({ dir, part: 'guide' }).ok).toBe(true);
-    expect(readFileSync(join(dir, 'pack.yaml'), 'utf8').match(/entry: true/g)).toHaveLength(1);
-
-    expect(clearEntry({ dir }).ok).toBe(true);
-    expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).not.toContain('entry: true');
-  });
-
-  it('setEntry 可以给任意资源设入口，不存在的部件报错', () => {
-    const dir = pack();
-    expect(setEntry({ dir, part: 'lint' }).ok).toBe(true);
-    expect(compile(dir).compiled.manifest?.entry).toBe('lint');
-    expect(setEntry({ dir, part: 'nope' }).ok).toBe(false);
-  });
-
   it('removePart 清掉 patch / exclude 里的引用', () => {
     const dir = pack(`adjust:
   exclude:

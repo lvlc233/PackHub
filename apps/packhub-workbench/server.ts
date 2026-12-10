@@ -22,8 +22,6 @@ import {
   newPack,
   planIntent,
   removeEdit,
-  setEntry,
-  clearEntry,
   shipPack,
   updateIntent,
   type AuthorIssue,
@@ -447,7 +445,6 @@ function state() {
   const parts = (intent.parts ?? []).filter((part) => part && typeof part.from === 'string').map((part) => ({
     id: part.id ?? '', kind: part.kind, from: part.from,
     ...(part.role ? { role: part.role } : {}),
-    ...(part.entry ? { entry: true } : {}),
     ...(part.summary ? { summary: part.summary } : {}),
     files: filesFor(part.from),
     description: part.from.startsWith('./') ? describeSource(resolve(packDir, part.from)) : '',
@@ -1143,13 +1140,6 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/part/remove' && req.method === 'POST') {
       const input = await body(req);
       const result = removePart({ dir: packDir, id: String(input.id ?? '') });
-      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
-      return;
-    }
-    if (url.pathname === '/api/entry' && req.method === 'POST') {
-      const input = await body(req);
-      const part = String(input.part ?? '');
-      const result = part ? setEntry({ dir: packDir, part }) : clearEntry({ dir: packDir });
       json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }

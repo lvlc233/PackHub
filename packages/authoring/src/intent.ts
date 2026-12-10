@@ -15,7 +15,7 @@ const PACK_KEYS = new Set([
   'name', 'version', 'title', 'description', 'license', 'visibility', 'keywords', 'authors', 'homepage',
 ]);
 const PART_KEYS = new Set([
-  'id', 'kind', 'from', 'role', 'integrity', 'entry', 'summary',
+  'id', 'kind', 'from', 'role', 'integrity', 'summary',
   'args', 'env', 'token', 'transport', 'commands',
 ]);
 const COMMAND_KEYS = new Set(['name', 'run', 'usage', 'args', 'env']);
@@ -194,7 +194,6 @@ function validate(doc: Document.Parsed, file: string, raw: string, lc: LineCount
     (parts ?? []).forEach((rawPart, index) => {
       validatePart(doc, rawPart, index, file, issues, lineOf, lineAt, seenIds);
     });
-    reportEntryCount(parts ?? [], file, issues, lineOf);
   }
 
   if (data.adjust !== undefined) {
@@ -385,15 +384,6 @@ function validatePart(
       });
     }
   }
-  if (part.entry !== undefined) {
-    if (typeof part.entry !== 'boolean') {
-      issues.error({
-        code: 'shape', file, line: lineOf(`${path}.entry`), field: 'entry',
-        message: 'entry 只能写 true；不写就是不选它当入口',
-      });
-    }
-  }
-
   if (part.summary !== undefined) {
     if (typeof part.summary !== 'string') {
       issues.error({ code: 'shape', file, line: lineOf(`${path}.summary`), field: 'summary', message: 'summary 要写一句话，说明这个能力读什么、写什么' });
@@ -433,25 +423,6 @@ function validatePart(
   }
 
 
-}
-
-/** 入口全包最多一个：多写就说不清从哪开始。 */
-function reportEntryCount(
-  parts: unknown[],
-  file: string,
-  issues: IssueList,
-  lineOf: (path: string) => number,
-): void {
-  const entries = parts
-    .map((raw, index) => ({ index, part: isObject(raw) ? raw : undefined }))
-    .filter((item) => item.part?.entry === true);
-  if (entries.length <= 1) return;
-  const second = entries[1]!;
-  issues.error({
-    code: 'shape', file, line: lineOf(`parts.${second.index}.entry`), field: 'entry',
-    message: `入口只能有一个：第 ${entries.map((item) => item.index + 1).join('、')} 个部件都写了 entry: true`,
-    fix: '只留一个最该先用的资源，其余删掉 entry',
-  });
 }
 
 /** 整合层：exclude（选择）/ tune（调参）/ patch（补丁）。桥接写在部件上，不在这里。 */

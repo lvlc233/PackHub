@@ -188,7 +188,6 @@ function toPart(
  * - adjust.exclude → 只能记成差异：被排除的部件已经不在清单里，导不回来。
  * - adjust.tune → 已经并进资源参数，同样只记差异（参数本身不会丢）。
  * - adjust.patch 摘要 → 由 modify 重建，摘要里的 note 从 modify 拿。
- * - entry → 该资源的 entry: true。
  */
 function toAdjust(manifest: Manifest, parts: IntentPart[], differences: string[]): IntentAdjust {
   const patches: IntentPatch[] = [];
@@ -227,11 +226,6 @@ function toAdjust(manifest: Manifest, parts: IntentPart[], differences: string[]
   const tuned = adjust?.tune ?? [];
   if (tuned.length > 0) {
     differences.push(`adjust.tune：${tuned.length} 条调参已并进资源参数，导入后不再单独保留`);
-  }
-  if (manifest.entry) {
-    const part = parts.find((p) => p.id === manifest.entry);
-    if (part) part.entry = true;
-    else differences.push(`entry：入口资源 ${manifest.entry} 不在清单里`);
   }
 
   return {

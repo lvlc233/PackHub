@@ -1,4 +1,4 @@
-﻿// 编译：合法的意图包 → v0 清单。断言作者不写令牌 / 路径，编译后都补齐。
+// 编译：合法的意图包 → v0 清单。断言作者不写令牌 / 路径，编译后都补齐。
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -36,7 +36,6 @@ parts: []
     const compiled = compileIntent(empty.intent, { dir, mode: 'check', line: empty.line, file: 'pack.yaml' });
     expect(compiled.issues.errors).toEqual([]);
     expect(compiled.manifest?.resources).toEqual([]);
-    expect(compiled.manifest?.entry).toBeUndefined();
   });
 
   it('资源类型按部件种类映射', () => {
