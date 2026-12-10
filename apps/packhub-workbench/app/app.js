@@ -798,8 +798,15 @@ function addResourceDrawer() {
   }
   const sections = [...groups.entries()].sort(([a], [b]) => String(LIB_KINDS[a] || a).localeCompare(String(LIB_KINDS[b] || b)));
   return `<aside class="add-drawer">
-    <header class="drawer-head"><div><h2>添加资源</h2><p>从资源库加入，或从外部导入</p></div><button class="drawer-close" type="button" data-drawer-close aria-label="关闭">×</button></header>
+    <header class="drawer-head"><div><h2>添加资源</h2><p>从资源库加入，或直接导入</p></div><button class="drawer-close" type="button" data-drawer-close aria-label="关闭">×</button></header>
     <div class="drawer-search"><input id="drawer-search" type="search" placeholder="搜索资源" value="${esc(S.drawerQuery || '')}" /></div>
+    <div class="drawer-import-box">
+      <div class="drawer-label">从外部导入</div>
+      <div class="drawer-import-row">
+        <input class="input" id="drawer-source" placeholder="本机路径，或 npm:包 / github:owner/repo" />
+        <button class="btn btn-primary btn-small" type="button" data-drawer-import>导入</button>
+      </div>
+    </div>
     <div class="drawer-body">${sections.map(([kind, list]) => `<section class="drawer-section"><div class="drawer-label">${esc(LIB_KINDS[kind] || kind)}</div>${list.map((i) => {
       const sameId = S.parts.find((p) => p.id === i.id);
       const inPack = sameId && sameId.kind === i.kind;
@@ -809,7 +816,6 @@ function addResourceDrawer() {
         ${inPack ? '<span class="drawer-in">已加入</span>' : idTaken ? `<span class="drawer-in" title="部件 id 已被 ${esc(sameId.kind)} 占用">id 已占用</span>` : `<button class="drawer-add" type="button" data-drawer-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}">加入</button>`}
       </div>`;
     }).join('')}</section>`).join('') || '<div class="drawer-empty">没有匹配的资源</div>'}</div>
-    <footer class="drawer-foot"><button class="drawer-import" type="button" data-import-open><span>从本机 / npm / GitHub 导入</span><span>→</span></button></footer>
   </aside>`;
 }
 
@@ -2255,6 +2261,35 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-add-drawer]')) { S.addDrawer = !S.addDrawer; render(); return; }
   if (event.target.closest('[data-drawer-close]')) { S.addDrawer = false; render(); return; }
   if (event.target.closest('[data-import-open]')) { S.addDrawer = false; render(); openImport(); return; }
+  const drawerImport = event.target.closest('[data-drawer-import]');
+  if (drawerImport) {
+    const source = (document.querySelector('#drawer-source')?.value || '').trim();
+    if (!source) { toast('先填本机路径，或 npm:/github: 来源', true); return; }
+    drawerImport.disabled = true;
+    drawerImport.textContent = '导入中…';
+    const fail = (data) => {
+      drawerImport.disabled = false;
+      drawerImport.textContent = '导入';
+      toast(data?.issues?.[0]?.message || '导入失败', true);
+    };
+    const remote = normalizeSource(source);
+    let applied = '';
+    if (remote) {
+      const added = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ source }) });
+      if (!added.data.ok) return fail(added.data);
+      const item = added.data.item;
+      const imported = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind: item.kind, id: item.id }) });
+      if (!imported.data.ok) return fail(imported.data);
+      applied = imported.data.applied?.[0] || item.id;
+    } else {
+      const imported = await api('/api/import', { method: 'POST', body: JSON.stringify({ paths: [source] }) });
+      if (!imported.data.ok) return fail(imported.data);
+      applied = imported.data.results?.[0]?.applied?.[0] || '';
+    }
+    S.addDrawer = false;
+    await refresh(applied ? `已导入 ${applied}` : '已导入');
+    return;
+  }
   const drawerAdd = event.target.closest('[data-drawer-add]');
   if (drawerAdd) {
     const id = drawerAdd.dataset.drawerAdd;

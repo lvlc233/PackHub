@@ -928,7 +928,7 @@ body.resource-mode .canvas-body { height: 100%; }
 .side-res-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 5px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
 .side-res-row:hover { background: var(--chrome); color: var(--ink); }
 .side-res-row i { font-style: normal; font-size: 10px; color: var(--ink-3); }
-.add-drawer { position: fixed; top: 56px; right: 0; bottom: 0; width: 400px; z-index: 40; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; background: var(--raised); border-left: 1px solid var(--hairline-strong); box-shadow: -20px 0 40px rgba(40, 36, 30, .08); }
+.add-drawer { position: fixed; top: 56px; right: 0; bottom: 0; width: 400px; z-index: 40; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); background: var(--raised); border-left: 1px solid var(--hairline-strong); box-shadow: -20px 0 40px rgba(40, 36, 30, .08); }
 .drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 20px 10px; }
 .drawer-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .drawer-head p { margin: 4px 0 0; font-size: 12px; color: var(--ink-3); }
@@ -1331,3 +1331,7 @@ body.pack-mode.editing-mode .canvas-body { padding: var(--s7) var(--s7) var(--s6
 .drawer-patch span { font-size: 11px; color: var(--ink-3); }
 /* 添加资源抽屉与编辑抽屉共用 .drawer-body；编辑抽屉的 flex 不应套到添加抽屉上 */
 .add-drawer .drawer-body { display: block; flex: 0 1 auto; min-height: 0; overflow: auto; padding: 0 20px 12px; }
+
+.drawer-import-box { padding: 0 20px 12px; }
+.drawer-import-row { display: flex; gap: 8px; }
+.drawer-import-row input { flex: 1; min-width: 0; height: 34px; }
