@@ -66,6 +66,12 @@ export function mount(parent: HTMLElement, options: MountOptions) {
     dom: view.dom,
     destroy: () => view.destroy(),
     value: () => view.state.doc.toString(),
+    setValue: (doc: string) => {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } });
+    },
+    scrollToTop: () => {
+      view.scrollDOM.scrollTop = 0;
+    },
     focus: () => view.focus(),
   };
 }

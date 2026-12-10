@@ -389,6 +389,7 @@ function mountEditor() {
     doc,
     language: langOf(path),
     onChange(value) {
+if (S.suppressChange) return;
 S.draft = value;
 const saved = document.querySelector('[data-saved]');
 if (saved) saved.textContent = '未保存';
@@ -1439,9 +1440,44 @@ async function openPartFile(id, path) {
   const part = partOf(id);
   if (!part) return;
   if (!(await guardDirty())) return;
+  const file = (part.files || []).find((f) => f.path === path) || (part.files || [])[0];
+  const key = isDirPart(part) && file ? file.path : '';
+  const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
+  const stripBom = (value) => String(value ?? '').replace(/^\uFEFF/, '');
+  const origin = stripBom(file ? file.text : '');
+  const text = stripBom(edit && typeof edit.with === 'string' ? edit.with : origin);
+
+  // 同一个抽屉里换文件：只换编辑器内容和选中态，不重建包页/抽屉，避免闪一下。
+  const sameDrawer = S.open && S.open.type === 'part' && S.open.id === id
+    && document.querySelector('.editor-drawer') && cm && S.tab === 'edit' && !S.originOn && !S.compareOn;
+  if (sameDrawer) {
+    S.activeFile = key;
+    S.origin = origin;
+    S.text = text;
+    S.draft = null;
+    try {
+      const savedDraft = localStorage.getItem(draftKey());
+      if (savedDraft !== null) { S.draft = savedDraft; toast('已恢复未保存的草稿'); }
+    } catch { /* 忽略 */ }
+    const next = S.draft !== null ? S.draft : frontmatter(text).body;
+    S.suppressChange = true;
+    cm.setValue(next);
+    S.suppressChange = false;
+    cm.scrollToTop();
+    for (const button of document.querySelectorAll('.drawer-file')) {
+      button.classList.toggle('on', button.dataset.partFile === key);
+    }
+    const savedEl = document.querySelector('[data-saved]');
+    if (savedEl) { savedEl.textContent = '已保存'; savedEl.classList.remove('failed'); }
+    S.lastFile = { type: 'part', id, activeFile: key };
+    S.saveError = '';
+    S.saveFailed = false;
+    requestAnimationFrame(() => cm?.focus());
+    return;
+  }
+
   destroyEditor();
   S.selectedDir = '';
-  const file = (part.files || []).find((f) => f.path === path) || (part.files || [])[0];
   S.open = { type: 'part', id };
   S.draft = null;
   S.tab = 'edit';
@@ -1449,16 +1485,13 @@ async function openPartFile(id, path) {
   S.originOpen = false;
   S.originOn = false;
   S.compareOn = false;
-  S.activeFile = isDirPart(part) && file ? file.path : '';
-  const key = S.activeFile;
-  const edit = [...S.edits].reverse().find((e) => e.part === id && (key ? e.file === key : !e.file));
-  const stripBom = (value) => String(value ?? '').replace(/^\uFEFF/, '');
-  S.origin = stripBom(file ? file.text : '');
-  S.text = stripBom(edit && typeof edit.with === 'string' ? edit.with : S.origin);
+  S.activeFile = key;
   try {
     const savedDraft = localStorage.getItem(draftKey());
     if (savedDraft !== null) { S.draft = savedDraft; toast('已恢复未保存的草稿'); }
   } catch { /* 忽略 */ }
+  S.origin = origin;
+  S.text = text;
   S.lastFile = { type: 'part', id, activeFile: key };
   rememberOpen();
   S.expandedParts.add(id);

@@ -1258,3 +1258,19 @@ body.pack-mode .canvas { padding: 0; overflow: auto; }
 }
 /* 抽屉打开时包页仍按包页的留白排版，不因编辑态被拉平 */
 body.pack-mode.editing-mode .canvas-body { padding: var(--s7) var(--s7) var(--s6); }
+/* 统一滚动条：细、无轨道、悬停加深；给编辑区预留槽位，换文件时不横向跳 */
+.canvas-body, .drawer-files, .drawer-edit, .cm-scroller, .focus-body {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(109, 109, 109, .28) transparent;
+  scrollbar-gutter: stable;
+}
+.canvas-body::-webkit-scrollbar, .drawer-files::-webkit-scrollbar, .drawer-edit::-webkit-scrollbar, .cm-scroller::-webkit-scrollbar, .focus-body::-webkit-scrollbar { width: 10px; height: 10px; }
+.canvas-body::-webkit-scrollbar-track, .drawer-files::-webkit-scrollbar-track, .drawer-edit::-webkit-scrollbar-track, .cm-scroller::-webkit-scrollbar-track, .focus-body::-webkit-scrollbar-track { background: transparent; }
+.canvas-body::-webkit-scrollbar-thumb, .drawer-files::-webkit-scrollbar-thumb, .drawer-edit::-webkit-scrollbar-thumb, .cm-scroller::-webkit-scrollbar-thumb, .focus-body::-webkit-scrollbar-thumb {
+  background: rgba(109, 109, 109, .28);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+.canvas-body::-webkit-scrollbar-thumb:hover, .drawer-files::-webkit-scrollbar-thumb:hover, .drawer-edit::-webkit-scrollbar-thumb:hover, .cm-scroller::-webkit-scrollbar-thumb:hover, .focus-body::-webkit-scrollbar-thumb:hover { background: rgba(109, 109, 109, .5); background-clip: padding-box; }
+.canvas-body::-webkit-scrollbar-corner, .drawer-files::-webkit-scrollbar-corner, .drawer-edit::-webkit-scrollbar-corner, .cm-scroller::-webkit-scrollbar-corner, .focus-body::-webkit-scrollbar-corner { background: transparent; }
