@@ -1095,12 +1095,12 @@ function packSimpleView() {
       <button class="btn btn-ghost btn-small" type="button" data-res-remove="${esc(selected.id)}" title="从包里删掉这一条，文件仍留在磁盘">从包中移除</button>
     </div>
     ${selected.kind === 'mcp' ? `<div class="pw-field"><label for="tune-input">MCP 参数（JSON）</label><textarea id="tune-input" class="pw-textarea" data-tune-input="${esc(selected.id)}" spellcheck="false" placeholder='{ "args": ["--fix"] }'>${esc(selectedTune ? JSON.stringify(selectedTune.config, null, 2) : '')}</textarea><div class="pw-inline"><button class="btn btn-ghost btn-small" type="button" data-tune-save="${esc(selected.id)}">保存调参</button>${selectedTune ? `<button class="btn btn-ghost btn-small" type="button" data-tune-remove="${esc(selected.id)}">清除</button>` : ''}</div></div>` : ''}
-    <div class="pw-field"><label>补丁</label>${selectedPatches.length ? `<div class="pw-mini-list">${selectedPatches.map((p) => `<button type="button" class="pw-mini" data-open-patch="${esc(p.part)}">${esc(p.file || '正文')}${p.at ? ` · ${esc(p.at)}` : ''}</button>`).join('')}</div>` : '<span class="pw-muted">没有补丁</span>'}</div>
+    <div class="pw-field"><label>补丁</label>${selectedPatches.length ? `<div class="pw-mini-list">${selectedPatches.map((p) => `<button type="button" class="pw-mini" data-open-patch="${esc(p.part)}" data-open-patch-file="${esc(p.file || '')}">${esc(p.file || '正文')}${p.at ? ` · ${esc(p.at)}` : ''}</button>`).join('')}</div>` : '<span class="pw-muted">没有补丁</span>'}</div>
   </div>` : '<div class="pw-inspector"><div class="pw-muted">选中一个资源</div></div>';
 
   const exclusions = (S.adjust.exclude || []).map((item) => `<div class="pw-adjust-line"><span>排除</span><code>${esc(item.part)}</code><span class="pw-muted">${esc(item.reason || '')}</span></div>`).join('');
   const tunes = (S.adjust.tune || []).map((item) => `<div class="pw-adjust-line"><span>调参</span><code>${esc(item.part)}</code><span class="pw-muted">${esc(Object.keys(item.config || {}).join('、'))}</span></div>`).join('');
-  const patches = (S.adjust.patch || []).map((item) => `<div class="pw-adjust-line"><button type="button" class="pw-link" data-open-patch="${esc(item.part)}">补丁</button><code>${esc(item.part)}</code><span class="pw-muted">${esc([item.file, item.at].filter(Boolean).join(' · '))}</span></div>`).join('');
+  const patches = (S.adjust.patch || []).map((item) => `<div class="pw-adjust-line"><button type="button" class="pw-link" data-open-patch="${esc(item.part)}" data-open-patch-file="${esc(item.file || '')}">补丁</button><code>${esc(item.part)}</code><span class="pw-muted">${esc([item.file, item.at].filter(Boolean).join(' · '))}</span></div>`).join('');
   const adjustLines = exclusions || tunes || patches
     ? `${exclusions}${tunes}${patches}`
     : '<div class="pw-muted">还没有调整。排除、调参、补丁都会记在这里。</div>';
@@ -1212,13 +1212,15 @@ function compareView() {
   const part = S.open.type === 'part' ? partOf(S.open.id) : null;
   const origin = S.origin || '';
   const current = S.draft === null ? S.text : S.draft;
-  const rows = diffLines(origin, current).map(([sign, text]) => {
+  const lines = diffLines(origin, current);
+  const changed = lines.some(([sign]) => sign !== ' ');
+  const rows = lines.map(([sign, text]) => {
     const cls = sign === '+' ? 'add' : sign === '-' ? 'del' : '';
-    return `<span class="diff-line ${cls}">${sign === ' ' ? ' ' : sign} ${esc(text)}</span>`;
-  }).join('\n');
+    return `<div class="diff-line ${cls}"><span class="diff-sign">${sign === ' ' ? '' : sign}</span><span class="diff-text">${esc(text)}</span></div>`;
+  }).join('');
   return `<div class="compare">
     <div class="compare-head"><span>对比 · 原件 → 你的版本</span>${part ? `<span class="mono">${esc(editingPath())}</span>` : ''}</div>
-    <pre class="compare-body">${rows || '没有差异'}</pre>
+    <div class="compare-body diff-body">${changed ? rows : '<div class="diff-empty">没有差异</div>'}</div>
   </div>`;
 }
 
@@ -1258,8 +1260,9 @@ return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-
 }
 
 /* ---------- 资源编辑抽屉 ---------- */
-function resourceFileTree(files, active) {
+function resourceFileTree(files, active, patched = new Set()) {
   if (files.length <= 1) return '';
+  const dot = (file) => patched.has(file.path) ? '<span class="drawer-patch-dot" title="这个文件有补丁"></span>' : '';
   const byDir = new Map();
   const dirs = new Set();
   for (const file of files) {
@@ -1275,11 +1278,11 @@ function resourceFileTree(files, active) {
     const direct = (byDir.get(path) || []).sort((a, b) => a.path.localeCompare(b.path));
     return `<div class="drawer-dir" style="padding-left:${8 + depth * 12}px">${esc(label)}</div>
       ${children.map((d) => renderDir(d, d.split('/').pop(), depth + 1)).join('')}
-      ${direct.map((file) => `<button type="button" class="drawer-file${file.path === active ? ' on' : ''}" style="padding-left:${18 + depth * 12}px" data-part-file="${esc(file.path)}">${esc(file.path.split('/').pop())}</button>`).join('')}`;
+      ${direct.map((file) => `<button type="button" class="drawer-file${file.path === active ? ' on' : ''}" style="padding-left:${18 + depth * 12}px" data-part-file="${esc(file.path)}"><span>${esc(file.path.split('/').pop())}</span>${dot(file)}</button>`).join('')}`;
   };
   const roots = [...dirs].filter((d) => !d.includes('/')).sort();
   const rootFiles = (byDir.get('') || []).sort((a, b) => a.path.localeCompare(b.path));
-  return `${roots.map((d) => renderDir(d, d, 0)).join('')}${rootFiles.map((file) => `<button type="button" class="drawer-file${file.path === active ? ' on' : ''}" style="padding-left:8px" data-part-file="${esc(file.path)}">${esc(file.path)}</button>`).join('')}`;
+  return `${roots.map((d) => renderDir(d, d, 0)).join('')}${rootFiles.map((file) => `<button type="button" class="drawer-file${file.path === active ? ' on' : ''}" style="padding-left:8px" data-part-file="${esc(file.path)}"><span>${esc(file.path)}</span>${dot(file)}</button>`).join('')}`;
 }
 
 function drawerView() {
@@ -1293,10 +1296,16 @@ function drawerView() {
     <aside class="editor-drawer" role="dialog" aria-label="${esc(part.id)}">
       <header class="drawer-head">
         <div class="drawer-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.summary ? `<p>${esc(part.summary)}</p>` : ''}</div>
-        <div class="drawer-meta"><span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span><span>${patches.length} 条补丁</span><button class="drawer-close" type="button" data-back aria-label="关闭">×</button></div>
+        <div class="drawer-meta">
+          <button class="drawer-tool ${S.originOn ? 'on' : ''}" type="button" data-origin>原件</button><button class="drawer-tool ${S.compareOn ? 'on' : ''}" type="button" data-compare>对比</button>
+          ${S.saveFailed ? '<button class="drawer-tool is-danger" type="button" data-retry>重试</button><button class="drawer-tool" type="button" data-discard>放弃</button>' : ''}
+          <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
+          <span>${patches.length} 条补丁</span>
+          <button class="drawer-close" type="button" data-back aria-label="关闭">×</button>
+        </div>
       </header>
       <div class="drawer-body">
-        ${files.length > 1 ? `<nav class="drawer-files">${resourceFileTree(files, active)}${patches.length ? `<div class="drawer-patches"><div class="drawer-dir">补丁</div>${patches.map((item) => `<div class="part-patch"><code>${esc(item.file || '正文')}</code>${item.at ? `<span>${esc(item.at)}</span>` : ''}</div>`).join('')}<button type="button" class="part-undo" data-undo-part="${esc(part.id)}">撤销全部补丁</button></div>` : ''}</nav>` : ''}
+        ${(files.length > 1 || patches.length) ? `<nav class="drawer-files">${files.length > 1 ? resourceFileTree(files, active, new Set(patches.map((item) => item.file || ''))) : ''}${patches.length ? `<div class="drawer-patches"><div class="drawer-dir">补丁</div>${patches.map((item) => `<div class="part-patch"><code>${esc(item.file || '正文')}</code>${item.at ? `<span>${esc(item.at)}</span>` : ''}</div>`).join('')}<button type="button" class="part-undo" data-undo-part="${esc(part.id)}">撤销全部补丁</button></div>` : ''}</nav>` : ''}
         <div class="drawer-edit">${S.originOn ? originView() : (S.compareOn ? compareView() : focusView())}</div>
       </div>
     </aside>`;
@@ -1522,18 +1531,18 @@ async function openPlain(path) {
 
 async function leaveEditor() {
   const last = S.open && S.open.type === 'part' ? S.open.id : '';
+  closePopover();
+  clearTimeout(saveTimer);
+  if (S.draft !== null) {
+    const saved = await saveOpen(true);
+    if (!saved) { render(); return; } // 失败留在编辑面，草稿不丢，等用户修或放弃
+  }
   const drawer = document.querySelector('.editor-drawer');
   const scrim = document.querySelector('.editor-scrim');
   if (drawer) {
     drawer.classList.add('is-closing');
     scrim?.classList.add('is-closing');
     await new Promise((resolve) => setTimeout(resolve, 150));
-  }
-  closePopover();
-  clearTimeout(saveTimer);
-  if (S.draft !== null) {
-    const saved = await saveOpen(true);
-    if (!saved) { render(); return; } // 失败留在编辑面，草稿不丢，等用户修或放弃
   }
   destroyEditor();
   S.open = null;
@@ -2118,7 +2127,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     return;
   }
   const openPatch = event.target.closest('[data-open-patch]');
-  if (openPatch) { await openPart(openPatch.dataset.openPatch); return; }
+  if (openPatch) { await openPartFile(openPatch.dataset.openPatch, openPatch.dataset.openPatchFile || ''); return; }
   if (event.target.closest('[data-open-manifest]')) { await openPlain('pack.yaml'); return; }
   if (event.target.closest('[data-save-notes]')) {
     const text = document.querySelector('#author-notes')?.value ?? '';
