@@ -40,7 +40,6 @@ export const ISSUE_CODES = {
   modifyNthOutOfRange: 'modify-nth-out-of-range',
   modifyOutsidePack: 'modify-outside-pack',
   modifyRemoteUnsupported: 'modify-remote-unsupported',
-  modifyShadows: 'modify-shadows',
   modifySourceMissing: 'modify-source-missing',
   modifyUnknownResource: 'modify-unknown-resource',
   noProfiles: 'no-profiles',

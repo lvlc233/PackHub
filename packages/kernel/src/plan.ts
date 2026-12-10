@@ -624,20 +624,12 @@ function detectConflicts(actions: PlanAction[], harness: HarnessId | undefined):
   }
 
   for (const [path, entries] of fsPaths) {
-    const modifiers = entries.filter((e) => e.modify);
     const producers = entries.filter((e) => !e.modify);
     if (producers.length > 1) {
       issues.push({
         code: ISSUE_CODES.outputConflict,
         severity: 'error',
         message: `${path} 被多个动作同时写：${producers.map((p) => p.id).join(', ')}`,
-      });
-    }
-    if (modifiers.length === 1 && producers.length > 0) {
-      issues.push({
-        code: ISSUE_CODES.modifyShadows,
-        severity: 'warning',
-        message: `${path} 会被补丁盖掉（${modifiers[0]?.id} 覆盖 ${producers[0]?.id}）；确认是有意的`,
       });
     }
   }
