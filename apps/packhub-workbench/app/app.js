@@ -5,7 +5,7 @@
 'use strict';
 
 const S = {
-  pack: null, nodes: [], remotes: [], parts: [], edits: [], built: null,
+  pack: null, nodes: [], remotes: [], parts: [], edits: [], adjust: {}, data: [], built: null,
   preview: { content: '', files: [] }, issues: [],
   open: null,    // {type:'part'|'plain', id?, path?}
   text: '', origin: '', draft: null, tab: 'edit', originOpen: false, saveError: '', lastFile: null,
@@ -92,7 +92,7 @@ const nodeOf = (path) => S.nodes.find((n) => n.path === path) || null;
 const partOf = (id) => S.parts.find((p) => p.id === id) || null;
 const isDirPart = (part) => part && (part.kind === 'skill' || part.kind === 'command');
 const edited = (id) => S.edits.some((e) => e.part === id);
-const ROLE = { skill: '技能', doc: '资料', config: '配置', command: '命令', plain: '文件', intent: '清单', dir: '目录' };
+const ROLE = { skill: '技能', doc: '资料', config: '配置', command: '命令', mcp: 'MCP', plain: '文件', intent: '清单', dir: '目录' };
 
 /* ---------- 树 ---------- */
 function treeModel() {
@@ -1059,41 +1059,99 @@ async function runWay(kind) {
   }
 }
 
+const adjustExcluded = () => new Set((S.adjust.exclude || []).map((item) => item.part));
+const patchesFor = (id) => (S.adjust.patch || []).filter((item) => item.part === id);
+const tuneFor = (id) => (S.adjust.tune || []).find((item) => item.part === id);
+
 function packSimpleView() {
   const state = S.dirty ? '有改动未构建' : (S.built ? `v${S.built.version} 已构建` : '未构建');
+  const excluded = adjustExcluded();
   const rows = S.parts.map((part) => {
-    const needs = (part.needs || []).filter((id) => partOf(id));
-    return `<div class="ps-row">
-      <div class="ps-kind">${esc(ROLE[part.kind] || part.kind)}</div>
-      <div class="ps-res">
-        <strong>${esc(part.id)}</strong>
-        <p>${esc(triggerOf(part) || '没有说明')}</p>
-        ${needs.length ? `<span class="ps-needs">需要 ${needs.map((id) => esc(id)).join('、')}</span>` : ''}
+    const isExcluded = excluded.has(part.id);
+    const patches = patchesFor(part.id);
+    const tune = tuneFor(part.id);
+    return `<div class="pw-row${isExcluded ? ' is-excluded' : ''}${S.selectedPart === part.id ? ' is-selected' : ''}" data-select-part="${esc(part.id)}" tabindex="0" role="button">
+      <button class="pw-entry${part.entry ? ' on' : ''}" type="button" data-entry-part="${esc(part.id)}" title="${part.entry ? '取消入口' : '设为入口'}" aria-label="${part.entry ? '取消入口' : '设为入口'}">${part.entry ? '★' : '☆'}</button>
+      <div class="pw-row-main">
+        <div class="pw-row-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
+        <div class="pw-row-note">${esc(part.note || '没有说明')}</div>
       </div>
-      <div class="ps-row-actions">
+      <div class="pw-row-actions">
         <button type="button" data-res-edit="${esc(part.id)}">编辑</button>
-        <button type="button" data-res-remove="${esc(part.id)}">移除</button>
+        <button type="button" data-exclude-part="${esc(part.id)}">${isExcluded ? '取消排除' : '排除'}</button>
       </div>
     </div>`;
   }).join('');
-  return `<div class="pack-simple">
-    <header class="ps-head">
-      <h1 data-edit-title tabindex="0" role="button">${esc(S.pack.title || S.pack.name)}</h1>
-      <p class="ps-about" data-edit-about tabindex="0" role="button">${esc(S.pack.about || '还没有一句话说明')}</p>
-      <div class="ps-meta">
-        <button class="ver-chip" type="button" data-versions>v${esc(S.pack.version)}</button>
-        <span class="ps-state">${esc(state)}</span>
-        <span class="ps-name mono">${esc(S.pack.name)}</span>
-        <button class="btn btn-primary btn-small" type="button" data-publish>发布</button>
+  const selected = partOf(S.selectedPart);
+  const selectedPatches = selected ? patchesFor(selected.id) : [];
+  const selectedTune = selected ? tuneFor(selected.id) : undefined;
+  const selectedExcluded = selected ? excluded.has(selected.id) : false;
+  const inspector = selected ? `<div class="pw-inspector">
+    <div class="pw-panel-head"><h2>${esc(selected.id)}</h2><span class="pw-kind">${esc(ROLE[selected.kind] || selected.kind)}</span></div>
+    <div class="pw-field"><label>来源</label><code>${esc(selected.from)}</code></div>
+    <div class="pw-field"><label for="note-input">说明（会进 agent 视角）</label><input id="note-input" class="input" data-note-input="${esc(selected.id)}" value="${esc(selected.note || '')}" placeholder="读什么 → 写什么" /></div>
+    <div class="pw-inline">
+      <button class="btn btn-ghost btn-small" type="button" data-entry-part="${esc(selected.id)}">${selected.entry ? '取消入口' : '设为入口'}</button>
+      <button class="btn btn-ghost btn-small" type="button" data-exclude-part="${esc(selected.id)}">${selectedExcluded ? '取消排除' : '排除'}</button>
+      <button class="btn btn-ghost btn-small" type="button" data-res-remove="${esc(selected.id)}">移除</button>
+    </div>
+    ${selected.kind === 'mcp' ? `<div class="pw-field"><label for="tune-input">MCP 参数（JSON）</label><textarea id="tune-input" class="pw-textarea" data-tune-input="${esc(selected.id)}" spellcheck="false" placeholder='{ "args": ["--fix"] }'>${esc(selectedTune ? JSON.stringify(selectedTune.config, null, 2) : '')}</textarea><div class="pw-inline"><button class="btn btn-ghost btn-small" type="button" data-tune-save="${esc(selected.id)}">保存调参</button>${selectedTune ? `<button class="btn btn-ghost btn-small" type="button" data-tune-remove="${esc(selected.id)}">清除</button>` : ''}</div></div>` : ''}
+    <div class="pw-field"><label>补丁</label>${selectedPatches.length ? `<div class="pw-mini-list">${selectedPatches.map((p) => `<button type="button" class="pw-mini" data-open-patch="${esc(p.part)}">${esc(p.file || '正文')}${p.at ? ` · ${esc(p.at)}` : ''}</button>`).join('')}</div>` : '<span class="pw-muted">没有补丁</span>'}</div>
+  </div>` : '<div class="pw-inspector"><div class="pw-muted">选中一个资源</div></div>';
+
+  const exclusions = (S.adjust.exclude || []).map((item) => `<div class="pw-adjust-line"><span>排除</span><code>${esc(item.part)}</code><span class="pw-muted">${esc(item.reason || '')}</span></div>`).join('');
+  const tunes = (S.adjust.tune || []).map((item) => `<div class="pw-adjust-line"><span>调参</span><code>${esc(item.part)}</code><span class="pw-muted">${esc(Object.keys(item.config || {}).join('、'))}</span></div>`).join('');
+  const patches = (S.adjust.patch || []).map((item) => `<div class="pw-adjust-line"><button type="button" class="pw-link" data-open-patch="${esc(item.part)}">补丁</button><code>${esc(item.part)}</code><span class="pw-muted">${esc([item.file, item.at].filter(Boolean).join(' · '))}</span></div>`).join('');
+  const adjustLines = exclusions || tunes || patches
+    ? `${exclusions}${tunes}${patches}`
+    : '<div class="pw-muted">还没有调整。排除、调参、补丁都会记在这里。</div>';
+
+  const dataRows = S.data.length
+    ? S.data.map((item) => `<div class="pw-data-row"><code>${esc(item.id)}</code><span>${esc(item.path || '.packhub/state/' + item.id)}</span><span class="pw-muted">${item.retain === 'remove' ? '卸载删除' : '卸载保留'}</span><button type="button" class="pw-link" data-remove-data="${esc(item.id)}">移除</button></div>`).join('')
+    : '<div class="pw-muted">还没有共享目录。技能要交换结果时，在这里加一个。</div>';
+
+  return `<div class="pw">
+    <header class="pw-head">
+      <div class="pw-head-main">
+        <h1 data-edit-title tabindex="0" role="button">${esc(S.pack.title || S.pack.name)}</h1>
+        <p class="pw-about" data-edit-about tabindex="0" role="button">${esc(S.pack.about || '还没有一句话说明')}</p>
+        <div class="pw-meta"><span class="pw-name">${esc(S.pack.name)}</span><button class="ver-chip" type="button" data-versions>v${esc(S.pack.version)}</button><span class="pw-state">${esc(state)}</span></div>
+      </div>
+      <div class="pw-head-actions">
+        <button class="btn btn-primary btn-small" type="button" data-simple-build>构建</button>
+        <button class="btn btn-ghost btn-small" type="button" data-simple-check>检查</button>
+        <button class="btn btn-ghost btn-small" type="button" data-publish>发布</button>
       </div>
     </header>
-    <div class="ps-bar">
-      <button class="btn btn-primary" type="button" data-add-drawer>添加资源</button>
-      <button class="btn btn-ghost" type="button" data-simple-build>构建</button>
-      <button class="btn btn-ghost" type="button" data-simple-check>检查</button>
+    ${S.runway ? `<div class="pw-result"><strong>${esc(S.runway.title)}</strong>${S.runway.lines.map((line) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
+    ${S.issues.length ? `<div class="pw-result is-error">${S.issues.map((issue) => `<div>${esc(issue.message || issue.code)}</div>`).join('')}</div>` : ''}
+    <div class="pw-grid">
+      <main class="pw-main">
+        <section class="pw-panel">
+          <div class="pw-panel-head"><h2>资源</h2><span class="pw-muted">${S.parts.length} 个</span><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
+          ${rows ? `<div class="pw-resources">${rows}</div>` : '<div class="pw-empty">还没有资源。<button class="pw-link" type="button" data-add-drawer>添加第一个</button></div>'}
+        </section>
+        <section class="pw-panel">
+          <div class="pw-panel-head"><h2>调整</h2><span class="pw-muted">排除 ${(S.adjust.exclude || []).length} · 调参 ${(S.adjust.tune || []).length} · 补丁 ${(S.adjust.patch || []).length}</span></div>
+          <div class="pw-adjust">${adjustLines}</div>
+        </section>
+        <section class="pw-panel">
+          <div class="pw-panel-head"><h2>数据目录</h2><span class="pw-muted">实例里的共享位置</span></div>
+          <div class="pw-data">${dataRows}</div>
+          <div class="pw-data-form">
+            <input class="input" id="data-id" placeholder="id，例如 work" />
+            <input class="input" id="data-path" placeholder="path，例如 workspace" />
+            <input class="input" id="data-desc" placeholder="说明，可选" />
+            <button class="btn btn-ghost btn-small" type="button" data-add-data>添加目录</button>
+          </div>
+        </section>
+      </main>
+      <aside class="pw-side">${inspector}</aside>
     </div>
-    ${S.runway ? `<div class="ps-result"><strong>${esc(S.runway.title)}</strong>${S.runway.lines.map((line) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
-    ${rows ? `<div class="ps-list">${rows}</div>` : `<div class="ps-empty"><h2>还没有资源</h2><button class="btn btn-primary" type="button" data-add-drawer>添加第一个资源</button></div>`}
+    <section class="pw-panel pw-agent">
+      <div class="pw-panel-head"><h2>Agent 视角</h2><span class="pw-muted">装完后 AGENTS.md 里的内容</span></div>
+      <pre class="pw-agent-pre">${esc(S.preview.content || '还没有可预览的说明块。')}</pre>
+    </section>
     ${S.addDrawer ? addResourceDrawer() : ''}
   </div>`;
 }
@@ -1263,7 +1321,6 @@ function render() {
   renderTree();
   renderRemotes();
   renderCanvas();
-  if (S.page === 'edit' && !S.open) requestAnimationFrame(drawEdges);
   renderStatus();
   mountEditor();
   mountResourceCode();
@@ -1283,7 +1340,10 @@ async function refresh(notice) {
   S.nodes = data.nodes || [];
   S.remotes = data.remotes || [];
   S.parts = data.parts || [];
+  if (!S.selectedPart || !S.parts.some((p) => p.id === S.selectedPart)) S.selectedPart = S.parts[0]?.id || '';
   S.edits = data.edits || [];
+  S.adjust = data.adjust || {};
+  S.data = data.data || [];
   S.built = data.built;
   S.dirty = !!data.dirty;
   S.preview = data.preview || { content: '', files: [] };
@@ -1895,13 +1955,77 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     return;
   }
   if (event.target.closest('[data-trial]')) { if (S.trial) stopTrial(); else startTrial(); return; }
+  const entryBtn = event.target.closest('[data-entry-part]');
+  if (entryBtn) {
+    const id = entryBtn.dataset.entryPart;
+    const isEntry = !!partOf(id)?.entry;
+    const { data } = await api('/api/entry', { method: 'POST', body: JSON.stringify({ part: isEntry ? '' : id }) });
+    await refresh(data.ok ? (isEntry ? '已取消入口' : `入口：${id}`) : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
+  const excludeBtn = event.target.closest('[data-exclude-part]');
+  if (excludeBtn) {
+    const id = excludeBtn.dataset.excludePart;
+    if (adjustExcluded().has(id)) {
+      const { data } = await api('/api/exclude', { method: 'POST', body: JSON.stringify({ part: id, exclude: false }) });
+      await refresh(data.ok ? `已取消排除 ${id}` : (data.issues?.[0]?.message || '保存失败'));
+      return;
+    }
+    openPopover(`<h3>排除 ${esc(id)}？</h3><div class="attr-hint">不装这个资源，文件留在磁盘上。</div><input class="input" id="exclude-reason" placeholder="理由，可选" /><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-exclude-go="${esc(id)}">排除</button></div>`, excludeBtn);
+    return;
+  }
+  const excludeGo = event.target.closest('[data-exclude-go]');
+  if (excludeGo) {
+    const id = excludeGo.dataset.excludeGo;
+    const reason = document.querySelector('#exclude-reason')?.value || '';
+    const { data } = await api('/api/exclude', { method: 'POST', body: JSON.stringify({ part: id, reason }) });
+    closePopover();
+    await refresh(data.ok ? `已排除 ${id}` : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
+  const tuneSave = event.target.closest('[data-tune-save]');
+  if (tuneSave) {
+    const id = tuneSave.dataset.tuneSave;
+    const raw = document.querySelector('#tune-input')?.value || '';
+    let config;
+    try { config = JSON.parse(raw); } catch { toast('参数要写成 JSON 对象', true); return; }
+    const { data } = await api('/api/tune', { method: 'POST', body: JSON.stringify({ part: id, config }) });
+    await refresh(data.ok ? '已保存调参' : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
+  const tuneRemove = event.target.closest('[data-tune-remove]');
+  if (tuneRemove) {
+    const { data } = await api('/api/tune', { method: 'POST', body: JSON.stringify({ part: tuneRemove.dataset.tuneRemove, remove: true }) });
+    await refresh(data.ok ? '已清除调参' : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
+  const addData = event.target.closest('[data-add-data]');
+  if (addData) {
+    const id = document.querySelector('#data-id')?.value?.trim() || '';
+    const path = document.querySelector('#data-path')?.value?.trim() || '';
+    const description = document.querySelector('#data-desc')?.value?.trim() || '';
+    if (!id) { toast('目录要写 id', true); return; }
+    const { data } = await api('/api/data', { method: 'POST', body: JSON.stringify({ id, path, description }) });
+    await refresh(data.ok ? `已添加目录 ${id}` : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
+  const removeData = event.target.closest('[data-remove-data]');
+  if (removeData) {
+    const { data } = await api('/api/data', { method: 'POST', body: JSON.stringify({ id: removeData.dataset.removeData, remove: true }) });
+    await refresh(data.ok ? '已移除目录' : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
+  const openPatch = event.target.closest('[data-open-patch]');
+  if (openPatch) { await openPart(openPatch.dataset.openPatch); return; }
+  const selectRow = event.target.closest('[data-select-part]');
+  if (selectRow && !event.target.closest('button')) { S.selectedPart = selectRow.dataset.selectPart; renderCanvas(); return; }
   const resEdit = event.target.closest('[data-res-edit]');
   if (resEdit) { await openPart(resEdit.dataset.resEdit); return; }
   const resRemove = event.target.closest('[data-res-remove]');
   if (resRemove) {
     if (S.parts.length <= 1) { toast('包里至少要留一个资源；先加新的，再移除这个'); return; }
     const id = resRemove.dataset.resRemove;
-    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上；依赖它的资源会断开。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, resRemove);
+    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, resRemove);
     return;
   }
   if (event.target.closest('[data-simple-build]')) { await runWay('build'); return; }
@@ -1917,7 +2041,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const nodeAsk = event.target.closest('[data-node-ask-remove]');
   if (nodeAsk) {
     const id = nodeAsk.dataset.nodeAskRemove;
-    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上；依赖它的资源会断开。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, nodeAsk);
+    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, nodeAsk);
     return;
   }
   const nodeEl = event.target.closest('[data-node-part]');
@@ -1938,7 +2062,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-insp-remove]') && S.selectedPart) {
     if (S.parts.length <= 1) { toast('包里至少要留一个资源；先加新的，再移除这个'); return; }
     const id = S.selectedPart;
-    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上；依赖它的资源会断开。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, event.target.closest('[data-insp-remove]'));
+    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, event.target.closest('[data-insp-remove]'));
     return;
   }
   if (event.target.closest('[data-insp-remove-go]')) {
@@ -2212,6 +2336,12 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', async (event) => {
   const target = event.target;
+  const noteInput = target.closest('[data-note-input]');
+  if (noteInput) {
+    const { data } = await api('/api/note', { method: 'POST', body: JSON.stringify({ part: noteInput.dataset.noteInput, note: noteInput.value }) });
+    await refresh(data.ok ? '已保存说明' : (data.issues?.[0]?.message || '保存失败'));
+    return;
+  }
   const needAdd = target.closest('[data-need-add]');
   if (needAdd && target.value && S.selectedPart) {
     const part = partOf(S.selectedPart);

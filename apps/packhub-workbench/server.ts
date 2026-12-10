@@ -22,6 +22,8 @@ import {
   newPack,
   planIntent,
   removeEdit,
+  setEntry,
+  clearEntry,
   shipPack,
   updateIntent,
   type AuthorIssue,
@@ -481,7 +483,7 @@ function state() {
       about: intent.about ?? intent.pack.description ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
       license: intent.pack.license ?? '', homepage: intent.pack.homepage ?? '', keywords: intent.pack.keywords ?? [],
     },
-    parts, edits: intent.adjust?.patch ?? [], adjust: intent.adjust ?? {}, built, dirty, preview: preview(), nodes,
+    parts, edits: intent.adjust?.patch ?? [], adjust: intent.adjust ?? {}, data: intent.data ?? [], built, dirty, preview: preview(), nodes,
     remotes: (intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
     issues: loaded.issues.errors,
   };
@@ -1126,6 +1128,87 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/part/remove' && req.method === 'POST') {
       const input = await body(req);
       const result = removePart({ dir: packDir, id: String(input.id ?? '') });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
+      return;
+    }
+    if (url.pathname === '/api/entry' && req.method === 'POST') {
+      const input = await body(req);
+      const part = String(input.part ?? '');
+      const result = part ? setEntry({ dir: packDir, part }) : clearEntry({ dir: packDir });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
+      return;
+    }
+    if (url.pathname === '/api/note' && req.method === 'POST') {
+      const input = await body(req);
+      const part = String(input.part ?? '');
+      const note = String(input.note ?? '').trim();
+      const result = updateIntent(packDir, (intent) => {
+        const target = (intent.parts ?? []).find((p) => p.id === part);
+        if (!target) return;
+        if (note) target.note = note;
+        else delete target.note;
+      });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
+      return;
+    }
+    if (url.pathname === '/api/exclude' && req.method === 'POST') {
+      const input = await body(req);
+      const part = String(input.part ?? '');
+      const excluded = input.exclude !== false;
+      const reason = String(input.reason ?? '').trim();
+      const result = updateIntent(packDir, (intent) => {
+        const adjust = intent.adjust ?? {};
+        const list = (adjust.exclude ?? []).filter((item) => item.part !== part);
+        if (excluded) list.push({ part, ...(reason ? { reason } : {}) });
+        if (list.length > 0) adjust.exclude = list;
+        else delete adjust.exclude;
+        if (Object.keys(adjust).length > 0) intent.adjust = adjust;
+        else delete intent.adjust;
+      });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
+      return;
+    }
+    if (url.pathname === '/api/tune' && req.method === 'POST') {
+      const input = await body(req);
+      const part = String(input.part ?? '');
+      const remove = input.remove === true;
+      const config = input.config;
+      if (!remove && (!config || typeof config !== 'object' || Array.isArray(config))) {
+        return fail(res, 400, 'usage', 'config 要写成对象');
+      }
+      const result = updateIntent(packDir, (intent) => {
+        const adjust = intent.adjust ?? {};
+        const list = (adjust.tune ?? []).filter((item) => item.part !== part);
+        if (!remove) list.push({ part, config: config as Record<string, unknown> });
+        if (list.length > 0) adjust.tune = list;
+        else delete adjust.tune;
+        if (Object.keys(adjust).length > 0) intent.adjust = adjust;
+        else delete intent.adjust;
+      });
+      json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
+      return;
+    }
+    if (url.pathname === '/api/data' && req.method === 'POST') {
+      const input = await body(req);
+      const id = String(input.id ?? '').trim();
+      const remove = input.remove === true;
+      if (!id) return fail(res, 400, 'usage', 'data 要写 id');
+      const path = String(input.path ?? '').trim();
+      const description = String(input.description ?? '').trim();
+      const retain = input.retain === 'remove' ? 'remove' : 'keep';
+      const result = updateIntent(packDir, (intent) => {
+        const list = (intent.data ?? []).filter((item) => item.id !== id);
+        if (!remove) {
+          list.push({
+            id,
+            ...(path ? { path } : {}),
+            ...(description ? { description } : {}),
+            ...(retain === 'remove' ? { retain: 'remove' as const } : {}),
+          });
+        }
+        if (list.length > 0) intent.data = list;
+        else delete intent.data;
+      });
       json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }
