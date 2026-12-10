@@ -1197,3 +1197,26 @@ body.pack-mode .canvas { padding: 0; overflow: auto; }
 .pw-hint { padding: 8px 14px 0; font-size: 12px; color: var(--ink-3); }
 .pw-hint.is-warn { color: var(--danger); }
 .pw-notes-text { display: block; width: calc(100% - 28px); margin: 12px 14px 14px; min-height: 130px; }
+/* 资源编辑：文件只是资源内部导航，不再暴露自由文件结构 */
+body.part-edit-mode .searchline,
+body.part-edit-mode .sidebar-foot { display: none; }
+.part-nav { padding: 10px 8px 16px; display: flex; flex-direction: column; gap: 10px; }
+.part-back { align-self: flex-start; border: 0; background: none; color: var(--ink-3); font-size: 12px; cursor: pointer; padding: 2px 4px; }
+.part-back:hover { color: var(--ink); }
+.part-nav-head { padding: 4px; }
+.part-nav-head strong { display: block; font-size: 15px; overflow-wrap: anywhere; }
+.part-nav-head .pw-kind { margin-top: 3px; display: inline-block; }
+.part-nav-head p { margin: 6px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.45; }
+.part-nav-label { padding: 0 4px; color: var(--ink-3); font-size: 11px; letter-spacing: .02em; }
+.part-files { display: flex; flex-direction: column; gap: 2px; }
+.part-file { text-align: left; border: 0; background: none; border-radius: 6px; padding: 6px 8px; font: 12px var(--mono); color: var(--ink-2); cursor: pointer; overflow-wrap: anywhere; }
+.part-file:hover { background: var(--chrome-2); }
+.part-file.on { background: var(--select); color: var(--ink); }
+.part-patches { display: flex; flex-direction: column; gap: 4px; }
+.part-patch { display: flex; flex-direction: column; gap: 1px; padding: 5px 8px; border: 1px solid var(--hairline); border-radius: 6px; background: var(--raised); }
+.part-patch code { font: 11px var(--mono); color: var(--ink-2); }
+.part-patch span { font-size: 11px; color: var(--ink-3); }
+.part-undo { align-self: flex-start; margin-top: 4px; border: 0; background: none; color: var(--danger); font-size: 12px; cursor: pointer; padding: 2px 4px; }
+.part-banner { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 20px 12px; border-bottom: 1px solid var(--hairline); background: var(--surface); }
+.part-banner strong { font-size: 18px; margin-right: 8px; }
+.part-banner p { margin: 4px 0 0; color: var(--ink-3); font-size: 12px; }

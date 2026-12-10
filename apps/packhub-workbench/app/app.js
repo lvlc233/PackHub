@@ -125,6 +125,20 @@ function openPath() {
 }
 
 function renderPackTree() {
+  if (S.page === 'edit' && S.open && S.open.type === 'part') {
+    const part = partOf(S.open.id);
+    if (!part) { $('#tree').innerHTML = '<div class="sg-empty">这个资源已经不在包里</div>'; return; }
+    const files = part.files || [];
+    const patches = (S.adjust.patch || []).filter((item) => item.part === part.id);
+    const active = S.activeFile || (files[0] ? files[0].path : '');
+    $('#tree').innerHTML = `<div class="part-nav">
+      <button class="part-back" type="button" data-back>← 包</button>
+      <div class="part-nav-head"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.summary ? `<p>${esc(part.summary)}</p>` : ''}</div>
+      ${files.length > 1 ? `<div class="part-nav-label">文件</div><div class="part-files">${files.map((file) => `<button type="button" class="part-file${file.path === active ? ' on' : ''}" data-part-file="${esc(file.path)}">${esc(file.path)}</button>`).join('')}</div>` : ''}
+      ${patches.length ? `<div class="part-nav-label">补丁 ${patches.length}</div><div class="part-patches">${patches.map((item) => `<div class="part-patch"><code>${esc(item.file || '正文')}</code>${item.at ? `<span>${esc(item.at)}</span>` : ''}</div>`).join('')}<button type="button" class="part-undo" data-undo-part="${esc(part.id)}">撤销全部补丁</button></div>` : ''}
+    </div>`;
+    return;
+  }
   const roots = treeModel();
   const resList = S.parts.length ? `<div class="side-res"><div class="side-res-head"><span>资源</span><button type="button" data-add-drawer title="添加资源">+</button></div>${S.parts.map((p) => `<div class="side-res-row" data-part="${esc(p.id)}" tabindex="0" role="button"><span>${esc(p.id)}</span><i>${esc(ROLE[p.kind] || p.kind)}</i></div>`).join('')}</div>` : '';
   if (S.page === 'edit' && !S.open) { $('#tree').innerHTML = resList || '<div class="sg-empty">还没有资源</div>'; return; }
@@ -1072,7 +1086,7 @@ function packSimpleView() {
     const isExcluded = excluded.has(part.id);
     const patches = patchesFor(part.id);
     const tune = tuneFor(part.id);
-    return `<div class="pw-row${isExcluded ? ' is-excluded' : ''}${S.selectedPart === part.id ? ' is-selected' : ''}" data-select-part="${esc(part.id)}" tabindex="0" role="button">
+    return `<div class="pw-row${isExcluded ? ' is-excluded' : ''}${S.selectedPart === part.id ? ' is-selected' : ''}" data-select-part="${esc(part.id)}" tabindex="0" role="button" title="单击选中，双击打开资源">
       <div class="pw-row-main">
         <div class="pw-row-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
         <div class="pw-row-note">${esc(part.summary || '没有说明')}</div>
@@ -1088,7 +1102,7 @@ function packSimpleView() {
     <div class="pw-field"><label>来源</label><code>${esc(selected.from)}</code></div>
     <div class="pw-field"><label for="summary-input">能力摘要（会进 agent 视角）</label><input id="summary-input" class="input" data-summary-input="${esc(selected.id)}" value="${esc(selected.summary || '')}" placeholder="读什么 → 写什么" /></div>
     <div class="pw-inline">
-      <button class="btn btn-ghost btn-small" type="button" data-res-edit="${esc(selected.id)}">打开源文件</button>
+      <button class="btn btn-ghost btn-small" type="button" data-res-edit="${esc(selected.id)}">打开资源</button>
       <button class="btn btn-ghost btn-small" type="button" data-exclude-part="${esc(selected.id)}" title="${selectedExcluded ? '重新装回这个资源' : '不装这个资源，但保留在包里'}">${selectedExcluded ? '取消排除' : '排除'}</button>
       <button class="btn btn-ghost btn-small" type="button" data-res-remove="${esc(selected.id)}" title="从包里删掉这一条，文件仍留在磁盘">从包中移除</button>
     </div>
@@ -1212,6 +1226,12 @@ function focusView() {
   const isPlain = S.open.type === 'plain';
   const part = isPlain ? null : partOf(S.open.id);
   const files = isPlain ? [] : (part.files || []);
+  if (part && files.length === 0) {
+    return `<div class="focus">
+      <div class="part-banner"><div><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.summary ? `<p>${esc(part.summary)}</p>` : ''}</div></div>
+      <div class="pw-empty">这个资源来自 ${esc(part.from)}，不是包内文件，不能在这里编辑。可以回包里调参或排除。</div>
+    </div>`;
+  }
   const active = isPlain ? S.open.path : (S.activeFile || (files[0] ? files[0].path : ''));
   const path = isPlain ? S.open.path : (isDirPart(part) && active ? `${part.from.slice(2)}/${active}` : part.from.slice(2));
   const raw = isPlain ? S.text : (files.find((f) => f.path === active) ? files.find((f) => f.path === active).text : '');
@@ -1226,6 +1246,7 @@ return `<button type="button" class="tab ${key === fileKey() ? 'on' : ''}" data-
     }).join('')}</div>`
     : '';
   return `<div class="focus">
+    ${part ? `<div class="part-banner"><div><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.summary ? `<p>${esc(part.summary)}</p>` : ''}</div><span class="pw-muted">${(S.adjust.patch || []).filter((item) => item.part === part.id).length} 条补丁</span></div>` : ''}
     ${S.saveError ? `<div class="save-error">保存失败：${esc(S.saveError)}</div>` : ''}
     ${strip}
     <div class="focus-body">
@@ -1256,8 +1277,8 @@ function renderStatus() {
     const overlay = part ? part.mode === 'overlay' : false;
     main.innerHTML = `<button class="pack-name" type="button" data-back title="回到包页">${esc(S.pack.title || S.pack.name)}</button>
       <span class="sep">/</span>
-      <span class="fpath">${esc(path)}</span>
-      <span class="flang">${lang}</span>
+      <span class="fpath">${esc(part ? part.id : path)}</span>
+      <span class="flang">${esc(part ? (ROLE[part.kind] || part.kind) : lang)}</span>
       <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
       <span class="spacer"></span>
       ${S.saveFailed ? '<button class="btn btn-ghost btn-small" type="button" data-retry>重试</button><button class="btn btn-ghost btn-small" type="button" data-discard>放弃改动</button>' : ''}
@@ -1301,6 +1322,7 @@ function render() {
   if (!S.pack) return;
   hideTip();
   document.body.classList.toggle('editing-mode', !!S.open);
+  document.body.classList.toggle('part-edit-mode', !!S.open && S.open.type === 'part');
   document.body.classList.toggle('home-mode', (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) && !S.open);
   document.body.classList.toggle('resource-mode', S.page === 'resource' && !S.open);
   document.body.classList.toggle('pack-mode', S.page === 'edit' && !S.open);
@@ -1527,6 +1549,10 @@ result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ pat
       if (part.mode === 'overlay') {
         S.edits = S.edits.filter((e) => !(e.part === part.id && (e.file ?? '') === key));
         S.edits.push({ part: part.id, ...(key ? { file: key } : {}), with: full });
+        const patches = (S.adjust.patch ?? []).filter((e) => !(e.part === part.id && (e.file ?? '') === key));
+        patches.push({ part: part.id, ...(key ? { file: key } : {}), with: full });
+        S.adjust.patch = patches;
+        renderTree();
       } else if (file) {
         file.text = full;
       }
@@ -1839,6 +1865,18 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   const treeFile = event.target.closest('[data-open-file]');
   if (treeFile) { await openPartFile(treeFile.dataset.openFile, treeFile.dataset.filePath); return; }
+  const partFile = event.target.closest('[data-part-file]');
+  if (partFile && S.open && S.open.type === 'part') { await openPartFile(S.open.id, partFile.dataset.partFile); return; }
+  const undoPart = event.target.closest('[data-undo-part]');
+  if (undoPart) {
+    const id = undoPart.dataset.undoPart;
+    const active = S.activeFile;
+    const { data } = await api('/api/undo', { method: 'POST', body: JSON.stringify({ part: id }) });
+    await refresh(data.ok ? `已撤销 ${id} 的补丁` : (data.issues?.[0]?.message || '撤销失败'));
+    const part = partOf(id);
+    if (part) await openPartFile(id, active || (part.files?.[0]?.path ?? ''));
+    return;
+  }
   if (event.target.closest('[data-back]')) { await leaveEditor(); return; }
   if (event.target.closest('[data-retry]')) { await saveOpen(true); return; }
   if (event.target.closest('[data-discard]')) {
@@ -2269,6 +2307,8 @@ document.addEventListener('drop', async (event) => {
   await refresh(data.ok ? `已加入 ${applied || payload.id}` : (data.issues?.[0]?.message || '加入失败'));
 });
 document.addEventListener('dblclick', async (event) => {
+  const row = event.target.closest('[data-select-part]');
+  if (row) { await openPart(row.dataset.selectPart); return; }
   const item = event.target.closest('[data-lib-kind]');
   if (!item) return;
   if (item.dataset.inPack) { await openPart(item.dataset.libId); return; }
