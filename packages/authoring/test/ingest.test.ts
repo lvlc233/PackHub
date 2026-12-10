@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { detectKind, ingest, ingestScan, inspectSource, newPack, scanSources } from '../src/index.ts';
+import { detectKind, ingest, ingestScan, inspectSource, newPack, removePart, scanSources } from '../src/index.ts';
 
 function tmp(): string {
   return mkdtempSync(join(tmpdir(), 'packhub-ingest-'));
@@ -92,6 +92,19 @@ describe('资源导入：落库与扫描', () => {
     const yaml = readFileSync(join(dir, 'pack.yaml'), 'utf8');
     expect(yaml).toContain('guide');
     expect(existsSync(join(dir, 'resources', 'docs', 'guide.md'))).toBe(true);
+  });
+
+  it('移除后再导入同一个来源：复用包内文件，不报落点已存在', () => {
+    const dir = packWithParts('apiVersion: packhub.dev/author/v0\npack:\n  name: acme/ingest\n  version: "0.1.0"\nparts: []\n');
+    const source = join(tmp(), 'guide.md');
+    writeFileSync(source, '# 指南\n\n正文\n');
+    const first = ingest({ dir, from: source, apply: true });
+    expect(first.ok).toBe(true);
+    expect(removePart({ dir, id: first.applied[0]! }).ok).toBe(true);
+    const second = ingest({ dir, from: source, apply: true });
+    expect(second.ok).toBe(true);
+    expect(second.applied).toHaveLength(1);
+    expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).toContain('guide');
   });
 
   it('dry-run 不写盘', () => {

@@ -319,17 +319,35 @@ export function scanSources(packDir: string, source: string, depth = 0): IngestP
   return out;
 }
 
+function sameContent(a: string, b: string): boolean {
+  const left = statSync(a);
+  const right = statSync(b);
+  if (left.isDirectory() !== right.isDirectory()) return false;
+  if (!left.isDirectory()) return readFileSync(a).equals(readFileSync(b));
+  const names = (dir: string): string[] => readdirSync(dir).filter((name) => name !== '.git').sort();
+  const leftNames = names(a);
+  const rightNames = names(b);
+  if (leftNames.length !== rightNames.length) return false;
+  return leftNames.every((name, index) => name === rightNames[index] && sameContent(join(a, name), join(b, name)));
+}
+
 function applyProposal(dir: string, proposal: IngestProposal, fix: boolean, issues: AuthorIssue[]): string | undefined {
   // 识别阶段已经判死（本地 MCP / 单文件命令）就不落任何盘：复制与写 pack.yaml 都不做。
   if (proposal.issues.some((item) => item.severity === 'error')) return undefined;
-  if (proposal.copied && existsSync(join(dir, proposal.from.replace(/^\.\//, '')))) {
+  const target = join(dir, proposal.from.replace(/^\.\//, ''));
+  // 文件已经在包里（例如先移除部件、文件还留在磁盘上，再加回来）：
+  // 内容一致就复用；内容不同说明是另一个同名来源，仍然报冲突。
+  const existing = proposal.copied && existsSync(target);
+  const reuse = existing && proposal.source !== undefined && sameContent(proposal.source, target);
+  if (existing && !reuse) {
     issues.push(issue('ingest-target-exists', `落点已存在：${proposal.from}；换一个 --as，或先删掉旧文件`));
     return undefined;
   }
-  materialize(dir, proposal);
+  if (reuse) proposal.notes.push(`落点已存在且内容一致，复用包内文件：${proposal.from}`);
+  else materialize(dir, proposal);
   if (fix) {
     for (const item of proposal.fixes) {
-      const file = join(dir, proposal.from.replace(/^\.\//, ''), item.file);
+      const file = join(target, item.file);
       if (existsSync(file)) writeFileSync(file, item.content, 'utf8');
     }
   }
