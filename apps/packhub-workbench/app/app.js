@@ -139,6 +139,7 @@ function renderPackTree() {
   if (S.page === 'edit' && !S.open) { $('#tree').innerHTML = resList || '<div class="sg-empty">还没有资源</div>'; return; }
   const lines = [];
   const current = openPath();
+  let firstNode = true;
   const walk = (nodes, depth) => {
     for (const node of nodes) {
 if (!visible(node)) continue;
@@ -153,12 +154,13 @@ const rel = node.partId && part && isDirPart(part) && node.path.startsWith(part.
 const modified = node.partId
   ? (dir ? edited(node.partId) : S.edits.some((e) => e.part === node.partId && (e.file ?? (part.files && part.files[0] ? part.files[0].path : '')) === rel))
   : false;
-lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''}" data-path="${esc(node.path)}" tabindex="0" role="treeitem" aria-expanded="${dir ? open : ''}" style="padding-left:${8 + depth * 14}px">
+lines.push(`<div class="tree-node ${dir ? 'dir' : ''} ${selected ? 'selected' : ''} ${ancestor ? 'ancestor' : ''}" data-path="${esc(node.path)}" tabindex="${selected || (firstNode && !current) ? '0' : '-1'}" role="treeitem"${dir ? ` aria-expanded="${open}"` : ''} style="padding-left:${8 + depth * 14}px">
   <span class="twist ${open ? 'open' : ''}">${dir ? '›' : ''}</span>
   <span class="label">${esc(node.path.split('/').pop())}</span>
   ${part && dir ? `<span class="role">${ROLE[part.kind] || part.kind}</span>` : ''}
   ${modified ? '<span class="mod-dot" title="有本地改动"></span>' : ''}
 </div>`);
+firstNode = false;
 if (dir && open) walk(node.children, depth + 1);
     }
   };
@@ -217,10 +219,6 @@ function frontmatter(text) {
     return [line.slice(0, at), line.slice(at + 1).trim()];
   });
   return { prefix: m[0], attrs, body: text.slice(m[0].length) };
-}
-
-function plainFiles() {
-  return S.nodes.filter((n) => n.type === 'file' && !n.partId && n.path !== 'pack.yaml' && n.installs === false);
 }
 
 function langOf(path) {
@@ -295,59 +293,6 @@ function mdRender(text) {
   return html;
 }
 
-function editorShell(opts) {
-  const { label, path, draft, attrs, overlay, hint, original } = opts;
-  const lines = draft.split('\n').length;
-  const lang = langOf(path);
-  const diff = S.tab === 'diff' && typeof original === 'string'
-    ? `<div class="diff">${diffLines(original, draft).map(([s, t]) => `<div class="${s === '+' ? 'add' : s === '-' ? 'del' : ''}">${s} ${esc(t)}</div>`).join('')}</div>`
-    : null;
-  return `<div class="inline" data-inline>
-    <div class="edit-head">
-<span class="label">${esc(label)}</span>
-<span class="lang">${lang}</span>
-<span class="saved" data-saved>已保存</span>
-    </div>
-    ${attrs && attrs.length ? `<div class="attrs">${attrs.map(([k, v]) => `<span class="attr"><b>${esc(k)}</b> ${esc(v)}</span>`).join('')}</div>` : ''}
-    ${diff || `<div class="edit-split ${lang === 'Markdown' ? '' : 'single'}">
-<div class="source">
-  <div class="gutter" data-gutter aria-hidden="true">${Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</div>
-  <textarea class="code" data-draft spellcheck="false" aria-label="文件内容">${esc(draft)}</textarea>
-</div>
-${lang === 'Markdown' ? `<div class="preview" data-preview aria-label="预览">${mdRender(draft)}</div>` : ''}
-    </div>`}
-    <div class="inline-foot">
-<button class="btn btn-primary btn-small" type="button" data-save>${overlay ? '保存叠加修改' : '保存文件'}</button>
-<div class="seg" style="margin-left:auto"><button type="button" data-tab="edit" class="${S.tab === 'edit' ? 'on' : ''}">编辑</button><button type="button" data-tab="diff" class="${S.tab === 'diff' ? 'on' : ''}">对比</button></div>
-<span class="pos" data-pos>行 1 · 列 1</span>
-<button class="btn btn-ghost btn-small" type="button" data-relation-toggle>关系</button>
-<span class="hint">${hint}</span>
-    </div>
-  </div>`;
-}
-
-function inlineEditor(part) {
-  const file = part.files && part.files.length ? part.files[0] : null;
-  const raw = S.open && S.open.type === 'part' ? S.text : (file ? file.text : '');
-  const parsed = frontmatter(raw);
-  const draft = S.draft === null ? parsed.body : S.draft;
-  return editorShell({
-    label: file ? file.path : part.id,
-    path: file ? file.path : part.id,
-    draft,
-    original: parsed.body,
-    attrs: parsed.attrs,
-    overlay: part.mode === 'overlay',
-    hint: part.mode === 'overlay' ? '原件不动，构建时叠加' : '直接写这个文件',
-  });
-}
-
-function plainEditor() {
-  if (!S.open || S.open.type !== 'plain') return '';
-  const draft = S.draft === null ? S.text : S.draft;
-  return editorShell({ label: S.open.path, path: S.open.path, draft, original: S.text, attrs: [], overlay: false, hint: '这个文件不会被装进包' });
-}
-
 /* 编辑面：CodeMirror 6（开源），挂载与销毁 */
 let cm = null;
 function editorKey() {
@@ -405,15 +350,6 @@ saveOpen(true).then((ok) => { if (ok) toast('已保存'); });
 function destroyEditor() {
   if (cm) { cm.destroy(); cm = null; }
   S.editorKey = '';
-}
-
-function productPage() {
-  return `<div class="product">
-    <h3>${esc(S.pack.title || S.pack.name)}</h3>
-    <p class="p-about">${esc(S.pack.about || '还没有一句话说明。')}</p>
-    <div class="p-caps">${S.parts.map((p) => `<div class="p-cap"><span class="name">${esc(p.id)}</span><span class="kind">${ROLE[p.kind] || p.kind}</span></div>`).join('')}</div>
-    <div class="p-install">pal install ${esc(S.pack.name)}</div>
-  </div>`;
 }
 
 function libraryGroups(kindFilter, query) {
@@ -521,13 +457,6 @@ function orderedFiles(item) {
     return 1;
   };
   return [...(item.files || [])].sort((a, b) => score(a) - score(b) || String(a).localeCompare(String(b)));
-}
-
-function prettyText(text, file) {
-  if (/\.json$/i.test(file || '')) {
-    try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
-  }
-  return text;
 }
 
 function buildFileTree(files) {
@@ -745,6 +674,8 @@ async function openVersions(anchor) {
   await loadVersions();
 }
 
+function focusSheet() { setTimeout(() => document.querySelector('#sheet-panel button, #sheet-panel input, #sheet-panel select, #sheet-panel textarea')?.focus(), 30); }
+
 async function openPacksSheet() {
   const { data } = await api('/api/packs');
   const packs = data.packs || [];
@@ -759,15 +690,16 @@ async function openPacksSheet() {
       <span class="pack-dir mono">${esc(p.dir)}</span>
     </button>`).join('') || '<div class="attr-hint">还没有打开过包。</div>'}</div>
     <div class="packs-foot">
-      <div class="field"><span>打开目录</span><input class="input" id="pack-dir" placeholder="C:\\…\\my-pack" /></div>
+      <div class="field"><span>打开目录</span><input class="input" id="pack-dir" aria-label="包目录" placeholder="C:\\…\\my-pack" /></div>
       <div class="row"><button class="btn btn-ghost" type="button" data-pack-open-dir>打开</button></div>
       <div class="packs-sep">新建包</div>
-      <div class="field"><span>名字（owner/name）</span><input class="input" id="pack-name" placeholder="acme/my-pack" /></div>
-      <div class="field"><span>标题</span><input class="input" id="pack-title" /></div>
-      <div class="field"><span>一句话</span><input class="input" id="pack-about" /></div>
+      <div class="field"><span>名字（owner/name）</span><input class="input" id="pack-name" aria-label="包名" placeholder="acme/my-pack" /></div>
+      <div class="field"><span>标题</span><input class="input" id="pack-title" aria-label="标题" /></div>
+      <div class="field"><span>一句话</span><input class="input" id="pack-about" aria-label="一句话说明" /></div>
       <div class="row"><button class="btn btn-primary" type="button" data-pack-create>创建</button></div>
     </div>
   </div>`;
+  focusSheet();
 }
 function openMetricsSheet() {
   const m = metricsSummary();
@@ -782,6 +714,7 @@ function openMetricsSheet() {
       <div class="status-row"><span class="what">发布中位耗时</span><span class="val">${fmt(m.medianPublishMs)}</span></div>
     </div>
   </div>`;
+  focusSheet();
 }
 function openImport() {
   S.sheetOpen = true;
@@ -789,6 +722,7 @@ function openImport() {
   if (!sheet) return;
   sheet.hidden = false;
   document.querySelector('#sheet-panel').innerHTML = importView();
+  focusSheet();
 }
 function closeImport() {
   S.sheetOpen = false;
@@ -1119,34 +1053,6 @@ function renderCanvas() {
   body.scrollTop = top;
 }
 
-async function loadStatus() {
-  const el = document.querySelector('#status-body');
-  if (!el) return;
-  const [check, versions] = await Promise.all([
-    api('/api/check', { method: 'POST', body: '{}' }),
-    api('/api/versions'),
-  ]);
-  const issues = (check.data && check.data.issues) || [];
-  const hosts = (check.data && check.data.hosts) || [];
-  const registry = (versions.data && versions.data.registry) || [];
-  const rows = [
-    { label: '内容检查', value: check.data && check.data.ok ? '通过' : `${issues.length} 个问题`, ok: !!(check.data && check.data.ok) },
-    { label: '构建', value: S.built ? (S.dirty ? '有改动未构建' : `v${S.built.version}`) : '未构建', ok: !!S.built && !S.dirty },
-    { label: '发布', value: registry.includes(S.pack.version) ? `v${S.pack.version} 已发布` : '还没发布', ok: registry.includes(S.pack.version) },
-  ];
-  const hostRow = (h) => {
-    const targets = [['项目', h.project], ['独立环境', h.home]];
-    return `<div class="host-row"><span class="host">${esc(h.host)}</span>${targets.map(([label, r]) => {
-      const status = r ? r.status : '未验证';
-      const cls = status === '可安装' ? 'ok' : (status === '不可' || status === '不完整') ? 'bad' : 'warn';
-      return `<span class="host-target ${cls}" title="${esc(r && r.why ? r.why : '')}">${esc(label)} · ${esc(status)}</span>`;
-    }).join('')}</div>`;
-  };
-  el.innerHTML = `${rows.map((r) => `<div class="status-row"><span class="dot ${r.ok ? 'ok' : 'warn'}"></span><span class="what">${esc(r.label)}</span><span class="val">${esc(r.value)}</span></div>`).join('')}
-    ${hosts.length ? `<div class="host-title">宿主</div>${hosts.map(hostRow).join('')}` : ''}
-    ${issues.length ? `<div class="attr-hint">${issues.slice(0, 3).map((i) => esc(i.message)).join(' · ')}</div>` : ''}`;
-}
-
 function originView() {
   return `<div class="compare">
     <div class="compare-head"><span>原件 · 只读</span><span class="mono">${esc(editingPath())}</span></div>
@@ -1238,7 +1144,7 @@ function drawerView() {
   const active = S.activeFile || (files[0] ? files[0].path : '');
   const patches = (S.adjust.patch || []).filter((item) => item.part === part.id);
   return `<div class="editor-scrim" data-back></div>
-    <aside class="editor-drawer" role="dialog" aria-label="${esc(part.id)}">
+    <aside class="editor-drawer" role="dialog" aria-modal="true" aria-label="${esc(part.id)}">
       <header class="drawer-head">
         <div class="drawer-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.summary ? `<p>${esc(part.summary)}</p>` : ''}</div>
         <div class="drawer-meta">
@@ -1673,7 +1579,7 @@ function metaPopover(kind, anchor) {
   const value = isTitle ? S.pack.title || '' : S.pack.about || '';
   openPopover(`<h3>${isTitle ? '包名' : '一句话说明'}</h3>
     <div class="field"><span>${isTitle ? '别人怎么称呼这个包' : '这个包替使用者做完了什么'}</span>
-${isTitle ? `<input class="input" id="meta-value" value="${esc(value)}" />` : `<textarea class="input" id="meta-value" rows="4">${esc(value)}</textarea>`}
+${isTitle ? `<input class="input" id="meta-value" aria-label="元信息" value="${esc(value)}" />` : `<textarea class="input" id="meta-value" aria-label="元信息" rows="4">${esc(value)}</textarea>`}
     </div>
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-meta-go="${kind}">保存</button></div>`, anchor);
   setTimeout(() => $('#meta-value')?.focus(), 30);
@@ -1688,15 +1594,15 @@ async function shipPopover(anchor) {
   const suggested = published.includes(current) ? current.replace(/(\d+)$/, (m) => String(Number(m) + 1)) : current;
   const hint = suggested !== current ? `<div class="attr-hint">v${esc(current)} 已经发布过，这里先填 v${esc(suggested)}。</div>` : '';
   openPopover(`<h3>发布 ${esc(S.pack.title || S.pack.name)}</h3>
-    <div class="field"><span>版本</span><input class="input" id="ship-version" value="${esc(suggested)}" />${hint}</div>
-    <div class="field"><span>可见性</span><select class="input" id="ship-visibility">
+    <div class="field"><span>版本</span><input class="input" id="ship-version" aria-label="版本" value="${esc(suggested)}" />${hint}</div>
+    <div class="field"><span>可见性</span><select class="input" id="ship-visibility" aria-label="可见性">
       ${['public', 'unlisted', 'internal', 'private'].map((v) => `<option value="${v}" ${S.pack.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}
     </select></div>
-    <div class="field"><span>发布到（registry 目录）</span><input class="input" id="ship-registry" value="${esc((() => { try { return localStorage.getItem('packhub-ship-registry') || 'tmp/workbench-registry'; } catch { return 'tmp/workbench-registry'; } })())}" /></div>
+    <div class="field"><span>发布到（registry 目录）</span><input class="input" id="ship-registry" aria-label="发布目录" value="${esc((() => { try { return localStorage.getItem('packhub-ship-registry') || 'tmp/workbench-registry'; } catch { return 'tmp/workbench-registry'; } })())}" /></div>
     <details class="ship-more"><summary>发布信息（可选）</summary>
-      <div class="field"><span>许可证</span><input class="input" id="ship-license" value="${esc(S.pack.license ?? '')}" /></div>
-      <div class="field"><span>主页</span><input class="input" id="ship-homepage" value="${esc(S.pack.homepage ?? '')}" /></div>
-      <div class="field"><span>关键词（逗号）</span><input class="input" id="ship-keywords" value="${esc((S.pack.keywords || []).join(', '))}" /></div>
+      <div class="field"><span>许可证</span><input class="input" id="ship-license" aria-label="许可证" value="${esc(S.pack.license ?? '')}" /></div>
+      <div class="field"><span>主页</span><input class="input" id="ship-homepage" aria-label="主页" value="${esc(S.pack.homepage ?? '')}" /></div>
+      <div class="field"><span>关键词（逗号）</span><input class="input" id="ship-keywords" aria-label="关键词" value="${esc((S.pack.keywords || []).join(', '))}" /></div>
     </details>
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-ship-go>发布 v${esc(suggested)}</button></div>`, anchor);
 }
@@ -1705,28 +1611,6 @@ function newFilePopover(kind, anchor) {
     <div class="field"><span>路径（相对包目录）</span><input class="input" id="new-path" value="${kind === 'dir' ? 'resources/skills/' : 'resources/notes.md'}" /></div>
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-new-go data-kind="${kind}">创建</button></div>`, anchor);
   setTimeout(() => $('#new-path')?.focus(), 30);
-}
-
-function importPopover(kind, anchor) {
-  S.importKind = kind || '';
-  const groups = [['skill', '技能'], ['doc', '资料'], ['command', '命令'], ['config', '配置']];
-  const libHtml = groups.map(([k, label]) => {
-    const list = (S.library || []).filter((i) => i.kind === k && (!kind || k === kind));
-    if (!list.length) return '';
-    return `<div class="lib-group"><div class="lib-head">${label}</div>
-      ${list.map((i) => {
-        const inPack = S.parts.some((p) => p.id === i.id && p.kind === i.kind);
-        return `<button type="button" class="lib-item ${inPack ? 'in-pack' : ''}" data-lib-add="${esc(i.id)}" data-lib-kind="${esc(i.kind)}" ${inPack ? 'data-in-pack="1"' : ''}>
-          <span class="lib-name">${esc(i.id)}</span><span class="lib-act">${inPack ? '已在包内' : '加入'}</span>
-        </button>`;
-      }).join('')}</div>`;
-  }).join('');
-  openPopover(`<h3>导入${kind ? ROLE[kind] || kind : '资源'}</h3>
-    ${libHtml ? `<div class="lib-list">${libHtml}</div><div class="lib-sep">或从本机路径</div>` : '<div class="attr-hint">资源库是空的；直接填本机路径。</div>'}
-    <div class="field"><span>本机路径</span><input class="input" id="import-path" placeholder="C:\\… 或 resources/…" /></div>
-    <div id="import-preview" class="import-preview"></div>
-    <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-ghost" type="button" data-import-check>识别</button><button class="btn btn-primary" type="button" data-import-go disabled>导入</button></div>`, anchor);
-  setTimeout(() => $('#import-path')?.focus(), 30);
 }
 
 /* ---------- 事件 ---------- */
@@ -2604,6 +2488,28 @@ document.addEventListener('keydown', async (event) => {
   S.originOpen = false; render(); return; }
     if (S.open) { await leaveEditor(); return; }
   }
+  if (event.target.closest('#tree') && event.key.startsWith('Arrow')) {
+    const tree = event.target.closest('#tree');
+    const items = [...tree.querySelectorAll('.tree-node')];
+    const cur = event.target.closest('.tree-node');
+    const idx = items.indexOf(cur);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = items[Math.max(0, Math.min(items.length - 1, idx + (event.key === 'ArrowDown' ? 1 : -1)))];
+      if (next) next.focus();
+      return;
+    }
+    if (cur && event.key === 'ArrowRight' && cur.classList.contains('dir')) {
+      const path = cur.dataset.path;
+      if (!S.expanded.has(path)) { S.expanded.add(path); render(); document.querySelector(`#tree [data-path="${CSS.escape(path)}"]`)?.focus(); }
+      return;
+    }
+    if (cur && event.key === 'ArrowLeft' && cur.classList.contains('dir')) {
+      const path = cur.dataset.path;
+      if (S.expanded.has(path)) { S.expanded.delete(path); render(); document.querySelector(`#tree [data-path="${CSS.escape(path)}"]`)?.focus(); }
+      return;
+    }
+  }
   if (event.key === 'Enter' && event.target.matches('[data-part],[data-plain],[data-pack-root]')) event.target.click();
 });
 
@@ -2632,8 +2538,6 @@ function syncHash(mode) {
   if (mode === 'push') location.hash = route;
   else history.replaceState(null, '', route);
 }
-function pushRoute() { syncHash('push'); }
-
 async function applyRoute() {
   const segments = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((s) => decodeURIComponent(s));
   if (segments[0] === 'library' && segments[1] && segments[2]) {
