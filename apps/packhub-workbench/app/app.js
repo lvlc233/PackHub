@@ -2025,7 +2025,6 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (resEdit) { await openPart(resEdit.dataset.resEdit); return; }
   const resRemove = event.target.closest('[data-res-remove]');
   if (resRemove) {
-    if (S.parts.length <= 1) { toast('包里至少要留一个资源；先加新的，再移除这个'); return; }
     const id = resRemove.dataset.resRemove;
     openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">从包里删掉这一条，pack.yaml 里不再有它；文件留在磁盘上。只是不想装的话，用「排除」。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, resRemove);
     return;
@@ -2062,7 +2061,6 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (inspFile && S.selectedPart) { await openPartFile(S.selectedPart, inspFile.dataset.inspFile); return; }
   if (event.target.closest('[data-insp-open]') && S.selectedPart) { await openPart(S.selectedPart); return; }
   if (event.target.closest('[data-insp-remove]') && S.selectedPart) {
-    if (S.parts.length <= 1) { toast('包里至少要留一个资源；先加新的，再移除这个'); return; }
     const id = S.selectedPart;
     openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">从包里删掉这一条，pack.yaml 里不再有它；文件留在磁盘上。只是不想装的话，用「排除」。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, event.target.closest('[data-insp-remove]'));
     return;

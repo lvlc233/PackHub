@@ -187,14 +187,14 @@ function validate(doc: Document.Parsed, file: string, raw: string, lc: LineCount
   }
 
   const parts = Array.isArray(data.parts) ? data.parts : undefined;
-  if (!parts || parts.length === 0) {
-    issues.error({ code: 'shape', file, line: lineOf('parts'), field: 'parts', message: '至少写一个部件（parts）' });
+  if (data.parts !== undefined && !Array.isArray(data.parts)) {
+    issues.error({ code: 'shape', file, line: lineOf('parts'), field: 'parts', message: 'parts 要是数组' });
   } else {
     const seenIds = new Set<string>();
-    parts.forEach((rawPart, index) => {
+    (parts ?? []).forEach((rawPart, index) => {
       validatePart(doc, rawPart, index, file, issues, lineOf, lineAt, seenIds);
     });
-    reportEntryCount(parts, file, issues, lineOf);
+    reportEntryCount(parts ?? [], file, issues, lineOf);
   }
 
   if (data.adjust !== undefined) {

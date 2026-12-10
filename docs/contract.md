@@ -144,7 +144,7 @@ checks:
 
 不变量：
 
-1. 必填只有 `apiVersion` / `pack.name` / `pack.version` / 至少一个 part；未知字段报错，带文件名、行号、字段与修法。
+1. 必填只有 `apiVersion` / `pack.name` / `pack.version`；`parts` 可以为空，未知字段报错，带文件名、行号、字段与修法。
 2. `parts[].kind` 是闭集 `skill` / `mcp` / `doc` / `command` / `config`；`from` 只认 `./` / `npm:` / `https://` / `github:`（`github:` 只用于技能）。
 3. 作者不写令牌，也不写资源之间的依赖：资源按清单顺序独立安装，装不装只由作者的选择决定。
 4. `{{parts.<id>.dir|file|entry|config}}` 只允许出现在 `checks.run` 与 `about`；编译成 §2 里的 `${layout.*}`。

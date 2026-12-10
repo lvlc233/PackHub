@@ -111,6 +111,24 @@ describe('调整事实与入口指针', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('空资源清单也能出计划：没有资源、没有入口', () => {
+    const dir = pack({
+      'packhub.yaml': `apiVersion: packhub.dev/v0
+kind: Pack
+metadata: { name: demo/empty, version: 0.0.1 }
+requires: { packhub: ">=0.0.1 <0.1" }
+resources: []
+`,
+    });
+    const { plan, issues } = planFor(loadPack(dir), { harness: 'dsh' });
+    expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
+    const inst = plan!.actions.find((a) => a.op === 'instruction');
+    const content = inst && inst.op === 'instruction' ? inst.content : '';
+    expect(content).toContain('这个项目装了一个整合包');
+    expect(content).not.toMatch(/(^|\n)入口：/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it('旧 context 字段被点名删除', () => {
     const dir = pack({
       'packhub.yaml': `${base('')}\ncontext: 旧的前置散文\n`,

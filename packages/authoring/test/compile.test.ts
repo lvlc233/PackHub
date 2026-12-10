@@ -28,6 +28,17 @@ describe('compileIntent', () => {
     expect('needs' in review).toBe(false);
   });
 
+  it('没有部件也能编译成空资源清单', () => {
+    const empty = parseIntent(`apiVersion: packhub.dev/author/v0
+pack: { name: acme/empty, version: "0.1.0" }
+parts: []
+`, 'pack.yaml');
+    const compiled = compileIntent(empty.intent, { dir, mode: 'check', line: empty.line, file: 'pack.yaml' });
+    expect(compiled.issues.errors).toEqual([]);
+    expect(compiled.manifest?.resources).toEqual([]);
+    expect(compiled.manifest?.entry).toBeUndefined();
+  });
+
   it('资源类型按部件种类映射', () => {
     const compiled = compileIntent(loaded.intent, { dir, mode: 'check', line: loaded.line, file: 'pack.yaml' });
     const byId = new Map(compiled.manifest!.resources.map((r) => [r.id, r]));
