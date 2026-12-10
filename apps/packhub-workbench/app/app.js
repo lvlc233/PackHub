@@ -28,6 +28,9 @@ const S = {
   selectedDir: '',
   opened: [],
   libraryError: false,
+  libTag: '',
+  libSort: 'recent',
+  libSelection: [],
   importPath: '',
   importKind: '',
   importing: false,
@@ -463,10 +466,24 @@ function importView() {
 
 const LIB_KINDS = { skill: '技能', doc: '资料', command: '命令', config: '配置', other: '其他' };
 
+function libraryTags() {
+  const tags = new Set();
+  for (const item of S.library || []) for (const tag of item.tags || []) tags.add(tag);
+  return [...tags].sort();
+}
+
 function libraryItems() {
   const q = String(S.importQuery || '').toLowerCase();
-  return (S.library || []).filter((i) => (S.libFilter === 'all' || i.kind === S.libFilter)
-    && (!q || i.id.toLowerCase().includes(q) || String(i.source || '').toLowerCase().includes(q)));
+  const items = (S.library || []).filter((i) => (S.libFilter === 'all' || i.kind === S.libFilter)
+    && (!S.libTag || (i.tags || []).includes(S.libTag))
+    && (!q || i.id.toLowerCase().includes(q) || String(i.source || '').toLowerCase().includes(q)
+      || String(i.description || '').toLowerCase().includes(q) || (i.tags || []).some((tag) => tag.includes(q))));
+  const byName = (a, b) => a.id.localeCompare(b.id);
+  const byUsed = (a, b) => (b.usedBy || []).length - (a.usedBy || []).length || byName(a, b);
+  if (S.libSort === 'name') items.sort(byName);
+  else if (S.libSort === 'used') items.sort(byUsed);
+  else items.sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')) || byName(a, b));
+  return items;
 }
 
 function libraryCards() {
@@ -477,10 +494,13 @@ function libraryCards() {
   return `<div class="library-grid">${items.map((i) => {
     const desc = String(i.description || '').replace(/^---\s*/, '').trim();
     const hit = S.highlightLib === `${i.kind}:${i.id}`;
-    return `<article class="library-card ${hit ? 'hit' : ''}" data-lib-open="${esc(i.kind)}:${esc(i.id)}" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}">
-      <div class="library-card-top"><span class="library-kind">${LIB_KINDS[i.kind] || i.kind}</span><span class="library-used">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.length} 个包` : '未使用'}</span></div>
+    const key = `${i.kind}:${i.id}`;
+    const picked = S.libSelection.includes(key);
+    return `<article class="library-card ${hit ? 'hit' : ''}${picked ? ' selected' : ''}" data-lib-open="${esc(key)}" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}">
+      <div class="library-card-top"><label class="lib-check"><input type="checkbox" data-lib-select="${esc(key)}" ${picked ? 'checked' : ''} aria-label="选择 ${esc(i.id)}" /></label><span class="library-kind">${LIB_KINDS[i.kind] || i.kind}</span><span class="library-used">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.length} 个包` : '未使用'}</span></div>
       <h3 class="library-name">${esc(i.id)}</h3>
       <p class="library-desc">${esc(desc || '没有说明')}</p>
+      <div class="library-tags">${(i.tags || []).map((tag) => `<button type="button" class="lib-tag" data-lib-tag-filter="${esc(tag)}">${esc(tag)}</button>`).join('')}<button type="button" class="lib-tag-add" data-lib-tag-edit="${esc(key)}" aria-label="编辑标签">+</button></div>
       <div class="library-card-foot">
         <span class="library-source mono" title="${esc(i.source || '')}">${esc(i.source || '本机')}</span>
         <span class="library-open-hint">查看</span>
@@ -580,6 +600,7 @@ function resourceView() {
         </div>
       </div>
       ${showLead ? `<p class="resource-lead">${esc(desc)}</p>` : ''}
+      <div class="resource-tags">${(item.tags || []).map((tag) => `<button type="button" class="lib-tag" data-lib-tag-filter="${esc(tag)}">${esc(tag)}</button>`).join('')}<button type="button" class="lib-tag-add" data-lib-tag-edit="${esc(item.kind)}:${esc(item.id)}">+ 标签</button></div>
     </header>
     <div class="resource-body">
       <aside class="resource-tree">
@@ -674,24 +695,40 @@ async function importToPack(dir, kind, id) {
 }
 
 function libraryPage() {
-  const entry = true;
   const counts = (S.library || []).reduce((acc, i) => { acc[i.kind] = (acc[i.kind] || 0) + 1; return acc; }, {});
   const kinds = [...new Set((S.library || []).map((i) => i.kind))].sort();
   const filters = [['all', '全部', (S.library || []).length], ...kinds.map((k) => [k, LIB_KINDS[k] || k, counts[k] || 0])];
   const usedPacks = new Set((S.library || []).flatMap((i) => i.usedBy || [])).size;
+  const tags = libraryTags();
+  const visible = libraryItems();
+  const allPicked = visible.length > 0 && visible.every((i) => S.libSelection.includes(`${i.kind}:${i.id}`));
   return `<div class="library-page">
     <aside class="library-rail">
       <h1>资源库</h1>
       <p class="tagline">这台机器上能拿到的资源。</p>
       <button class="btn btn-primary library-add" type="button" data-lib-add-open>导入资源</button>
       <nav class="library-filters">${filters.map(([k, label, n]) => `<button type="button" class="${S.libFilter === k ? 'on' : ''}" data-lib-filter="${k}"><span class="filter-label">${label}</span><span class="filter-count">${n}</span></button>`).join('')}</nav>
+      ${tags.length ? `<div class="library-rail-head">标签</div><div class="library-tag-filters"><button type="button" class="${!S.libTag ? 'on' : ''}" data-lib-tag="">全部</button>${tags.map((tag) => `<button type="button" class="${S.libTag === tag ? 'on' : ''}" data-lib-tag="${esc(tag)}">${esc(tag)}</button>`).join('')}</div>` : ''}
       <div class="library-rail-meta">${(S.library || []).length} 个资源<br />${usedPacks} 个包在用</div>
     </aside>
     <main class="library-main">
       <div class="library-tools">
-        <input id="import-search" class="input" type="search" placeholder="搜资源或来源" value="${esc(S.importQuery)}" />
-        <span class="library-count">${libraryItems().length} 个</span>
+        <label class="lib-select-all"><input type="checkbox" data-lib-select-all ${allPicked ? 'checked' : ''} aria-label="全选当前结果" /></label>
+        <input id="import-search" class="input" type="search" placeholder="搜资源、来源或标签" value="${esc(S.importQuery)}" />
+        <select class="input lib-sort" id="lib-sort" aria-label="排序">
+          <option value="recent" ${S.libSort === 'recent' ? 'selected' : ''}>最近加入</option>
+          <option value="name" ${S.libSort === 'name' ? 'selected' : ''}>按名称</option>
+          <option value="used" ${S.libSort === 'used' ? 'selected' : ''}>使用最多</option>
+        </select>
+        <span class="library-count">${visible.length} 个</span>
       </div>
+      ${S.libSelection.length ? `<div class="library-bulk">
+        <strong>已选 ${S.libSelection.length}</strong>
+        <input class="input" id="bulk-tag" placeholder="标签，逗号分隔" />
+        <button class="btn btn-ghost btn-small" type="button" data-bulk-tag>打标签</button>
+        <button class="btn btn-ghost btn-small" type="button" data-bulk-remove>移除</button>
+        <button class="btn btn-ghost btn-small" type="button" data-bulk-clear>取消选择</button>
+      </div>` : ''}
       ${libraryCards()}
     </main>
   </div>`;
@@ -2113,6 +2150,59 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   const libFilter = event.target.closest('[data-lib-filter]');
   if (libFilter) { S.libFilter = libFilter.dataset.libFilter; renderCanvas(); return; }
+  const libTag = event.target.closest('[data-lib-tag],[data-lib-tag-filter]');
+  if (libTag) {
+    const tag = libTag.dataset.libTag ?? libTag.dataset.libTagFilter ?? '';
+    const leaving = S.page === 'resource';
+    S.libTag = tag;
+    S.libSelection = [];
+    if (leaving) { S.page = 'library'; S.libItem = null; S.fromHome = false; }
+    if (leaving) render(); else renderCanvas();
+    return;
+  }
+  const tagEdit = event.target.closest('[data-lib-tag-edit]');
+  if (tagEdit) {
+    const [kind, ...rest] = tagEdit.dataset.libTagEdit.split(':');
+    const id = rest.join(':');
+    const item = (S.library || []).find((i) => i.kind === kind && i.id === id);
+    if (!item) return;
+    openPopover(`<h3>标签 · ${esc(item.id)}</h3><div class="attr-hint">逗号分隔，最多 12 个。</div><input class="input" id="tag-edit-input" value="${esc((item.tags || []).join(', '))}" placeholder="例如：前端, 视觉" /><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-tag-save="${esc(kind)}" data-tag-id="${esc(id)}">保存</button></div>`, tagEdit);
+    return;
+  }
+  const tagSave = event.target.closest('[data-tag-save]');
+  if (tagSave) {
+    const kind = tagSave.dataset.tagSave;
+    const id = tagSave.dataset.tagId;
+    const tags = String(document.querySelector('#tag-edit-input')?.value || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+    const { data } = await api('/api/library/tags', { method: 'POST', body: JSON.stringify({ kind, id, tags }) });
+    if (!data.ok) { toast(data.issues?.[0]?.message || '保存失败', true); return; }
+    const item = (S.library || []).find((i) => i.kind === kind && i.id === id);
+    if (item) item.tags = data.tags;
+    closePopover();
+    renderCanvas();
+    return;
+  }
+  if (event.target.closest('[data-bulk-clear]')) { S.libSelection = []; renderCanvas(); return; }
+  if (event.target.closest('[data-bulk-tag]')) {
+    const add = String(document.querySelector('#bulk-tag')?.value || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+    if (!add.length) { toast('先填标签', true); return; }
+    const items = S.libSelection.map((key) => { const at = key.indexOf(':'); return { kind: key.slice(0, at), id: key.slice(at + 1) }; });
+    const { data } = await api('/api/library/tags/batch', { method: 'POST', body: JSON.stringify({ items, add }) });
+    await refresh(data.ok ? `已给 ${data.updated} 个资源打标签` : '打标签失败');
+    return;
+  }
+  if (event.target.closest('[data-bulk-remove]')) {
+    const keys = [...S.libSelection];
+    if (!keys.length) return;
+    if (!window.confirm(`从资源库移除 ${keys.length} 个资源？不会动已经进包的文件。`)) return;
+    for (const key of keys) {
+      const at = key.indexOf(':');
+      await api('/api/library/remove', { method: 'POST', body: JSON.stringify({ kind: key.slice(0, at), id: key.slice(at + 1) }) });
+    }
+    S.libSelection = [];
+    await refresh('已从资源库移除');
+    return;
+  }
   if (event.target.closest('[data-import-any]')) { S.importKind = ''; S.importQuery = ''; openImport(); return; }
   if (event.target.closest('[data-lib-add-open]')) {
     S.sheetOpen = true;
@@ -2320,7 +2410,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     return;
   }
   const libOpen = event.target.closest('[data-lib-open]');
-  if (libOpen && !event.target.closest('[data-lib-add],[data-lib-remove]')) {
+  if (libOpen && !event.target.closest('[data-lib-add],[data-lib-remove],[data-lib-select],[data-lib-tag],[data-lib-tag-filter],[data-lib-tag-edit]')) {
     const raw = libOpen.dataset.libOpen;
     const at = raw.indexOf(':');
     S.libReturn = S.fromHome ? 'library' : 'pack';
@@ -2546,6 +2636,20 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', async (event) => {
   const target = event.target;
+  const pick = target.closest('[data-lib-select]');
+  if (pick) {
+    const key = pick.dataset.libSelect;
+    S.libSelection = pick.checked ? [...new Set([...S.libSelection, key])] : S.libSelection.filter((item) => item !== key);
+    renderCanvas();
+    return;
+  }
+  if (event.target.closest('[data-lib-select-all]')) {
+    const visible = libraryItems().map((i) => `${i.kind}:${i.id}`);
+    S.libSelection = event.target.checked ? visible : [];
+    renderCanvas();
+    return;
+  }
+  if (target.id === 'lib-sort') { S.libSort = target.value; renderCanvas(); return; }
   const summaryInput = target.closest('[data-summary-input]');
   if (summaryInput) {
     const { data } = await api('/api/summary', { method: 'POST', body: JSON.stringify({ part: summaryInput.dataset.summaryInput, summary: summaryInput.value }) });

@@ -120,7 +120,7 @@ function toRel(abs: string): string {
 }
 
 // ---------- 资源库（用户自己的资源） ----------
-interface LibraryItem { kind: string; id: string; path: string; name: string; description: string; source?: string; addedAt?: string; usedBy?: { name: string; title: string }[] }
+interface LibraryItem { kind: string; id: string; path: string; name: string; description: string; source?: string; addedAt?: string; tags?: string[]; usedBy?: { name: string; title: string }[] }
 
 function describeSource(abs: string): string {
   const candidates = [join(abs, 'SKILL.md'), join(abs, 'README.md'), abs];
@@ -177,10 +177,15 @@ function fetchRemoteSource(raw: string): { dir: string; cleanup: () => void } {
   execFileSync('git', ['clone', '--depth', '1', url, target], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 });
   return { dir: target, cleanup };
 }
-function readLibraryMeta(): Record<string, { source?: string; addedAt?: string; description?: string }> {
+function normalizeTags(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return [...new Set(list.map((tag) => String(tag).replace(/^#/, '').trim().toLowerCase()).filter(Boolean).map((tag) => tag.slice(0, 24)))].slice(0, 12);
+}
+interface LibraryMeta { source?: string; addedAt?: string; description?: string; tags?: string[] }
+function readLibraryMeta(): Record<string, LibraryMeta> {
   try { return JSON.parse(readFileSync(libraryMetaFile(), 'utf8')); } catch { return {}; }
 }
-function writeLibraryMeta(meta: Record<string, { source?: string; addedAt?: string; description?: string }>): void {
+function writeLibraryMeta(meta: Record<string, LibraryMeta>): void {
   mkdirSync(LIBRARY, { recursive: true });
   writeFileSync(libraryMetaFile(), `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
 }
@@ -781,6 +786,42 @@ const server = createServer(async (req, res) => {
       meta[`${kind}:${id}`] = { ...(meta[`${kind}:${id}`] ?? {}), description };
       writeLibraryMeta(meta);
       json(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/library/tags' && req.method === 'POST') {
+      const input = await body(req);
+      const kind = String(input.kind ?? '');
+      const id = String(input.id ?? '');
+      const item = scanLibrary().find((i) => i.id === id && i.kind === kind);
+      if (!item) return fail(res, 404, 'library-missing', '资源库里没有这个资源');
+      const tags = normalizeTags(input.tags);
+      const meta = readLibraryMeta();
+      meta[`${kind}:${id}`] = { ...(meta[`${kind}:${id}`] ?? {}), tags };
+      writeLibraryMeta(meta);
+      json(res, 200, { ok: true, tags });
+      return;
+    }
+    if (url.pathname === '/api/library/tags/batch' && req.method === 'POST') {
+      const input = await body(req);
+      const items = Array.isArray(input.items) ? input.items : [];
+      const add = normalizeTags(input.add);
+      const remove = new Set(normalizeTags(input.remove));
+      const meta = readLibraryMeta();
+      let updated = 0;
+      for (const raw of items) {
+        if (!raw || typeof raw !== 'object') continue;
+        const kind = String(raw.kind ?? '');
+        const id = String(raw.id ?? '');
+        const item = scanLibrary().find((i) => i.id === id && i.kind === kind);
+        if (!item) continue;
+        const key = `${kind}:${id}`;
+        const current = normalizeTags(meta[key]?.tags);
+        const next = [...new Set([...current.filter((tag) => !remove.has(tag)), ...add])];
+        meta[key] = { ...(meta[key] ?? {}), tags: next };
+        updated += 1;
+      }
+      writeLibraryMeta(meta);
+      json(res, 200, { ok: true, updated });
       return;
     }
     if (url.pathname === '/api/library/import' && req.method === 'POST') {

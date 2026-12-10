@@ -1335,3 +1335,29 @@ body.pack-mode.editing-mode .canvas-body { padding: var(--s7) var(--s7) var(--s6
 .drawer-import-box { padding: 0 20px 12px; }
 .drawer-import-row { display: flex; gap: 8px; }
 .drawer-import-row input { flex: 1; min-width: 0; height: 34px; }
+/* 资源库：选择、标签、排序、批量 */
+.library-card-top { gap: 8px; }
+.lib-check { display: flex; align-items: center; gap: 0; margin-right: 2px; }
+.lib-check input { width: 14px; height: 14px; accent-color: var(--action); cursor: pointer; }
+.library-card.selected { border-color: var(--hairline-strong); background: var(--select); }
+.library-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 22px; }
+.lib-tag { border: 1px solid var(--hairline); background: var(--chrome); color: var(--ink-2); border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+.lib-tag:hover { border-color: var(--hairline-strong); color: var(--ink); }
+.lib-tag-add { border: 0; background: none; color: var(--ink-4); font-size: 11px; cursor: pointer; padding: 2px 4px; }
+.lib-tag-add:hover { color: var(--ink-2); }
+.library-rail-head { margin-top: 18px; padding: 0 8px 4px; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-4); }
+.library-tag-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px; }
+.library-tag-filters button { border: 1px solid transparent; background: transparent; border-radius: 999px; padding: 3px 8px; color: var(--ink-3); font-size: 11px; cursor: pointer; }
+.library-tag-filters button:hover { background: var(--chrome); color: var(--ink); }
+.library-tag-filters button.on { border-color: var(--hairline); background: var(--raised); color: var(--ink); }
+.library-tools .lib-select-all { display: flex; align-items: center; padding-left: 2px; }
+.library-tools .lib-select-all input { width: 14px; height: 14px; accent-color: var(--action); cursor: pointer; }
+.library-tools .lib-sort { flex: none; width: 118px; max-width: 118px; }
+.library-bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--raised); }
+.library-bulk strong { font-size: 12px; margin-right: 4px; }
+.library-bulk .input { width: 180px; height: 30px; }
+.library-card { height: 100%; }
+.library-desc { -webkit-line-clamp: 4; max-height: 6em; }
+.library-card { height: 220px; }
+.library-desc { flex: none; -webkit-line-clamp: 3; max-height: 4.5em; }
+.library-tags { margin-top: auto; }
