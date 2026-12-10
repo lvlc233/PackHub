@@ -14,7 +14,7 @@ pack:
   version: "0.1.0"
   title: 整合示范
 about: 把三份材料接成一套
-integration:
+adjust:
   exclude:
     - part: skipped
       reason: 与 rules 重复

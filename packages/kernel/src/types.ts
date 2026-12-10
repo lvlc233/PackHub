@@ -128,7 +128,7 @@ export interface PatchSpec {
  * 它不描述「体验」——体验是这些选择的结果，主观且不可评。
  * 内核只保证整合可表达、可执行、可检查、可反做。
  */
-export interface IntegrationSpec {
+export interface AdjustSpec {
   exclude?: ExcludeSpec[];
   tune?: TuneSpec[];
   patch?: PatchSpec[];
@@ -195,7 +195,7 @@ export interface Manifest {
   vars?: Record<string, string | number | boolean>;
   resources: ResourceSpec[];
   /** 整合层：排除 / 调参 / 桥接 / 补丁摘要；不是自由文本 */
-  integration?: {
+  adjust?: {
     exclude?: ExcludeSpec[];
     tune?: TuneSpec[];
     patch?: PatchSpec[];

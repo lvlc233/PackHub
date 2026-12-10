@@ -137,6 +137,6 @@ validateGraph
 VerifyCheck
 ExcludeSpec
 GuideSpec
-IntegrationSpec
+AdjustSpec
 PatchSpec
 TuneSpec

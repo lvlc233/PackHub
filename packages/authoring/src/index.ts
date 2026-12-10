@@ -51,7 +51,7 @@ export {
   type IntentCommand,
   type IntentDataDir,
   type IntentExclude,
-  type IntentIntegration,
+  type IntentAdjust,
   type IntentPack,
   type IntentPart,
   type IntentPatch,

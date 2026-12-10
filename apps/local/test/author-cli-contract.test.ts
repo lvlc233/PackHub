@@ -75,7 +75,7 @@ parts:
   - id: doc
     kind: doc
     from: ./docs/a.md
-integration:
+adjust:
   patch:
     - part: doc
       at: "# 标题"

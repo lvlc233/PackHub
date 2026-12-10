@@ -52,7 +52,7 @@ export interface IntentTune {
 }
 
 /** 整合层：选择（exclude）、调参（tune）、补丁（patch）。 */
-export interface IntentIntegration {
+export interface IntentAdjust {
   exclude?: IntentExclude[];
   tune?: IntentTune[];
   patch?: IntentPatch[];
@@ -103,7 +103,7 @@ export interface Intent {
   pack: IntentPack;
   about?: string;
   /** 整合层：对材料做的选择、调参与补丁 */
-  integration?: IntentIntegration;
+  adjust?: IntentAdjust;
   parts: IntentPart[];
   data?: IntentDataDir[];
   checks?: IntentCheck[];

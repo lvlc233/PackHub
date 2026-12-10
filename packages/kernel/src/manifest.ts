@@ -76,12 +76,12 @@ const REMOVED_FIELDS: { where: 'top' | 'resource' | 'requires' | 'metadata'; key
   {
     where: 'top',
     keys: ['context'],
-    message: '已删除：作者手写的宿主上下文会把整合包退化成 AGENTS.md。改用 integration（选择/调参/桥接/补丁）与 guide（入口指南）。',
+    message: '已删除：作者手写的宿主上下文会把整合包退化成 AGENTS.md。改用 adjust（选择/调参/桥接/补丁）与 guide（入口指南）。',
   },
   {
     where: 'metadata',
     keys: ['experience'],
-    message: '已删除：体验是整合的结果，不可评，内核不存这个字段。把想表达的写进 guide，或写进 integration 的选择里。',
+    message: '已删除：体验是整合的结果，不可评，内核不存这个字段。把想表达的写进 guide，或写进 adjust 的选择里。',
   },
   {
     where: 'top',

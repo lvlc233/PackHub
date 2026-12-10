@@ -808,7 +808,7 @@ function splitBlock(text: string, eol: string): string[] {
 /**
  * 给宿主的说明块：这个包整合了什么、入口在哪、能力与文件在哪儿。
  *
- * 不写作者手写的体验散文。整合事实从 `manifest.integration` 派生：
+ * 不写作者手写的体验散文。整合事实从 `manifest.adjust` 派生：
  * 排除了谁、调了什么、桥接了什么、补了哪段。模型读到的是装完的真实状态，
  * 不是一个可以原样搬进 AGENTS.md 的段落。
  */
@@ -827,19 +827,19 @@ function instructionBlock(
       const note = spec.description ? `：${spec.description}` : '';
       return `- \`${spec.id}\` → \`${statePaths[spec.id]}\`（${keep}）${note}`;
     });
-  const integrationLines: string[] = [];
-  for (const item of manifest.integration?.exclude ?? []) {
-    integrationLines.push(`- 排除：\`${item.part}\`${item.reason ? `（${item.reason}）` : ''}`);
+  const adjustLines: string[] = [];
+  for (const item of manifest.adjust?.exclude ?? []) {
+    adjustLines.push(`- 排除：\`${item.part}\`${item.reason ? `（${item.reason}）` : ''}`);
   }
-  for (const item of manifest.integration?.tune ?? []) {
+  for (const item of manifest.adjust?.tune ?? []) {
     const keys = Object.keys(item.config).join('、');
-    integrationLines.push(
+    adjustLines.push(
       `- 调整：\`${item.part}\`${keys ? `（${keys}）` : ''}${item.note ? ` · ${item.note}` : ''}`,
     );
   }
-  for (const item of manifest.integration?.patch ?? []) {
+  for (const item of manifest.adjust?.patch ?? []) {
     const where = [item.file, item.at].filter(Boolean).join(' · ');
-    integrationLines.push(
+    adjustLines.push(
       `- 补丁：\`${item.part}\`${where ? `（${where}）` : ''}${item.note ? ` · ${item.note}` : ''}`,
     );
   }
@@ -854,7 +854,7 @@ function instructionBlock(
     '',
     manifest.metadata.description ?? '',
     ...(guidePath ? ['', '入口指南：', `- \`${guidePath}\`（先读它，再动手）`] : []),
-    ...(integrationLines.length > 0 ? ['', '这个包对材料做了什么：', ...integrationLines] : []),
+    ...(adjustLines.length > 0 ? ['', '这个包对材料做了什么：', ...adjustLines] : []),
     '',
     '可用的能力：',
     ...active.map((r) => `- \`${r.id}\`（${r.type}）${r.note ? `：${r.note}` : ''}`),

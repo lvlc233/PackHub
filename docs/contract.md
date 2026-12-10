@@ -102,7 +102,7 @@ dsh 的 web 模式 argv 形状固定为 `--profile <名字> [--patch <文件>] -
 
 ## 1.0 作者意图（`packhub.dev/author/v0`）
 
-作者写 `pack.yaml`，形状在 `packages/authoring/src/types.ts`，加载与校验在 `src/intent.ts`。顶层字段：`apiVersion` / `pack` / `about` / `integration` / `parts` / `data` / `checks`。
+作者写 `pack.yaml`，形状在 `packages/authoring/src/types.ts`，加载与校验在 `src/intent.ts`。顶层字段：`apiVersion` / `pack` / `about` / `adjust` / `parts` / `data` / `checks`。
 
 ```yaml
 apiVersion: packhub.dev/author/v0
@@ -112,7 +112,7 @@ pack:
   title: 评审工具包
   visibility: private
 about: 这个包做什么
-integration:
+adjust:
   exclude:
     - part: stale-rules
       reason: 与 rubric 重复
@@ -150,7 +150,7 @@ checks:
 4. `{{parts.<id>.dir|file|entry|config}}` 只允许出现在 `checks.run` 与 `about`；编译成 §2 里的 `${layout.*}`。
 5. `https` 来源必须带 `integrity`，或 `build --fetch` 现算；`import` 保留作者写的摘要并校验。
 6. 意图编译成 §1 的 v0 清单与 §3 的锁；`build` 产出 `build/v0` 与 `.phub`。同一意图两次 build 的 `build/v0/*`、`build/stamp.json` 与 `.phub` 字节一致（归档不写 mtime）。
-7. **`integration` 是整合层**，只有三种：
+7. **`adjust` 是作者对材料的调整**，只有三种：
    - `exclude`：不装某个部件，记 reason；入口指南不能排除。
    - `tune`：只并 MCP 参数（`config`），不改正文。
    - `patch`：改正文，`part` + `file` / `at` / `nth` / `where` / `with`（文本替换或 `null` 删除）；对象参数不再接受，参数走 `tune`。编译成 v0 的 `modify`，原件不动。
@@ -162,7 +162,7 @@ checks:
 
 ## 1 Manifest（`packhub.dev/v0`）
 
-清单 `packhub.yaml` 的形状由 schema 给出（`schema/packhub.v0.schema.json`）。顶层字段是 `apiVersion` / `kind` / `metadata` / `requires` / `vars` / `integration` / `guide` / `resources` / `state` / `modify` / `signatures` / `install` / `verify`；资源之间没有依赖字段：
+清单 `packhub.yaml` 的形状由 schema 给出（`schema/packhub.v0.schema.json`）。顶层字段是 `apiVersion` / `kind` / `metadata` / `requires` / `vars` / `adjust` / `guide` / `resources` / `state` / `modify` / `signatures` / `install` / `verify`；资源之间没有依赖字段：
 
 ```yaml
 resources:
@@ -181,7 +181,7 @@ resources:
 
 1. 资源按清单顺序安装；没有 `provides` / `needs` / `optional`，也不存在依赖图、拓扑排序或成环检查。某个资源缺了什么，是它自己的问题，不是 Pack 负责补的。
 2. 清单不声明「只装其中一个实现」：没有互斥组，也没有选择字段；`additionalProperties: false`，schema 没定义的字段判 schema error。
-3. `integration` 由内核自己解释，不只给人看：`exclude` 把资源从集合里拿掉（`plan.excluded` 带 `integration-exclude: <理由>`），`tune` 把参数并进 MCP 的 `config`。手写清单与作者编译出的清单走同一套语义。
+3. `adjust` 由内核自己解释，不只给人看：`exclude` 把资源从集合里拿掉（`plan.excluded` 带 `adjust-exclude: <理由>`），`tune` 把参数并进 MCP 的 `config`。手写清单与作者编译出的清单走同一套语义。
 4. `guide` 是入口：`{ part }` 指向已装的 doc，`{ content }` 由安装期写成知识目录里的指南文件。宿主说明块由整合事实派生（排除 / 调参 / 补丁 / 指南路径 / 部件 `note` + 落点），作者不再写前置散文；`context` 字段已删除。
 5. 每个部件可写一行 `note`（≤300 字）：这个能力读什么、写什么、什么时候有用。它只进说明块与指南，内核不做语义检查；排除的部件不会出现在能力地图里。
 
@@ -208,7 +208,7 @@ resources:
     { "actionId": "write#1", "op": "write", "to": ".packhub/knowledge/style-guide.md", "from": "./resources/style-guide.md", "integrity": "sha256-…", "resource": "style-guide" }
   ],
   "verify": [{ "type": "command", "run": ["node", "scripts/self-test.mjs"] }],
-  "excluded": [{ "resource": "tts-a", "reason": "integration-exclude: 和 tts-b 重复" }],
+  "excluded": [{ "resource": "tts-a", "reason": "adjust-exclude: 和 tts-b 重复" }],
   "planHash": "sha256-…"
 }
 ```
@@ -265,7 +265,7 @@ resources:
 - `state.dir` 只建目录；清单里的 `state` 块决定路径与 `retain`，目录不参与 `written`、不随快照回滚删除。
 - `exec` 带 `command/args/cwd/env/timeout` 与 `approval: required`：计划里永远标待批准，执行层必须显式 `--allow-exec` 才跑。退出码非零算失败，触发整次安装回滚。`undo` 目前只作记录，不自动执行。
 
-`excluded` 记录没进计划的资源，`reason` 两种：`integration-exclude: <理由>`（作者选择不装）、`host-managed`（调用方按资源类型跳过，不进安装计划）。它们不进动作列表，但必须在计划里可见。
+`excluded` 记录没进计划的资源，`reason` 两种：`adjust-exclude: <理由>`（作者选择不装）、`host-managed`（调用方按资源类型跳过，不进安装计划）。它们不进动作列表，但必须在计划里可见。
 
 ## 3 Lock（`packhub.dev/lock/v0`）
 

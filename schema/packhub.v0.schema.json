@@ -110,8 +110,8 @@
         ]
       }
     },
-    "integration": {
-      "$ref": "#/definitions/integration"
+    "adjust": {
+      "$ref": "#/definitions/adjust"
     },
     "guide": {
       "$ref": "#/definitions/guide"
@@ -607,7 +607,7 @@
         }
       }
     },
-    "integration": {
+    "adjust": {
       "type": "object",
       "additionalProperties": false,
       "description": "整合层：对材料做的选择（exclude）、调参（tune）、桥接（bridge）、补丁（patch）。不描述体验。",

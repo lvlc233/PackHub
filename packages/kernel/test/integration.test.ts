@@ -5,7 +5,7 @@ function graphOf(yaml: string) {
   const loaded = parseManifest(
     `apiVersion: packhub.dev/v0
 kind: Pack
-metadata: { name: demo/integration, version: 0.0.1 }
+metadata: { name: demo/adjust, version: 0.0.1 }
 requires: { packhub: ">=0.0.1 <0.1" }
 ${yaml}`,
   );
@@ -24,14 +24,14 @@ const PARTS = `resources:
 
 describe('内核解释整合层', () => {
   it('exclude：资源不装，计划里带理由', () => {
-    const { graph, issues } = graphOf(`${PARTS}integration:
+    const { graph, issues } = graphOf(`${PARTS}adjust:
   exclude:
     - part: extra
       reason: 和 rules 重复
 `);
     expect(issues).toEqual([]);
     expect(graph.resources.has('extra')).toBe(false);
-    expect(graph.excluded).toContainEqual({ resource: 'extra', reason: 'integration-exclude: 和 rules 重复' });
+    expect(graph.excluded).toContainEqual({ resource: 'extra', reason: 'adjust-exclude: 和 rules 重复' });
     expect(graph.order).toEqual(['rules']);
   });
 
@@ -42,7 +42,7 @@ describe('内核解释整合层', () => {
     source: npm:@acme/lint@1.0.0
     transport: stdio
     config: { args: ["--old"] }
-integration:
+adjust:
   tune:
     - part: lint
       config: { args: ["--new"] }
@@ -56,7 +56,7 @@ integration:
     type: knowledge
     source: ./guide.md
 guide: { part: guide }
-integration:
+adjust:
   exclude:
     - part: guide
     - part: extra
@@ -68,7 +68,7 @@ modify:
     with: x
 `);
     const codes = issues.map((i) => i.code);
-    expect(codes).toContain('integration-invalid');
-    expect(codes).toContain('integration-unknown-part');
+    expect(codes).toContain('adjust-invalid');
+    expect(codes).toContain('adjust-unknown-part');
   });
 });

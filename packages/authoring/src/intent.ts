@@ -6,11 +6,11 @@ import { basename, resolve } from 'node:path';
 import { LineCounter, isMap, parseDocument, type Document } from 'yaml';
 import { AUTHOR_API_VERSION, PART_KINDS } from './types.ts';
 import type {
-  Intent, IntentCheck, IntentCommand, IntentDataDir, IntentIntegration, IntentPart, IntentPack,
+  Intent, IntentCheck, IntentCommand, IntentDataDir, IntentAdjust, IntentPart, IntentPack,
 } from './types.ts';
 import { IssueList } from './errors.ts';
 
-const TOP_KEYS = new Set(['apiVersion', 'pack', 'about', 'integration', 'parts', 'data', 'checks']);
+const TOP_KEYS = new Set(['apiVersion', 'pack', 'about', 'adjust', 'parts', 'data', 'checks']);
 const PACK_KEYS = new Set([
   'name', 'version', 'title', 'description', 'license', 'visibility', 'keywords', 'authors', 'homepage',
 ]);
@@ -197,8 +197,8 @@ function validate(doc: Document.Parsed, file: string, raw: string, lc: LineCount
     reportEntryCount(parts, file, issues, lineOf);
   }
 
-  if (data.integration !== undefined) {
-    validateIntegration(doc, data.integration, file, issues, lineOf, lineAt);
+  if (data.adjust !== undefined) {
+    validateAdjust(doc, data.adjust, file, issues, lineOf, lineAt);
   }
 
   const checks = data.checks;
@@ -461,7 +461,7 @@ function reportEntryCount(
 }
 
 /** 整合层：exclude（选择）/ tune（调参）/ patch（补丁）。桥接写在部件上，不在这里。 */
-function validateIntegration(
+function validateAdjust(
   doc: Document.Parsed,
   raw: unknown,
   file: string,
@@ -471,26 +471,26 @@ function validateIntegration(
 ): void {
   if (!isObject(raw)) {
     issues.error({
-      code: 'shape', file, line: lineOf('integration'), field: 'integration',
+      code: 'shape', file, line: lineOf('adjust'), field: 'adjust',
       message: '整合要写成对象：exclude（不装哪些）/ tune（调参）/ patch（改正文）',
     });
     return;
   }
-  unknownKeys(doc, ['integration'], INTEGRATION_KEYS, file, issues, lineAt);
+  unknownKeys(doc, ['adjust'], INTEGRATION_KEYS, file, issues, lineAt);
 
   if (raw.exclude !== undefined) {
     if (!Array.isArray(raw.exclude)) {
-      issues.error({ code: 'shape', file, line: lineOf('integration.exclude'), field: 'integration.exclude', message: 'integration.exclude 要是数组' });
+      issues.error({ code: 'shape', file, line: lineOf('adjust.exclude'), field: 'adjust.exclude', message: 'adjust.exclude 要是数组' });
     } else {
       const seen = new Set<string>();
       raw.exclude.forEach((item, i) => {
-        const path = `integration.exclude.${i}`;
-        const field = `integration.exclude[${i}]`;
+        const path = `adjust.exclude.${i}`;
+        const field = `adjust.exclude[${i}]`;
         if (!isObject(item)) {
           issues.error({ code: 'shape', file, line: lineOf(path), field, message: '一条排除要是对象：{ part, reason? }' });
           return;
         }
-        unknownKeys(doc, ['integration', 'exclude', String(i)], EXCLUDE_KEYS, file, issues, lineAt);
+        unknownKeys(doc, ['adjust', 'exclude', String(i)], EXCLUDE_KEYS, file, issues, lineAt);
         const part = item.part;
         if (typeof part !== 'string' || !ID_PATTERN.test(part)) {
           issues.error({ code: 'shape', file, line: lineOf(`${path}.part`), field: `${field}.part`, message: 'exclude 要写 part：不装哪个部件' });
@@ -508,17 +508,17 @@ function validateIntegration(
 
   if (raw.tune !== undefined) {
     if (!Array.isArray(raw.tune)) {
-      issues.error({ code: 'shape', file, line: lineOf('integration.tune'), field: 'integration.tune', message: 'integration.tune 要是数组' });
+      issues.error({ code: 'shape', file, line: lineOf('adjust.tune'), field: 'adjust.tune', message: 'adjust.tune 要是数组' });
     } else {
       const seen = new Set<string>();
       raw.tune.forEach((item, i) => {
-        const path = `integration.tune.${i}`;
-        const field = `integration.tune[${i}]`;
+        const path = `adjust.tune.${i}`;
+        const field = `adjust.tune[${i}]`;
         if (!isObject(item)) {
           issues.error({ code: 'shape', file, line: lineOf(path), field, message: '一条调参要是对象：{ part, config, note? }' });
           return;
         }
-        unknownKeys(doc, ['integration', 'tune', String(i)], TUNE_KEYS, file, issues, lineAt);
+        unknownKeys(doc, ['adjust', 'tune', String(i)], TUNE_KEYS, file, issues, lineAt);
         const part = item.part;
         if (typeof part !== 'string' || !ID_PATTERN.test(part)) {
           issues.error({ code: 'shape', file, line: lineOf(`${path}.part`), field: `${field}.part`, message: 'tune 要写 part：给哪个部件调参' });
@@ -539,16 +539,16 @@ function validateIntegration(
 
   if (raw.patch !== undefined) {
     if (!Array.isArray(raw.patch)) {
-      issues.error({ code: 'shape', file, line: lineOf('integration.patch'), field: 'integration.patch', message: 'integration.patch 要是数组' });
+      issues.error({ code: 'shape', file, line: lineOf('adjust.patch'), field: 'adjust.patch', message: 'adjust.patch 要是数组' });
     } else {
       raw.patch.forEach((item, i) => {
-        const path = `integration.patch.${i}`;
-        const field = `integration.patch[${i}]`;
+        const path = `adjust.patch.${i}`;
+        const field = `adjust.patch[${i}]`;
         if (!isObject(item)) {
           issues.error({ code: 'shape', file, line: lineOf(path), field, message: '一条补丁要是对象：{ part, at?, with }' });
           return;
         }
-        unknownKeys(doc, ['integration', 'patch', String(i)], PATCH_KEYS, file, issues, lineAt);
+        unknownKeys(doc, ['adjust', 'patch', String(i)], PATCH_KEYS, file, issues, lineAt);
         if (typeof item.part !== 'string' || !ID_PATTERN.test(item.part)) {
           issues.error({ code: 'shape', file, line: lineOf(`${path}.part`), field: `${field}.part`, message: 'patch 要写 part：被修改的部件 id' });
         }
@@ -556,8 +556,8 @@ function validateIntegration(
         if (!(typeof value === 'string' || value === null)) {
           issues.error({
             code: 'shape', file, line: lineOf(`${path}.with`), field: `${field}.with`,
-            message: 'with 只能写文本或 null（删掉）；要改资源参数请写 integration.tune',
-            fix: '把 { 参数: 值 } 搬到 integration.tune，patch 只负责改正文',
+            message: 'with 只能写文本或 null（删掉）；要改资源参数请写 adjust.tune',
+            fix: '把 { 参数: 值 } 搬到 adjust.tune，patch 只负责改正文',
           });
         }
         if (item.where !== undefined && !['replace', 'before', 'after'].includes(String(item.where))) {
@@ -643,21 +643,21 @@ function toIntent(data: Record<string, unknown>): Intent {
       ...(pack.homepage !== undefined ? { homepage: pack.homepage } : {}),
     },
     ...(typeof data.about === 'string' ? { about: data.about } : {}),
-    ...(isObject(data.integration) ? { integration: toIntegration(data.integration) } : {}),
+    ...(isObject(data.adjust) ? { adjust: toAdjust(data.adjust) } : {}),
     parts: (data.parts as IntentPart[] | undefined) ?? [],
     ...(Array.isArray(data.data) ? { data: data.data as IntentDataDir[] } : {}),
     ...(Array.isArray(data.checks) ? { checks: data.checks as IntentCheck[] } : {}),
   };
 }
 
-/** 只挑校验过的键，作者写的原样交给 compile；空整合层不留下 `integration: {}`。 */
-function toIntegration(raw: Record<string, unknown>): IntentIntegration {
-  const integration: IntentIntegration = {
-    ...(Array.isArray(raw.exclude) ? { exclude: raw.exclude as IntentIntegration['exclude'] } : {}),
-    ...(Array.isArray(raw.tune) ? { tune: raw.tune as IntentIntegration['tune'] } : {}),
-    ...(Array.isArray(raw.patch) ? { patch: raw.patch as IntentIntegration['patch'] } : {}),
+/** 只挑校验过的键，作者写的原样交给 compile；空整合层不留下 `adjust: {}`。 */
+function toAdjust(raw: Record<string, unknown>): IntentAdjust {
+  const adjust: IntentAdjust = {
+    ...(Array.isArray(raw.exclude) ? { exclude: raw.exclude as IntentAdjust['exclude'] } : {}),
+    ...(Array.isArray(raw.tune) ? { tune: raw.tune as IntentAdjust['tune'] } : {}),
+    ...(Array.isArray(raw.patch) ? { patch: raw.patch as IntentAdjust['patch'] } : {}),
   };
-  return integration;
+  return adjust;
 }
 
 export { AUTHOR_API_VERSION };

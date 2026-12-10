@@ -31,7 +31,7 @@ parts:
   - id: doc
     kind: doc
     from: ./docs/a.md
-integration:
+adjust:
   patch:
 ${indented}`, 'utf8');
   return dir;

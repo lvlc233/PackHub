@@ -121,7 +121,7 @@ export interface EditPartOptions {
   note?: string;
 }
 
-/** 覆盖式修改正文：记进 integration.patch，不碰原资源；参数改动走 integration.tune。 */
+/** 覆盖式修改正文：记进 adjust.patch，不碰原资源；参数改动走 adjust.tune。 */
 export function editPart(opts: EditPartOptions): MutationResult {
   const dir = resolve(opts.dir);
   const file = join(dir, 'pack.yaml');
@@ -132,7 +132,7 @@ export function editPart(opts: EditPartOptions): MutationResult {
   const partsNode = doc.get('parts', true);
   const ids = isSeq(partsNode) ? partsNode.items.filter(isMap).map((item) => String(item.get('id'))) : [];
   if (!ids.includes(opts.part)) {
-    return { ok: false, issues: [issue('integration', 'pack.yaml', 1, 'part', `没有部件叫 ${opts.part}（可用的：${ids.join(' / ') || '（还没有部件）'}）`)], notices: [], wrote: false };
+    return { ok: false, issues: [issue('adjust', 'pack.yaml', 1, 'part', `没有部件叫 ${opts.part}（可用的：${ids.join(' / ') || '（还没有部件）'}）`)], notices: [], wrote: false };
   }
   const patch: IntentPatch = {
     part: opts.part,
@@ -143,8 +143,8 @@ export function editPart(opts: EditPartOptions): MutationResult {
     with: opts.with,
     ...(opts.note ? { note: opts.note } : {}),
   };
-  const integration = ensureMap(doc, 'integration');
-  const patchNode = integration.get('patch', true);
+  const adjust = ensureMap(doc, 'adjust');
+  const patchNode = adjust.get('patch', true);
   // 同一个定位（part/file/at/nth/where）只留最新一条：整文件覆盖保存替换旧补丁，
   // 不同锚点的补丁仍然共存。
   const sameLocator = (item: unknown): boolean => isMap(item)
@@ -154,7 +154,7 @@ export function editPart(opts: EditPartOptions): MutationResult {
     && String(item.get('nth') ?? '') === String(opts.nth ?? '')
     && String(item.get('where') ?? '') === String(opts.where ?? '');
   if (!isSeq(patchNode)) {
-    integration.set('patch', doc.createNode([patch]));
+    adjust.set('patch', doc.createNode([patch]));
   } else {
     for (let i = patchNode.items.length - 1; i >= 0; i -= 1) {
       if (sameLocator(patchNode.items[i])) patchNode.items.splice(i, 1);
@@ -173,22 +173,22 @@ export interface RemoveEditOptions {
   index: number;
 }
 
-/** 删掉第 index 条补丁（从 1 起）；integration 空了就整个删掉。 */
+/** 删掉第 index 条补丁（从 1 起）；adjust 空了就整个删掉。 */
 export function removeEdit(opts: RemoveEditOptions): MutationResult {
   const dir = resolve(opts.dir);
   const file = join(dir, 'pack.yaml');
   if (!existsSync(file)) return { ok: false, issues: [missing()], notices: [], wrote: false };
   const text = readFileSync(file, 'utf8');
   const doc = parseDocument(text);
-  const integration = doc.get('integration', true);
-  const patchNode = isMap(integration) ? integration.get('patch', true) : undefined;
-  if (!isMap(integration) || !Number.isInteger(opts.index) || opts.index < 1 || !isSeq(patchNode) || opts.index > patchNode.items.length) {
-    return { ok: false, issues: [issue('integration', 'pack.yaml', 1, 'integration.patch', `没有第 ${String(opts.index)} 条补丁`)], notices: [], wrote: false };
+  const adjust = doc.get('adjust', true);
+  const patchNode = isMap(adjust) ? adjust.get('patch', true) : undefined;
+  if (!isMap(adjust) || !Number.isInteger(opts.index) || opts.index < 1 || !isSeq(patchNode) || opts.index > patchNode.items.length) {
+    return { ok: false, issues: [issue('adjust', 'pack.yaml', 1, 'adjust.patch', `没有第 ${String(opts.index)} 条补丁`)], notices: [], wrote: false };
   }
   patchNode.items.splice(opts.index - 1, 1);
   if (patchNode.items.length === 0) {
-    integration.delete('patch');
-    dropEmptyIntegration(doc);
+    adjust.delete('patch');
+    dropEmptyAdjust(doc);
   }
   const next = String(doc);
   const issues = validate(dir, next);
@@ -203,7 +203,7 @@ export interface RemovePartOptions {
 }
 
 /**
- * 删部件：同时清掉 integration 的 exclude / tune / patch 里对它的引用。
+ * 删部件：同时清掉 adjust 的 exclude / tune / patch 里对它的引用。
  */
 export function removePart(opts: RemovePartOptions): MutationResult {
   const dir = resolve(opts.dir);
@@ -218,15 +218,15 @@ export function removePart(opts: RemovePartOptions): MutationResult {
   }
   partsNode.items = partsNode.items.filter((item) => !(isMap(item) && String(item.get('id')) === opts.id));
 
-  const integration = doc.get('integration', true);
-  if (isMap(integration)) {
+  const adjust = doc.get('adjust', true);
+  if (isMap(adjust)) {
     for (const key of ['exclude', 'tune', 'patch'] as const) {
-      const seq = integration.get(key, true);
+      const seq = adjust.get(key, true);
       if (!isSeq(seq)) continue;
       seq.items = seq.items.filter((item) => !(isMap(item) && String(item.get('part')) === opts.id));
-      if (seq.items.length === 0) integration.delete(key);
+      if (seq.items.length === 0) adjust.delete(key);
     }
-    dropEmptyIntegration(doc);
+    dropEmptyAdjust(doc);
   }
 
   const next = String(doc);
@@ -252,11 +252,11 @@ export function setEntry(opts: SetEntryOptions): MutationResult {
   const target = partsNode.items.find((item) => isMap(item) && String(item.get('id')) === opts.part);
   if (!isMap(target)) {
     const ids = partsNode.items.filter(isMap).map((item) => String(item.get('id')));
-    return { ok: false, issues: [issue('integration', 'pack.yaml', 1, 'entry', `没有部件叫 ${opts.part}（可用的：${ids.join(' / ') || '（还没有部件）'}）`)], notices: [], wrote: false };
+    return { ok: false, issues: [issue('adjust', 'pack.yaml', 1, 'entry', `没有部件叫 ${opts.part}（可用的：${ids.join(' / ') || '（还没有部件）'}）`)], notices: [], wrote: false };
   }
   const kind = String(target.get('kind'));
   if (kind !== 'doc') {
-    return { ok: false, issues: [issue('integration', 'pack.yaml', 1, 'entry', `入口指南只能是资料（doc）部件：${opts.part} 是 ${kind}`)], notices: [], wrote: false };
+    return { ok: false, issues: [issue('adjust', 'pack.yaml', 1, 'entry', `入口指南只能是资料（doc）部件：${opts.part} 是 ${kind}`)], notices: [], wrote: false };
   }
   for (const item of partsNode.items) {
     if (!isMap(item)) continue;
@@ -322,8 +322,8 @@ export function explainPack(dir: string): ExplainResult {
   if (loaded.issues.errors.length > 0) return { ok: false, issues: loaded.issues.errors, lines: [], patch: [] };
   const compiled = compileIntent(loaded.intent, { dir: resolve(dir), mode: 'check', line: loaded.line, file: 'pack.yaml' });
   if (compiled.issues.errors.length > 0) return { ok: false, issues: compiled.issues.errors, lines: [], patch: [] };
-  const patch = loaded.intent.integration?.patch ?? [];
-  const excluded = new Set((loaded.intent.integration?.exclude ?? []).map((item) => item.part));
+  const patch = loaded.intent.adjust?.patch ?? [];
+  const excluded = new Set((loaded.intent.adjust?.exclude ?? []).map((item) => item.part));
   const lines = [`${loaded.intent.pack.name}@${loaded.intent.pack.version}`];
   const guidePart = compiled.manifest?.guide?.part;
   lines.push(`  入口指南：${guidePart ? `部件 ${guidePart}` : '编译期生成'}`);
@@ -341,7 +341,7 @@ export function explainPack(dir: string): ExplainResult {
   return { ok: true, issues: [], lines, patch };
 }
 
-/** 取 integration 块；没有就建一个空对象。 */
+/** 取 adjust 块；没有就建一个空对象。 */
 function ensureMap(doc: Document, key: string): YAMLMap {
   const node = doc.get(key, true);
   if (isMap(node)) return node;
@@ -350,10 +350,10 @@ function ensureMap(doc: Document, key: string): YAMLMap {
   return created;
 }
 
-/** integration 里一个键都不剩时删掉整个块：不留 `integration: {}`。 */
-function dropEmptyIntegration(doc: Document): void {
-  const node = doc.get('integration', true);
-  if (isMap(node) && node.items.length === 0) doc.delete('integration');
+/** adjust 里一个键都不剩时删掉整个块：不留 `adjust: {}`。 */
+function dropEmptyAdjust(doc: Document): void {
+  const node = doc.get('adjust', true);
+  if (isMap(node) && node.items.length === 0) doc.delete('adjust');
 }
 
 function validate(dir: string, text: string): AuthorIssue[] {

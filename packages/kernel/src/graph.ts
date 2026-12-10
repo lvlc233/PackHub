@@ -8,7 +8,7 @@ export interface Graph {
   /** 安装顺序：清单顺序。资源之间没有运行期或安装期的依赖关系。 */
   order: string[];
   resources: Map<string, ResourceSpec>;
-  /** 没进计划的资源：integration.exclude 明确排除 */
+  /** 没进计划的资源：adjust.exclude 明确排除 */
   excluded: { resource: string; reason: string }[];
 }
 
@@ -96,14 +96,14 @@ export function validateGraph(manifest: Manifest): { graph: Graph; issues: Issue
   });
 
   // 整合层：内核自己解释 exclude / tune，不依赖作者编译器的产出。
-  const integration = manifest.integration;
-  if (integration) {
-    for (const [i, item] of (integration.exclude ?? []).entries()) {
+  const adjust = manifest.adjust;
+  if (adjust) {
+    for (const [i, item] of (adjust.exclude ?? []).entries()) {
       if (manifest.guide?.part === item.part) {
         issues.push({
-          code: ISSUE_CODES.integrationInvalid,
+          code: ISSUE_CODES.adjustInvalid,
           severity: 'error',
-          message: `integration.exclude[${i}] 不能排除入口指南：${item.part}`,
+          message: `adjust.exclude[${i}] 不能排除入口指南：${item.part}`,
         });
         continue;
       }
@@ -112,31 +112,31 @@ export function validateGraph(manifest: Manifest): { graph: Graph; issues: Issue
       if (!resources.has(item.part)) {
         excluded.push({
           resource: item.part,
-          reason: item.reason ? `integration-exclude: ${item.reason}` : 'integration-exclude',
+          reason: item.reason ? `adjust-exclude: ${item.reason}` : 'adjust-exclude',
         });
         continue;
       }
       resources.delete(item.part);
       excluded.push({
         resource: item.part,
-        reason: item.reason ? `integration-exclude: ${item.reason}` : 'integration-exclude',
+        reason: item.reason ? `adjust-exclude: ${item.reason}` : 'adjust-exclude',
       });
     }
-    for (const [i, item] of (integration.tune ?? []).entries()) {
+    for (const [i, item] of (adjust.tune ?? []).entries()) {
       const res = resources.get(item.part);
       if (!res) {
         issues.push({
-          code: ISSUE_CODES.integrationUnknownPart,
+          code: ISSUE_CODES.adjustUnknownPart,
           severity: 'error',
-          message: `integration.tune[${i}] 指向不存在的资源：${item.part}${excluded.some((e) => e.resource === item.part) ? '（它已被排除）' : ''}`,
+          message: `adjust.tune[${i}] 指向不存在的资源：${item.part}${excluded.some((e) => e.resource === item.part) ? '（它已被排除）' : ''}`,
         });
         continue;
       }
       if (res.type !== 'mcp') {
         issues.push({
-          code: ISSUE_CODES.integrationInvalid,
+          code: ISSUE_CODES.adjustInvalid,
           severity: 'error',
-          message: `integration.tune[${i}]：只有 mcp 有参数面，${item.part} 是 ${res.type}`,
+          message: `adjust.tune[${i}]：只有 mcp 有参数面，${item.part} 是 ${res.type}`,
         });
         continue;
       }
@@ -151,7 +151,7 @@ export function validateGraph(manifest: Manifest): { graph: Graph; issues: Issue
   for (const [i, m] of (manifest.modify ?? []).entries()) {
     if (!resources.has(m.resource) && manifest.resources.some((r) => r.id === m.resource)) {
       issues.push({
-        code: ISSUE_CODES.integrationInvalid,
+        code: ISSUE_CODES.adjustInvalid,
         severity: 'error',
         message: `modify[${i}] 指向被排除的资源：${m.resource}`,
       });

@@ -481,7 +481,7 @@ function state() {
       about: intent.about ?? intent.pack.description ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
       license: intent.pack.license ?? '', homepage: intent.pack.homepage ?? '', keywords: intent.pack.keywords ?? [],
     },
-    parts, edits: intent.integration?.patch ?? [], integration: intent.integration ?? {}, built, dirty, preview: preview(), nodes,
+    parts, edits: intent.adjust?.patch ?? [], adjust: intent.adjust ?? {}, built, dirty, preview: preview(), nodes,
     remotes: (intent.parts ?? []).filter((p) => !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
     issues: loaded.issues.errors,
   };
@@ -1025,8 +1025,8 @@ const server = createServer(async (req, res) => {
       const id = String(input.id ?? '');
       const result = updateIntent(packDir, (intent) => {
         intent.parts = (intent.parts ?? []).filter((p) => p.id !== id);
-        if (intent.integration?.patch) {
-          intent.integration.patch = intent.integration.patch.filter((e) => e.part !== id);
+        if (intent.adjust?.patch) {
+          intent.adjust.patch = intent.adjust.patch.filter((e) => e.part !== id);
         }
       });
       if (!result.ok) return json(res, 400, { ok: false, issues: result.issues });
@@ -1101,7 +1101,7 @@ const server = createServer(async (req, res) => {
       const anchorIssues = check.issues.filter((i) => i.code.startsWith('modify-anchor'));
       if (anchorIssues.length > 0) {
         const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
-        const edits = loaded.intent.integration?.patch ?? [];
+        const edits = loaded.intent.adjust?.patch ?? [];
         let index = -1;
         for (let i = edits.length - 1; i >= 0; i -= 1) {
           const edit = edits[i]!;
@@ -1118,7 +1118,7 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const part = String(input.part ?? '');
       const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
-      const indexes = (loaded.intent.integration?.patch ?? []).map((e, i) => (e.part === part ? i + 1 : 0)).filter(Boolean).sort((a, b) => b - a);
+      const indexes = (loaded.intent.adjust?.patch ?? []).map((e, i) => (e.part === part ? i + 1 : 0)).filter(Boolean).sort((a, b) => b - a);
       for (const index of indexes) removeEdit({ dir: packDir, index });
       json(res, 200, { ok: true, removed: indexes.length });
       return;

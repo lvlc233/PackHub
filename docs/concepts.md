@@ -57,7 +57,7 @@ Pack 不编码运行顺序、固定产物链或循环。把「先 A 再 B 再 C�
 
 ### Intent（意图）
 
-意图是作者的书面声明（`pack.yaml`）：包身份、部件（skill / mcp / doc / command / config）、整合（`integration`：排除 / 调参 / 补丁）、入口指南（`entry`）、持久目录（`data`）、检查命令（`checks`）。作者不写宿主路径、不写 v0 字段：路径由编译器按宿主落点生成。
+意图是作者的书面声明（`pack.yaml`）：包身份、部件（skill / mcp / doc / command / config）、调整（`adjust`：排除 / 调参 / 补丁）、入口指南（`entry`）、持久目录（`data`）、检查命令（`checks`）。作者不写宿主路径、不写 v0 字段：路径由编译器按宿主落点生成。
 
 意图编译成 v0 清单与锁，再打包成 `.phub`；它只属于作者层（`packages/authoring`），消费侧（`pal` / kernel / runtime）只认 v0。格式见 [contract.md](contract.md) 的 §1.0。
 

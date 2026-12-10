@@ -56,18 +56,18 @@ describe('validateGraph', () => {
   it('exclude：资源不装，order 里没有它', () => {
     const manifest = load(`${base()}
 `);
-    manifest.integration = { exclude: [{ part: 'skill-b', reason: '不要' }] };
+    manifest.adjust = { exclude: [{ part: 'skill-b', reason: '不要' }] };
     const { graph, issues } = validateGraph(manifest);
     expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
     expect(graph.resources.has('skill-b')).toBe(false);
     expect(graph.order).toEqual(['tool-a']);
-    expect(graph.excluded).toEqual([{ resource: 'skill-b', reason: 'integration-exclude: 不要' }]);
+    expect(graph.excluded).toEqual([{ resource: 'skill-b', reason: 'adjust-exclude: 不要' }]);
   });
 
   it('tune：参数并进 MCP', () => {
     const manifest = load(`${base()}
 `);
-    manifest.integration = { tune: [{ part: 'tool-a', config: { args: ['--new'] } }] };
+    manifest.adjust = { tune: [{ part: 'tool-a', config: { args: ['--new'] } }] };
     const { graph, issues } = validateGraph(manifest);
     expect(issues).toEqual([]);
     expect((graph.resources.get('tool-a')?.config as { args: string[] }).args).toEqual(['--new']);

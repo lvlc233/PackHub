@@ -96,7 +96,7 @@ function list(value: unknown): string[] {
 /** 写完 pack.yaml 后重读补丁；调用方已经确认过文件可解析，读失败也降级成空数组。 */
 function readEdits(dir: string): IntentPatch[] {
   try {
-    return loadIntentFile(join(dir, 'pack.yaml')).intent.integration?.patch ?? [];
+    return loadIntentFile(join(dir, 'pack.yaml')).intent.adjust?.patch ?? [];
   } catch {
     return [];
   }
@@ -231,7 +231,7 @@ export const editCommand = command({
     where: { type: 'string', description: 'replace（默认）/ before / after' },
     with: { type: 'string', description: '替换成的文本' },
     'with-file': { type: 'string', description: '从文件读替换文本' },
-    patch: { type: 'string', description: '已移除：参数改走 integration.tune' },
+    patch: { type: 'string', description: '已移除：参数改走 adjust.tune' },
     delete: { type: 'boolean', default: false, description: '删掉命中的一段' },
     list: { type: 'boolean', default: false, description: '列出已有修改' },
     remove: { type: 'string', description: '删掉第几条修改（从 1 起）' },
@@ -243,7 +243,7 @@ export const editCommand = command({
     if (args.list) {
       const loaded = loadIntentFile(`${dir}/pack.yaml`);
       if (loaded.issues.errors.length > 0) fail(loaded.issues.errors, jsonMode, EXIT.USAGE, API.edit);
-      const edits = loaded.intent.integration?.patch ?? [];
+      const edits = loaded.intent.adjust?.patch ?? [];
       if (jsonMode) {
         json({ apiVersion: API.edit, ok: true, edits });
         return;
@@ -275,7 +275,7 @@ export const editCommand = command({
       catch (err) { fail([{ code: 'usage', file: '', line: 1, field: 'with-file', message: `读不了 --with-file：${(err as Error).message}`, severity: 'error' }], jsonMode, EXIT.USAGE, API.edit); }
     }
     else if (args.patch) {
-      fail([{ code: 'usage', file: '', line: 1, field: 'patch', message: '参数不再走补丁：在 pack.yaml 的 integration.tune 里写 { part, config }', severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
+      fail([{ code: 'usage', file: '', line: 1, field: 'patch', message: '参数不再走补丁：在 pack.yaml 的 adjust.tune 里写 { part, config }', severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
     } else if (args.with !== undefined) value = String(args.with);
     else fail([{ code: 'usage', file: '', line: 1, field: 'with', message: '给 --with <文本>、--with-file <路径> 或 --delete', severity: 'error' }], jsonMode, EXIT.USAGE, API.edit);
     const result = editPart({

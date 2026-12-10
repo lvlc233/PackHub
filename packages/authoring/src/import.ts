@@ -6,7 +6,7 @@ import { stringify as stringifyYaml } from 'yaml';
 import { loadPack, type Manifest, type ResourceSpec } from '@packhub/kernel';
 import { fileNameOf } from './compile.ts';
 import type { AuthorIssue } from './errors.ts';
-import type { Intent, IntentIntegration, IntentPart, IntentPatch, IntentTune } from './types.ts';
+import type { Intent, IntentAdjust, IntentPart, IntentPatch, IntentTune } from './types.ts';
 
 export interface ImportResult {
   ok: boolean;
@@ -67,7 +67,7 @@ export function importV0(dir: string, opts: { write?: boolean; to?: string } = {
     return { run };
   }).filter((item): item is { run: string[] } => item !== null);
 
-  const integration = toIntegration(manifest, parts, differences);
+  const adjust = toAdjust(manifest, parts, differences);
 
   const intent: Intent = {
     apiVersion: 'packhub.dev/author/v0',
@@ -84,7 +84,7 @@ export function importV0(dir: string, opts: { write?: boolean; to?: string } = {
     },
     // v0 没有单独的「整合说明」字段：描述就是它，导回作者面时放在 about，再编译仍回到描述。
     ...(manifest.metadata.description ? { about: manifest.metadata.description } : {}),
-    ...(integration && Object.keys(integration).length > 0 ? { integration } : {}),
+    ...(adjust && Object.keys(adjust).length > 0 ? { adjust } : {}),
     parts,
     ...(manifest.state && manifest.state.length > 0
       ? {
@@ -182,14 +182,14 @@ function toPart(
 /**
  * v0 的整合事实 → 作者面。
  *
- * - modify（正文）→ integration.patch：定位与正文都能原样搬回来，note 一起搬。
- * - modify（参数对象）→ integration.tune：只有 MCP 能调参，其它部件的参数型修改只能记成差异。
- * - integration.exclude → 只能记成差异：被排除的部件已经不在清单里，导不回来。
- * - integration.tune → 已经并进资源参数，同样只记差异（参数本身不会丢）。
- * - integration.patch 摘要 → 由 modify 重建，摘要里的 note 从 modify 拿。
+ * - modify（正文）→ adjust.patch：定位与正文都能原样搬回来，note 一起搬。
+ * - modify（参数对象）→ adjust.tune：只有 MCP 能调参，其它部件的参数型修改只能记成差异。
+ * - adjust.exclude → 只能记成差异：被排除的部件已经不在清单里，导不回来。
+ * - adjust.tune → 已经并进资源参数，同样只记差异（参数本身不会丢）。
+ * - adjust.patch 摘要 → 由 modify 重建，摘要里的 note 从 modify 拿。
  * - guide.part → 该部件的 entry；guide.content 是编译期生成的，只记差异。
  */
-function toIntegration(manifest: Manifest, parts: IntentPart[], differences: string[]): IntentIntegration {
+function toAdjust(manifest: Manifest, parts: IntentPart[], differences: string[]): IntentAdjust {
   const patches: IntentPatch[] = [];
   const tunes: IntentTune[] = [];
   for (const item of manifest.modify ?? []) {
@@ -218,14 +218,14 @@ function toIntegration(manifest: Manifest, parts: IntentPart[], differences: str
     });
   }
 
-  const integration = manifest.integration;
-  const excluded = integration?.exclude ?? [];
+  const adjust = manifest.adjust;
+  const excluded = adjust?.exclude ?? [];
   if (excluded.length > 0) {
-    differences.push(`integration.exclude：${excluded.map((item) => item.part).join('、')} 已经被删掉，导不回来`);
+    differences.push(`adjust.exclude：${excluded.map((item) => item.part).join('、')} 已经被删掉，导不回来`);
   }
-  const tuned = integration?.tune ?? [];
+  const tuned = adjust?.tune ?? [];
   if (tuned.length > 0) {
-    differences.push(`integration.tune：${tuned.length} 条调参已并进资源参数，导入后不再单独保留`);
+    differences.push(`adjust.tune：${tuned.length} 条调参已并进资源参数，导入后不再单独保留`);
   }
   if (manifest.guide?.part) {
     const part = parts.find((p) => p.id === manifest.guide!.part);

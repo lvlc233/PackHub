@@ -20,7 +20,7 @@ parts:
   - id: doc
     kind: doc
     from: ./docs/a.md
-integration:
+adjust:
   patch:
     - part: doc
       at: "# 标题"
@@ -54,7 +54,7 @@ parts:
   - id: doc
     kind: doc
     from: ./docs/a.md
-integration:
+adjust:
   patch:
     - part: nope
       with: x

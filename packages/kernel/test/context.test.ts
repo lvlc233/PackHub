@@ -34,9 +34,9 @@ ${extra}
 `;
 
 describe('整合事实与入口指南', () => {
-  it('说明块从 integration 派生，不再接受作者手写的 context', () => {
+  it('说明块从 adjust 派生，不再接受作者手写的 context', () => {
     const dir = pack({
-      'packhub.yaml': base(`integration:
+      'packhub.yaml': base(`adjust:
   exclude: [{ part: old, reason: 和 rules 重复 }]
   tune: [{ part: lint, config: { level: 2 } }]
   patch: [{ part: rules, at: '## 规则', note: 收紧一段 }]
@@ -111,7 +111,7 @@ guide: { content: "# 入口\\n先读 rules。\\n" }
     });
     const { issues } = planFor(loadPack(dir), { harness: 'dsh' });
     expect(issues.map((i) => i.code)).toContain('removed-field');
-    expect(issues.map((i) => i.message).join('\n')).toContain('integration');
+    expect(issues.map((i) => i.message).join('\n')).toContain('adjust');
     rmSync(dir, { recursive: true, force: true });
   });
 });

@@ -33,11 +33,11 @@ describe('import v0 → 意图', () => {
     expect(doc.integrity).toMatch(/^sha256-/);
   });
 
-  it('modify 映射成 integration.patch，不拒绝', () => {
+  it('modify 映射成 adjust.patch，不拒绝', () => {
     const result = importV0(join(here, 'fixtures/import', 'modify'), { write: false });
     expect(result.ok).toBe(true);
-    expect(result.intent?.integration?.patch?.length).toBeGreaterThan(0);
-    expect(result.intent?.integration?.patch?.[0]?.part).toBeTruthy();
+    expect(result.intent?.adjust?.patch?.length).toBeGreaterThan(0);
+    expect(result.intent?.adjust?.patch?.[0]?.part).toBeTruthy();
   });
 
   it('含 install.exec / scenario 的包被拒绝并列出', () => {

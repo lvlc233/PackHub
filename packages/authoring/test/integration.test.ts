@@ -23,13 +23,13 @@ afterEach(() => {
 });
 
 function temp(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'packhub-integration-'));
+  const dir = mkdtempSync(join(tmpdir(), 'packhub-adjust-'));
   temps.push(dir);
   return dir;
 }
 
 const HEAD = `apiVersion: packhub.dev/author/v0
-pack: { name: acme/integration, version: "0.1.0", title: 整合样例 }
+pack: { name: acme/adjust, version: "0.1.0", title: 整合样例 }
 about: 把起步指南、审阅技能、检查命令整合成一个包
 parts:
   - id: guide
@@ -54,7 +54,7 @@ parts:
 /** 一个四部件的包；extra 直接接在 HEAD 后面（整合层 / data 之类）。 */
 function pack(extra = ''): string {
   const dir = temp();
-  newPack({ name: 'acme/integration', dir });
+  newPack({ name: 'acme/adjust', dir });
   mkdirSync(join(dir, 'docs'), { recursive: true });
   mkdirSync(join(dir, 'skills/review'), { recursive: true });
   mkdirSync(join(dir, 'tools'), { recursive: true });
@@ -78,9 +78,9 @@ function patchText(dir: string, from: string, to: string): void {
   writeFileSync(join(dir, 'pack.yaml'), text.replace(from, to), 'utf8');
 }
 
-describe('integration.patch', () => {
-  it('编译成 v0 的 modify，并在 integration.patch 里留摘要；原件不动', () => {
-    const dir = pack(`integration:
+describe('adjust.patch', () => {
+  it('编译成 v0 的 modify，并在 adjust.patch 里留摘要；原件不动', () => {
+    const dir = pack(`adjust:
   patch:
     - part: guide
       at: "# 标题"
@@ -90,38 +90,38 @@ describe('integration.patch', () => {
     const { loaded, compiled } = compile(dir);
     expect([...loaded.issues.errors, ...compiled.issues.errors]).toEqual([]);
     expect(compiled.manifest?.modify).toEqual([{ resource: 'guide', at: '# 标题', with: '# 我的标题' }]);
-    expect(compiled.manifest?.integration?.patch).toEqual([
+    expect(compiled.manifest?.adjust?.patch).toEqual([
       { part: 'guide', at: '# 标题', note: '换成团队习惯的标题' },
     ]);
     expect(readFileSync(join(dir, 'docs/guide.md'), 'utf8')).toContain('# 指南');
   });
 
   it('指向不存在的部件：报错并给可用部件', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   patch:
     - part: nope
       with: x
 `);
     const { compiled } = compile(dir);
-    const error = compiled.issues.errors.find((i) => i.code === 'integration');
+    const error = compiled.issues.errors.find((i) => i.code === 'adjust');
     expect(error?.message).toContain('nope');
     expect(error?.fix).toContain('guide');
   });
 
   it('with 写对象：意图层就拒绝，并指向 tune', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   patch:
     - part: lint
       with:
         args: [--fix]
 `);
     const { loaded } = compile(dir);
-    const error = loaded.issues.errors.find((i) => i.field === 'integration.patch[0].with');
-    expect(error?.message).toContain('integration.tune');
+    const error = loaded.issues.errors.find((i) => i.field === 'adjust.patch[0].with');
+    expect(error?.message).toContain('adjust.tune');
   });
 
   it('目录资源要写 file；远程来源不能补丁', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   patch:
     - part: review
       with: x
@@ -134,15 +134,15 @@ describe('integration.patch', () => {
     expect(messages).toContain('远程来源不能覆盖修改');
   });
 
-  it('editPart 写进 integration.patch，removeEdit 删掉', () => {
+  it('editPart 写进 adjust.patch，removeEdit 删掉', () => {
     const dir = pack();
     expect(editPart({ dir, part: 'guide', at: '# 标题', with: '我的' }).ok).toBe(true);
     const text = readFileSync(join(dir, 'pack.yaml'), 'utf8');
-    expect(text).toContain('integration:');
+    expect(text).toContain('adjust:');
     expect(text).toContain('patch:');
     expect(removeEdit({ dir, index: 1 }).ok).toBe(true);
     const after = readFileSync(join(dir, 'pack.yaml'), 'utf8');
-    expect(after).not.toContain('integration:');
+    expect(after).not.toContain('adjust:');
     expect(after).not.toContain('patch:');
   });
 
@@ -155,9 +155,9 @@ describe('integration.patch', () => {
   });
 });
 
-describe('integration.exclude', () => {
-  it('被排除的部件不进 resources，但记录留在 integration.exclude', () => {
-    const dir = pack(`integration:
+describe('adjust.exclude', () => {
+  it('被排除的部件不进 resources，但记录留在 adjust.exclude', () => {
+    const dir = pack(`adjust:
   exclude:
     - part: review
       reason: 与 guide 重复
@@ -166,11 +166,11 @@ describe('integration.exclude', () => {
     expect(compiled.issues.errors).toEqual([]);
     expect(compiled.manifest?.resources.map((r) => r.id)).toEqual(['guide', 'lint', 'tool']);
     expect(compiled.installed.map((p) => p.id)).toEqual(['guide', 'lint', 'tool']);
-    expect(compiled.manifest?.integration?.exclude).toEqual([{ part: 'review', reason: '与 guide 重复' }]);
+    expect(compiled.manifest?.adjust?.exclude).toEqual([{ part: 'review', reason: '与 guide 重复' }]);
   });
 
   it('指向不存在的部件：报错', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   exclude:
     - part: nope
 `);
@@ -179,7 +179,7 @@ describe('integration.exclude', () => {
   });
 
   it('入口部件不能排除：先去掉 entry', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   exclude:
     - part: guide
 `);
@@ -189,7 +189,7 @@ describe('integration.exclude', () => {
   });
 
   it('同一个部件排除两次：意图层报错', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   exclude:
     - part: review
     - part: review
@@ -199,9 +199,9 @@ describe('integration.exclude', () => {
   });
 });
 
-describe('integration.tune', () => {
-  it('config 并进 MCP 资源参数，并在 manifest.integration.tune 里记录', () => {
-    const dir = pack(`integration:
+describe('adjust.tune', () => {
+  it('config 并进 MCP 资源参数，并在 manifest.adjust.tune 里记录', () => {
+    const dir = pack(`adjust:
   tune:
     - part: lint
       config: { args: ["--fix", "--format", "json"] }
@@ -211,13 +211,13 @@ describe('integration.tune', () => {
     expect(compiled.issues.errors).toEqual([]);
     const lint = compiled.manifest?.resources.find((r) => r.id === 'lint');
     expect(lint?.config).toEqual({ args: ['--fix', '--format', 'json'] });
-    expect(compiled.manifest?.integration?.tune).toEqual([
+    expect(compiled.manifest?.adjust?.tune).toEqual([
       { part: 'lint', config: { args: ['--fix', '--format', 'json'] }, note: '固定成 CI 用法' },
     ]);
   });
 
   it('只有 MCP 能调参：别的部件报错', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   tune:
     - part: tool
       config: { args: [a] }
@@ -227,14 +227,14 @@ describe('integration.tune', () => {
   });
 
   it('指向不存在的部件报错；同一部件写两条在意图层报错', () => {
-    const nope = pack(`integration:
+    const nope = pack(`adjust:
   tune:
     - part: ghost
       config: {}
 `);
     expect(compile(nope).compiled.issues.errors.some((i) => i.message.includes('调参指向不存在的部件'))).toBe(true);
 
-    const dup = pack(`integration:
+    const dup = pack(`adjust:
   tune:
     - part: lint
       config: { args: [a] }
@@ -245,13 +245,13 @@ describe('integration.tune', () => {
   });
 
   it('config 不是对象：意图层报错', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   tune:
     - part: lint
       config: "args"
 `);
     const { loaded } = compile(dir);
-    expect(loaded.issues.errors.some((i) => i.field === 'integration.tune[0].config')).toBe(true);
+    expect(loaded.issues.errors.some((i) => i.field === 'adjust.tune[0].config')).toBe(true);
   });
 });
 
@@ -265,7 +265,7 @@ describe('部件的 entry 与 manifest.guide', () => {
   });
 
   it('没有 entry 时编译期生成 guide.content：部件清单 + 整合事实 + 状态目录', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   exclude:
     - part: review
       reason: 与 guide 重复
@@ -307,12 +307,12 @@ data:
 
   it('全包最多一个入口指南', () => {
     const dir = temp();
-    newPack({ name: 'acme/integration', dir });
+    newPack({ name: 'acme/adjust', dir });
     mkdirSync(join(dir, 'docs'), { recursive: true });
     writeFileSync(join(dir, 'docs/guide.md'), '# 指南\n', 'utf8');
     writeFileSync(join(dir, 'docs/a.md'), '# a\n', 'utf8');
     writeFileSync(join(dir, 'pack.yaml'), `apiVersion: packhub.dev/author/v0
-pack: { name: acme/integration, version: "0.1.0" }
+pack: { name: acme/adjust, version: "0.1.0" }
 parts:
   - id: one
     kind: doc
@@ -363,7 +363,7 @@ describe('scaffold 的整合动作', () => {
   });
 
   it('removePart 清掉 patch / exclude 里的引用', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   exclude:
     - part: lint
   patch:
@@ -382,7 +382,7 @@ describe('scaffold 的整合动作', () => {
   });
 
   it('removePart 删掉被排除的部件，exclude 记录跟着清', () => {
-    const dir = pack(`integration:
+    const dir = pack(`adjust:
   exclude:
     - part: review
       reason: 重复
@@ -390,6 +390,6 @@ describe('scaffold 的整合动作', () => {
     expect(removePart({ dir, id: 'review' }).ok).toBe(true);
     const text = readFileSync(join(dir, 'pack.yaml'), 'utf8');
     expect(text).not.toContain('part: review');
-    expect(text).not.toContain('integration:');
+    expect(text).not.toContain('adjust:');
   });
 });

@@ -51,7 +51,7 @@ export function diffPack(dir: string): DiffResult {
     issues: [],
     parts,
     targets: { added: [], removed: [] },
-    patch: diffPatch(previousModify(root), loaded.intent.integration?.patch ?? []),
+    patch: diffPatch(previousModify(root), loaded.intent.adjust?.patch ?? []),
   };
 }
 

@@ -1,5 +1,5 @@
 // 整合层补丁的作者面：explain 列出补丁、diff 与上次 build 的 v0 modify 对比、
-// 以及 IntentPatch / IntentIntegration 与 v0 清单的镜像（schema 是权威）。
+// 以及 IntentPatch / IntentAdjust 与 v0 清单的镜像（schema 是权威）。
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function temp(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'packhub-integration-surface-'));
+  const dir = mkdtempSync(join(tmpdir(), 'packhub-adjust-surface-'));
   temps.push(dir);
   return dir;
 }
@@ -79,7 +79,7 @@ describe('explain 接补丁', () => {
   });
 
   it('被排除的部件在 explain 里标出来', () => {
-    const dir = makePack(`integration:
+    const dir = makePack(`adjust:
   exclude:
     - part: doc
       reason: 有更好的入口指南
@@ -90,7 +90,7 @@ describe('explain 接补丁', () => {
   });
 });
 
-describe('diff 接补丁：当前 integration.patch vs 上次 build 的 v0 modify', () => {
+describe('diff 接补丁：当前 adjust.patch vs 上次 build 的 v0 modify', () => {
   it('build 后新增补丁 → added 有明细，removed/changed 为空', async () => {
     const dir = makePack();
     expect((await build({ dir })).ok).toBe(true);
@@ -105,7 +105,7 @@ describe('diff 接补丁：当前 integration.patch vs 上次 build 的 v0 modif
   });
 
   it('同一个定位改了 with → changed；删一条、加一条分别进 removed / added', async () => {
-    const dir = makePack(`integration:
+    const dir = makePack(`adjust:
   patch:
     - part: doc
       at: "# 标题"
@@ -116,7 +116,7 @@ describe('diff 接补丁：当前 integration.patch vs 上次 build 的 v0 modif
 `);
     expect((await build({ dir })).ok).toBe(true);
 
-    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}integration:
+    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}adjust:
   patch:
     - part: doc
       at: "# 标题"
@@ -147,7 +147,7 @@ describe('diff 接补丁：当前 integration.patch vs 上次 build 的 v0 modif
   });
 
   it('同一目标上的重复补丁按条数比较，不会互相覆盖', async () => {
-    const dir = makePack(`integration:
+    const dir = makePack(`adjust:
   patch:
     - part: doc
       at: "# 标题"
@@ -155,7 +155,7 @@ describe('diff 接补丁：当前 integration.patch vs 上次 build 的 v0 modif
 `);
     expect((await build({ dir })).ok).toBe(true);
 
-    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}integration:
+    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}adjust:
   patch:
     - part: doc
       at: "# 标题"
@@ -169,7 +169,7 @@ describe('diff 接补丁：当前 integration.patch vs 上次 build 的 v0 modif
     expect(addedSecond.patch.added[0]).toContain('替换为 "v2"');
     expect(addedSecond.patch.changed).toEqual([]);
 
-    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}integration:
+    writeFileSync(join(dir, 'pack.yaml'), `${HEAD}adjust:
   patch:
     - part: doc
       at: "# 标题"
@@ -289,11 +289,11 @@ describe('整合字段与 v0 清单的镜像（schema 是权威）', () => {
     expect([...categoriesOf(fields.get('with')?.node)].sort()).toEqual(['null', 'string']);
   });
 
-  it('IntentIntegration 的三类事实与 schema 的 integration 对齐', () => {
-    const fields = interfaceFields('IntentIntegration');
+  it('IntentAdjust 的三类事实与 schema 的 adjust 对齐', () => {
+    const fields = interfaceFields('IntentAdjust');
     expect([...fields.keys()].sort()).toEqual(['exclude', 'patch', 'tune']);
-    const integration = deref(root.properties?.integration);
-    expect(Object.keys(integration.properties ?? {}).sort()).toEqual(['exclude', 'patch', 'tune']);
+    const adjust = deref(root.properties?.adjust);
+    expect(Object.keys(adjust.properties ?? {}).sort()).toEqual(['exclude', 'patch', 'tune']);
   });
 
   it('六种字段都能编译成 schema 接受的 modify（compiled keys ⊆ schema properties）', () => {
@@ -312,7 +312,7 @@ parts:
       - name: do
         run: do.mjs
         usage: do
-integration:
+adjust:
   patch:
     - part: tool
       file: do.mjs
