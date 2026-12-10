@@ -1078,7 +1078,8 @@ function packSimpleView() {
       </div>
       <div class="pw-row-actions">
         <button type="button" data-res-edit="${esc(part.id)}">编辑</button>
-        <button type="button" data-exclude-part="${esc(part.id)}">${isExcluded ? '取消排除' : '排除'}</button>
+        <button type="button" data-exclude-part="${esc(part.id)}" title="${isExcluded ? '重新装回这个资源' : '不装这个资源，但保留在包里'}">${isExcluded ? '取消排除' : '排除'}</button>
+        <button type="button" class="is-danger" data-res-remove="${esc(part.id)}" title="从包里删掉这一条，文件仍留在磁盘">移除</button>
       </div>
     </div>`;
   }).join('');
@@ -1092,8 +1093,8 @@ function packSimpleView() {
     <div class="pw-field"><label for="note-input">说明（会进 agent 视角）</label><input id="note-input" class="input" data-note-input="${esc(selected.id)}" value="${esc(selected.note || '')}" placeholder="读什么 → 写什么" /></div>
     <div class="pw-inline">
       <button class="btn btn-ghost btn-small" type="button" data-entry-part="${esc(selected.id)}">${selected.entry ? '取消入口' : '设为入口'}</button>
-      <button class="btn btn-ghost btn-small" type="button" data-exclude-part="${esc(selected.id)}">${selectedExcluded ? '取消排除' : '排除'}</button>
-      <button class="btn btn-ghost btn-small" type="button" data-res-remove="${esc(selected.id)}">移除</button>
+      <button class="btn btn-ghost btn-small" type="button" data-exclude-part="${esc(selected.id)}" title="${selectedExcluded ? '重新装回这个资源' : '不装这个资源，但保留在包里'}">${selectedExcluded ? '取消排除' : '排除'}</button>
+      <button class="btn btn-ghost btn-small" type="button" data-res-remove="${esc(selected.id)}" title="从包里删掉这一条，文件仍留在磁盘">从包中移除</button>
     </div>
     ${selected.kind === 'mcp' ? `<div class="pw-field"><label for="tune-input">MCP 参数（JSON）</label><textarea id="tune-input" class="pw-textarea" data-tune-input="${esc(selected.id)}" spellcheck="false" placeholder='{ "args": ["--fix"] }'>${esc(selectedTune ? JSON.stringify(selectedTune.config, null, 2) : '')}</textarea><div class="pw-inline"><button class="btn btn-ghost btn-small" type="button" data-tune-save="${esc(selected.id)}">保存调参</button>${selectedTune ? `<button class="btn btn-ghost btn-small" type="button" data-tune-remove="${esc(selected.id)}">清除</button>` : ''}</div></div>` : ''}
     <div class="pw-field"><label>补丁</label>${selectedPatches.length ? `<div class="pw-mini-list">${selectedPatches.map((p) => `<button type="button" class="pw-mini" data-open-patch="${esc(p.part)}">${esc(p.file || '正文')}${p.at ? ` · ${esc(p.at)}` : ''}</button>`).join('')}</div>` : '<span class="pw-muted">没有补丁</span>'}</div>
@@ -1129,6 +1130,7 @@ function packSimpleView() {
       <main class="pw-main">
         <section class="pw-panel">
           <div class="pw-panel-head"><h2>资源</h2><span class="pw-muted">${S.parts.length} 个</span><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
+          <div class="pw-legend">排除：不装，但留在包里 · 移除：从 pack.yaml 删掉，文件仍在磁盘</div>
           ${rows ? `<div class="pw-resources">${rows}</div>` : '<div class="pw-empty">还没有资源。<button class="pw-link" type="button" data-add-drawer>添加第一个</button></div>'}
         </section>
         <section class="pw-panel">
@@ -2025,7 +2027,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (resRemove) {
     if (S.parts.length <= 1) { toast('包里至少要留一个资源；先加新的，再移除这个'); return; }
     const id = resRemove.dataset.resRemove;
-    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, resRemove);
+    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">从包里删掉这一条，pack.yaml 里不再有它；文件留在磁盘上。只是不想装的话，用「排除」。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, resRemove);
     return;
   }
   if (event.target.closest('[data-simple-build]')) { await runWay('build'); return; }
@@ -2041,7 +2043,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const nodeAsk = event.target.closest('[data-node-ask-remove]');
   if (nodeAsk) {
     const id = nodeAsk.dataset.nodeAskRemove;
-    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, nodeAsk);
+    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">从包里删掉这一条，pack.yaml 里不再有它；文件留在磁盘上。只是不想装的话，用「排除」。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, nodeAsk);
     return;
   }
   const nodeEl = event.target.closest('[data-node-part]');
@@ -2062,7 +2064,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-insp-remove]') && S.selectedPart) {
     if (S.parts.length <= 1) { toast('包里至少要留一个资源；先加新的，再移除这个'); return; }
     const id = S.selectedPart;
-    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">只从 pack.yaml 移除，文件留在磁盘上。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, event.target.closest('[data-insp-remove]'));
+    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">从包里删掉这一条，pack.yaml 里不再有它；文件留在磁盘上。只是不想装的话，用「排除」。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, event.target.closest('[data-insp-remove]'));
     return;
   }
   if (event.target.closest('[data-insp-remove-go]')) {
