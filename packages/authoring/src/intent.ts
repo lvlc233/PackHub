@@ -15,7 +15,7 @@ const PACK_KEYS = new Set([
   'name', 'version', 'title', 'description', 'license', 'visibility', 'keywords', 'authors', 'homepage',
 ]);
 const PART_KEYS = new Set([
-  'id', 'kind', 'from', 'role', 'integrity', 'entry', 'note',
+  'id', 'kind', 'from', 'role', 'integrity', 'entry', 'summary',
   'args', 'env', 'token', 'transport', 'commands',
 ]);
 const COMMAND_KEYS = new Set(['name', 'run', 'usage', 'args', 'env']);
@@ -394,11 +394,11 @@ function validatePart(
     }
   }
 
-  if (part.note !== undefined) {
-    if (typeof part.note !== 'string') {
-      issues.error({ code: 'shape', file, line: lineOf(`${path}.note`), field: 'note', message: 'note 要写一句话，说明这个部件在这里做什么' });
-    } else if ([...part.note].length > 300) {
-      issues.error({ code: 'shape', file, line: lineOf(`${path}.note`), field: 'note', message: `note 最多 300 字（现在 ${[...part.note].length} 字）` });
+  if (part.summary !== undefined) {
+    if (typeof part.summary !== 'string') {
+      issues.error({ code: 'shape', file, line: lineOf(`${path}.summary`), field: 'summary', message: 'summary 要写一句话，说明这个能力读什么、写什么' });
+    } else if ([...part.summary].length > 300) {
+      issues.error({ code: 'shape', file, line: lineOf(`${path}.summary`), field: 'summary', message: `summary 最多 300 字（现在 ${[...part.summary].length} 字）` });
     }
   }
 

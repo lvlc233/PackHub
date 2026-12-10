@@ -1077,7 +1077,7 @@ function packSimpleView() {
       <span class="pw-entry${entryActive ? ' on' : ''}" title="${part.entry ? (isExcluded ? '入口资源已被排除，不会生效' : '入口') : '未设入口'}" aria-label="${part.entry ? '入口' : '未设入口'}">${part.entry ? '★' : '☆'}</span>
       <div class="pw-row-main">
         <div class="pw-row-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${part.entry && isExcluded ? '<span class="pw-tag is-danger">入口失效</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
-        <div class="pw-row-note">${esc(part.note || '没有说明')}</div>
+        <div class="pw-row-note">${esc(part.summary || '没有说明')}</div>
       </div>
     </div>`;
   }).join('');
@@ -1088,7 +1088,7 @@ function packSimpleView() {
   const inspector = selected ? `<div class="pw-inspector">
     <div class="pw-panel-head"><h2>${esc(selected.id)}</h2><span class="pw-kind">${esc(ROLE[selected.kind] || selected.kind)}</span></div>
     <div class="pw-field"><label>来源</label><code>${esc(selected.from)}</code></div>
-    <div class="pw-field"><label for="note-input">说明（会进 agent 视角）</label><input id="note-input" class="input" data-note-input="${esc(selected.id)}" value="${esc(selected.note || '')}" placeholder="读什么 → 写什么" /></div>
+    <div class="pw-field"><label for="summary-input">能力摘要（会进 agent 视角）</label><input id="summary-input" class="input" data-summary-input="${esc(selected.id)}" value="${esc(selected.summary || '')}" placeholder="读什么 → 写什么" /></div>
     <div class="pw-inline">
       <button class="btn btn-ghost btn-small" type="button" data-res-edit="${esc(selected.id)}">打开源文件</button>
       <button class="btn btn-ghost btn-small" type="button" data-entry-part="${esc(selected.id)}">${selected.entry ? '取消入口' : '设为入口'}</button>
@@ -2352,10 +2352,10 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', async (event) => {
   const target = event.target;
-  const noteInput = target.closest('[data-note-input]');
-  if (noteInput) {
-    const { data } = await api('/api/note', { method: 'POST', body: JSON.stringify({ part: noteInput.dataset.noteInput, note: noteInput.value }) });
-    await refresh(data.ok ? '已保存说明' : (data.issues?.[0]?.message || '保存失败'));
+  const summaryInput = target.closest('[data-summary-input]');
+  if (summaryInput) {
+    const { data } = await api('/api/summary', { method: 'POST', body: JSON.stringify({ part: summaryInput.dataset.summaryInput, summary: summaryInput.value }) });
+    await refresh(data.ok ? '已保存能力摘要' : (data.issues?.[0]?.message || '保存失败'));
     return;
   }
   const needAdd = target.closest('[data-need-add]');

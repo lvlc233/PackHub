@@ -76,8 +76,8 @@ export interface IntentPart {
   integrity?: string;
   /** 入口：整个包最多一个，可以打在任意资源上；说明块按类型给出入口行 */
   entry?: boolean;
-  /** 给人看的一行说明：读什么、写什么、什么时候有用；进说明块与指南 */
-  note?: string;
+  /** 给 agent 的能力摘要：读什么、写什么、什么时候有用；进说明块与指南 */
+  summary?: string;
   // mcp
   args?: string[];
   env?: Record<string, string>;

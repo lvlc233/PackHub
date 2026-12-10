@@ -54,7 +54,7 @@ export interface AddPartOptions {
   transport?: 'stdio' | 'http';
   integrity?: string;
   entry?: boolean;
-  note?: string;
+  summary?: string;
   commands?: { name: string; run: string; usage?: string }[];
 }
 
@@ -89,7 +89,7 @@ export function addPart(opts: AddPartOptions): MutationResult {
     ...(opts.transport ? { transport: opts.transport } : {}),
     ...(opts.integrity ? { integrity: opts.integrity } : {}),
     ...(opts.entry ? { entry: true } : {}),
-    ...(opts.note ? { note: opts.note } : {}),
+    ...(opts.summary ? { summary: opts.summary } : {}),
     ...(opts.commands
       ? { commands: opts.commands.map((c) => ({ name: c.name, run: c.run, usage: c.usage ?? c.name })) }
       : {}),
@@ -325,8 +325,8 @@ export function explainPack(dir: string): ExplainResult {
   lines.push(`  入口：${entryPart ? `部件 ${entryPart}` : '没有'}`);
   for (const part of compiled.parts) {
     const state = excluded.has(part.id) ? '（已排除，不装）' : part.entry ? '（入口）' : '';
-    const note = part.note ? `：${part.note}` : '';
-    lines.push(`  ${part.id}（${part.kind}）${state}${note}`);
+    const summary = part.summary ? `：${part.summary}` : '';
+    lines.push(`  ${part.id}（${part.kind}）${state}${summary}`);
   }
   if (patch.length === 0) {
     lines.push('  没有补丁');

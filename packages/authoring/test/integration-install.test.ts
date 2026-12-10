@@ -34,11 +34,11 @@ parts:
   - id: rules
     kind: doc
     from: ./rules.md
-    note: 读规则 → 产出结论
+    summary: 读规则 → 产出结论
   - id: extra
     kind: doc
     from: ./extra.md
-    note: 额外材料，按需读
+    summary: 额外材料，按需读
   - id: skipped
     kind: doc
     from: ./skipped.md
@@ -100,3 +100,4 @@ describe('整合层端到端', () => {
     }
   });
 });
+

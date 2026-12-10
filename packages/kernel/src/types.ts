@@ -48,8 +48,8 @@ export interface ResourceSpec {
   type: ResourceType;
   source: string;
   integrity?: string;
-  /** 作者写的一行说明：这个能力读什么、写什么、什么时候有用；只进说明块与指南 */
-  note?: string;
+  /** 给 agent 的能力摘要：这个能力读什么、写什么、什么时候有用；进说明块与指南 */
+  summary?: string;
   /** 只声明需要哪个凭证（变量名），值永远不进清单 */
   auth?: { env: string; scheme?: 'bearer' | 'token' | 'basic' };
   transport?: 'stdio' | 'http';

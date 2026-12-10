@@ -1,4 +1,4 @@
-apiVersion: packhub.dev/author/v0
+﻿apiVersion: packhub.dev/author/v0
 pack:
   name: acme/basic
   version: "0.1.0"
@@ -7,7 +7,7 @@ parts:
   - id: review
     kind: skill
     from: ./skills/review
-    note: 读改动 → 产出评审意见
+    summary: 读改动 → 产出评审意见
   - id: lint
     kind: mcp
     from: npm:markdownlint-cli2@0.14.0
@@ -23,3 +23,4 @@ parts:
         usage: do-it
 checks:
   - run: ["node", "{{parts.review.dir}}/s.mjs", "--self-test"]
+

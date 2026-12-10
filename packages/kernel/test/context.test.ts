@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -22,7 +22,7 @@ resources:
   - id: rules
     type: knowledge
     source: ./rules.md
-    note: 读规则 → 产出结论
+    summary: 读规则 → 产出结论
   - id: extra
     type: knowledge
     source: ./extra.md
@@ -141,3 +141,4 @@ resources: []
     rmSync(dir, { recursive: true, force: true });
   });
 });
+

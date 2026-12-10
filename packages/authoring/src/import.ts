@@ -119,6 +119,7 @@ function toPart(
     id: resource.id,
     kind: 'doc',
     from: resource.source,
+    ...(resource.summary ? { summary: resource.summary } : {}),
     ...(resource.integrity ? { integrity: resource.integrity } : {}),
   };
   if (resource.type === 'skill') {

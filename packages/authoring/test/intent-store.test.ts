@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,12 +35,12 @@ describe('updateIntent', () => {
     expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).toBe(before);
   });
 
-  it('note 超长不写盘：结构校验看的是最终文本', () => {
+  it('summary 超长不写盘：结构校验看的是最终文本', () => {
     const dir = skeleton();
     writeFileSync(join(dir, 'a.md'), '# a\n');
     const before = readFileSync(join(dir, 'pack.yaml'), 'utf8');
     const result = updateIntent(dir, (intent) => {
-      intent.parts = [{ id: 'a', kind: 'doc', from: './a.md', note: 'x'.repeat(301) }];
+      intent.parts = [{ id: 'a', kind: 'doc', from: './a.md', summary: 'x'.repeat(301) }];
     });
     expect(result.ok).toBe(false);
     expect(readFileSync(join(dir, 'pack.yaml'), 'utf8')).toBe(before);
@@ -64,3 +64,4 @@ describe('updateIntent', () => {
     expect(loaded.intent.parts).toEqual([]);
   });
 });
+

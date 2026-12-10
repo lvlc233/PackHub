@@ -137,7 +137,7 @@ export const addCommand = command({
     token: { type: 'string', description: '凭证环境变量名' },
     transport: { type: 'string', description: 'stdio | http' },
     integrity: { type: 'string', description: '远程来源的摘要' },
-    note: { type: 'string', description: '给人看的说明，写进指南' },
+    summary: { type: 'string', description: '给 agent 的能力摘要：读什么、写什么' },
     command: { type: 'string', description: '命令部件的 name=run[,name=run]（usage 默认等于 name）' },
   },
   run({ args }) {
@@ -196,7 +196,7 @@ export const addCommand = command({
       ...(args.token ? { token: String(args.token) } : {}),
       ...(args.transport ? { transport: String(args.transport) as 'stdio' | 'http' } : {}),
       ...(args.integrity ? { integrity: String(args.integrity) } : {}),
-      ...(args.note ? { note: String(args.note) } : {}),
+      ...(args.summary ? { summary: String(args.summary) } : {}),
       ...(commands.length > 0 ? { commands } : {}),
     });
     if (!result.ok) fail(result.issues, jsonMode, exitFor(result.issues), API.add);

@@ -1,4 +1,4 @@
-// 编译：合法的意图包 → v0 清单。断言作者不写令牌 / 路径，编译后都补齐。
+﻿// 编译：合法的意图包 → v0 清单。断言作者不写令牌 / 路径，编译后都补齐。
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -23,7 +23,7 @@ describe('compileIntent', () => {
     const compiled = compileIntent(loaded.intent, { dir, mode: 'check', line: loaded.line, file: 'pack.yaml' });
     const manifest = compiled.manifest!;
     const review = manifest.resources.find((r) => r.id === 'review')!;
-    expect(review.note).toBe('读改动 → 产出评审意见');
+    expect(review.summary).toBe('读改动 → 产出评审意见');
     expect('provides' in review).toBe(false);
     expect('needs' in review).toBe(false);
   });
@@ -70,3 +70,4 @@ parts: []
     expect(compiled.issues.errors.some((i) => i.message.includes('摘要'))).toBe(true);
   });
 });
+

@@ -443,7 +443,7 @@ function state() {
     id: part.id ?? '', kind: part.kind, from: part.from,
     ...(part.role ? { role: part.role } : {}),
     ...(part.entry ? { entry: true } : {}),
-    ...(part.note ? { note: part.note } : {}),
+    ...(part.summary ? { summary: part.summary } : {}),
     files: filesFor(part.from),
     description: part.from.startsWith('./') ? describeSource(resolve(packDir, part.from)) : '',
     mode: part.from.startsWith('./') ? modeOf(part.id, part.from.slice(2)) : 'overlay',
@@ -1136,18 +1136,18 @@ const server = createServer(async (req, res) => {
       json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
     }
-    if (url.pathname === '/api/note' && req.method === 'POST') {
+    if (url.pathname === '/api/summary' && req.method === 'POST') {
       const input = await body(req);
       const part = String(input.part ?? '');
-      const note = String(input.note ?? '').trim();
+      const summary = String(input.summary ?? '').trim();
       if (!loadIntentFile(join(packDir, 'pack.yaml')).intent.parts?.some((p) => p.id === part)) {
         return fail(res, 404, 'part-missing', '没有这个资源');
       }
       const result = updateIntent(packDir, (intent) => {
         const target = (intent.parts ?? []).find((p) => p.id === part);
         if (!target) return;
-        if (note) target.note = note;
-        else delete target.note;
+        if (summary) target.summary = summary;
+        else delete target.summary;
       });
       json(res, result.ok ? 200 : 400, { ok: result.ok, issues: result.issues });
       return;
