@@ -1244,3 +1244,17 @@ body.pack-mode .canvas { padding: 0; overflow: auto; }
   .editor-drawer { left: 20px; width: auto; }
   .drawer-files { width: 180px; }
 }
+@keyframes drawer-in { from { opacity: .55; transform: translateX(28px) scale(.992); } to { opacity: 1; transform: translateX(0) scale(1); } }
+@keyframes drawer-out { from { opacity: 1; transform: translateX(0) scale(1); } to { opacity: 0; transform: translateX(24px) scale(.994); } }
+@keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes scrim-out { from { opacity: 1; } to { opacity: 0; } }
+.editor-drawer { animation: drawer-in 180ms cubic-bezier(.2,.8,.2,1); }
+.editor-scrim { animation: scrim-in 160ms ease-out; }
+.editor-drawer.is-closing { animation: drawer-out 150ms ease-in forwards; }
+.editor-scrim.is-closing { animation: scrim-out 150ms ease-in forwards; }
+.drawer-meta .fsaved { color: var(--ink-4); }
+@media (prefers-reduced-motion: reduce) {
+  .editor-drawer, .editor-scrim, .editor-drawer.is-closing, .editor-scrim.is-closing { animation: none; }
+}
+/* 抽屉打开时包页仍按包页的留白排版，不因编辑态被拉平 */
+body.pack-mode.editing-mode .canvas-body { padding: var(--s7) var(--s7) var(--s6); }

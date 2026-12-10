@@ -1147,7 +1147,13 @@ function packSimpleView() {
 
 function renderCanvas() {
   if (S.open) {
-    if (S.page === 'edit') { $('#canvas-body').innerHTML = packSimpleView() + drawerView(); return; }
+    if (S.page === 'edit') {
+      const body = $('#canvas-body');
+      const top = body.scrollTop;
+      body.innerHTML = packSimpleView() + drawerView();
+      body.scrollTop = top;
+      return;
+    }
     $('#canvas-body').innerHTML = S.originOn ? originView() : (S.compareOn ? compareView() : focusView());
     return;
   }
@@ -1161,7 +1167,10 @@ function renderCanvas() {
     return;
   }
   if (S.page === 'versions') { S.page = 'edit'; }
-  $('#canvas-body').innerHTML = packSimpleView();
+  const body = $('#canvas-body');
+  const top = body.scrollTop;
+  body.innerHTML = packSimpleView();
+  body.scrollTop = top;
 }
 
 async function loadStatus() {
@@ -1283,7 +1292,7 @@ function drawerView() {
     <aside class="editor-drawer" role="dialog" aria-label="${esc(part.id)}">
       <header class="drawer-head">
         <div class="drawer-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.summary ? `<p>${esc(part.summary)}</p>` : ''}</div>
-        <div class="drawer-meta"><span>${patches.length} 条补丁</span><button class="drawer-close" type="button" data-back aria-label="关闭">×</button></div>
+        <div class="drawer-meta"><span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span><span>${patches.length} 条补丁</span><button class="drawer-close" type="button" data-back aria-label="关闭">×</button></div>
       </header>
       <div class="drawer-body">
         ${files.length > 1 ? `<nav class="drawer-files">${resourceFileTree(files, active)}${patches.length ? `<div class="drawer-patches"><div class="drawer-dir">补丁</div>${patches.map((item) => `<div class="part-patch"><code>${esc(item.file || '正文')}</code>${item.at ? `<span>${esc(item.at)}</span>` : ''}</div>`).join('')}<button type="button" class="part-undo" data-undo-part="${esc(part.id)}">撤销全部补丁</button></div>` : ''}</nav>` : ''}
@@ -1306,7 +1315,7 @@ function editingPath() {
 function renderStatus() {
   const main = $('#topbar-main');
   if (!main) return;
-  if (S.open) {
+  if (S.open && !(S.page === 'edit' && S.open.type === 'part')) {
     const path = editingPath();
     const lang = langOf(path);
     const part = S.open.type === 'part' ? partOf(S.open.id) : null;
@@ -1360,7 +1369,7 @@ function render() {
   document.body.classList.toggle('editing-mode', !!S.open);
   document.body.classList.toggle('home-mode', (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) && !S.open);
   document.body.classList.toggle('resource-mode', S.page === 'resource' && !S.open);
-  document.body.classList.toggle('pack-mode', S.page === 'edit' && !S.open);
+  document.body.classList.toggle('pack-mode', S.page === 'edit' && (!S.open || S.open.type === 'part'));
   const badge = document.querySelector('[data-open-count]');
   if (badge) badge.textContent = S.opened.length ? String(S.opened.length) : '';
   renderTree();
@@ -1480,6 +1489,13 @@ async function openPlain(path) {
 
 async function leaveEditor() {
   const last = S.open && S.open.type === 'part' ? S.open.id : '';
+  const drawer = document.querySelector('.editor-drawer');
+  const scrim = document.querySelector('.editor-scrim');
+  if (drawer) {
+    drawer.classList.add('is-closing');
+    scrim?.classList.add('is-closing');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
   closePopover();
   clearTimeout(saveTimer);
   if (S.draft !== null) {
