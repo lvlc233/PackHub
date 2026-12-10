@@ -1,0 +1,45 @@
+apiVersion: packhub.dev/author/v0
+pack:
+  name: lvlc233/reverse-hunt
+  version: 0.1.0
+  title: 反向寻访
+  description: 给定一份能力画像，从 GitHub 的活跃信号里找正在做事的小团队与创始人，按证据评分，产出短名单和第一封信。
+  visibility: private
+  license: CC-BY-4.0
+  keywords: [hiring, startup, github, outreach, osint]
+about: 把「找值得投奔的团队」变成一条可复跑的流程：先定画像，再扫 GitHub 的活跃项目与 owner，按需求真实度、能力重叠、贡献杠杆评分，最后只给证据过得去的团队写一封具体的信。
+
+parts:
+  - id: hunt
+    kind: skill
+    from: ./resources/skills/reverse-hunt
+    summary: 读画像 → 定查询 → 扫 GitHub → 按评分表筛 → 产出短名单、证据与第一封信草稿；不自动发送，不猜邮箱，不抓 X。
+
+  - id: profile
+    kind: doc
+    from: ./resources/docs/profile.md
+    summary: 求职者画像模板；没有填完就不要开始扫，缺什么问用户。
+
+  - id: targeting
+    kind: doc
+    from: ./resources/docs/targeting.md
+    summary: 什么算「值得投奔」的信号、GitHub 查询配方、X 的正确用法（手动、只读）。
+
+  - id: rubric
+    kind: doc
+    from: ./resources/docs/rubric.md
+    summary: 六维评分表与硬性淘汰条件；每条判断都要有链接。
+
+  - id: outreach
+    kind: doc
+    from: ./resources/docs/outreach.md
+    role: prompt
+    summary: 第一封信的三条原则、三种渠道模板与反例；只产出草稿，不代发。
+
+  - id: report
+    kind: doc
+    from: ./resources/docs/report.md
+    summary: hunt/<日期>/ 下每份产物的形状与证据规则；跟踪表怎么追加。
+
+checks:
+  - run: ["node", "{{parts.hunt.dir}}/scripts/self-test.mjs"]

@@ -8,3 +8,6 @@ dist/
 .tmp/
 tmp/
 
+
+# 作者包的本地产物
+packs/*/build/
