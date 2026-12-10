@@ -429,19 +429,136 @@ function filesFor(from: string): { path: string; text: string }[] {
   return out;
 }
 
-interface Preview { content: string; files: { path: string; text: string }[]; planHash?: string; issues: AuthorIssue[] }
-function preview(): Preview {
-  const result = planIntent({ dir: packDir, harness: 'dsh' as never });
-  if (!result.plan) return { content: '', files: [], issues: result.issues };
+interface PreviewFile { path: string; text: string; patched?: boolean }
+interface PreviewSkill { id: string; name: string; description: string; path: string }
+interface PreviewDestination { kind: string; label: string; path: string }
+interface Preview {
+  content: string;
+  files: PreviewFile[];
+  skills: PreviewSkill[];
+  destinations: PreviewDestination[];
+  planHash?: string;
+  issues: (AuthorIssue & { partId?: string })[];
+  host: string;
+}
+
+const PREVIEW_HOSTS = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes'];
+
+function frontmatterOf(text: string): { name?: string; description?: string } {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!m) return {};
+  const out: { name?: string; description?: string } = {};
+  for (const line of m[1]!.split(/\r?\n/)) {
+    const kv = /^(name|description):\s*(.*)$/.exec(line);
+    if (kv) out[kv[1] as 'name' | 'description'] = kv[2]!.replace(/^["']|["']$/g, '').trim();
+  }
+  return out;
+}
+
+function skillMeta(packRoot: string, id: string, from: string): { name: string; description: string } {
+  try {
+    const file = join(packRoot, from, 'SKILL.md');
+    if (!existsSync(file)) return { name: id, description: '' };
+    const fm = frontmatterOf(readFileSync(file, 'utf8'));
+    return { name: fm.name || id, description: fm.description || '' };
+  } catch { return { name: id, description: '' }; }
+}
+
+function preview(host: string = 'dsh'): Preview {
+  const result = planIntent({ dir: packDir, harness: host as never });
+  let patchParts: string[] = [];
+  try { patchParts = (loadIntentFile(join(packDir, 'pack.yaml')).intent.adjust?.patch ?? []).map((item) => item.part); } catch { /* 清单坏了就映射不到 */ }
+  const issues = result.issues.map((issue) => {
+    const m = /^modify\[(\d+)\]/.exec(issue.message || '');
+    const partId = m ? patchParts[Number(m[1])] : undefined;
+    return partId ? { ...issue, partId } : issue;
+  });
+  if (!result.plan) return { content: '', files: [], skills: [], destinations: [], issues, host };
   const instruction = result.plan.actions.find((a) => a.op === 'instruction');
   const content = instruction && 'content' in instruction ? String(instruction.content ?? '') : '';
-  const files: { path: string; text: string }[] = [];
+  const files: PreviewFile[] = [];
+  const skills: PreviewSkill[] = [];
+  const destinations: PreviewDestination[] = [];
+  const seen = new Set<string>();
+  const pushDest = (kind: string, label: string, path?: string): void => {
+    if (!path) return;
+    const key = `${kind}:${path}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    destinations.push({ kind, label, path });
+  };
   for (const action of result.plan.actions) {
-    if (action.op !== 'write' || !('content' in action)) continue;
-    const write = action as { to?: string; content?: string };
-    if (write.to && typeof write.content === 'string') files.push({ path: write.to, text: write.content });
+    if (action.op === 'write') {
+      const write = action as { to?: string; content?: string; from?: string; resource?: string };
+      let text = typeof write.content === 'string' ? write.content : undefined;
+      if (text === undefined && write.from) {
+        try { text = readFileSync(join(packDir, write.from), 'utf8'); } catch { /* 读不到就不列 */ }
+      }
+      if (write.to && typeof text === 'string') {
+        files.push({ path: write.to, text, patched: String(write.resource ?? '').startsWith('modify#') });
+        pushDest('file', '文件', write.to);
+      }
+    }
+    if (action.op === 'link.skill') {
+      const a = action as { to?: string; resource?: string; from?: string };
+      const meta = a.resource && a.from ? skillMeta(packDir, a.resource, a.from) : { name: a.resource ?? '', description: '' };
+      if (a.to) skills.push({ id: a.resource ?? '', path: a.to, ...meta });
+      pushDest('skill', '技能', a.to);
+    }
+    if (action.op === 'register.mcp') {
+      const a = action as { path?: string; paths?: { path: string }[] };
+      if (a.path) pushDest('mcp', 'MCP 配置', a.path);
+      for (const p of a.paths ?? []) pushDest('mcp', 'MCP 配置', p.path);
+    }
+    if (action.op === 'instruction') {
+      const a = action as { file?: string; to?: string };
+      pushDest('instruction', '指令文件', a.file ?? a.to);
+    }
+    if (action.op === 'link.exec') {
+      const a = action as { to?: string };
+      pushDest('command', '命令入口', a.to);
+    }
+    if (action.op === 'state.dir') {
+      const a = action as { to?: string };
+      pushDest('state', '数据目录', a.to);
+    }
   }
-  return { content, files, issues: result.issues, planHash: result.plan.planHash };
+  return { content, files, skills, destinations, issues, planHash: result.plan.planHash, host };
+}
+
+function partIdAtLine(yaml: string, line: number): string | undefined {
+  const lines = yaml.split(/\r?\n/);
+  const starts: { id: string; start: number }[] = [];
+  lines.forEach((text, i) => {
+    const m = /^\s*-\s*id:\s*([A-Za-z0-9._-]+)/.exec(text);
+    if (m) starts.push({ id: m[1]!, start: i + 1 });
+  });
+  for (let i = 0; i < starts.length; i++) {
+    const end = i + 1 < starts.length ? starts[i + 1]!.start - 1 : lines.length;
+    if (line >= starts[i]!.start && line <= end) return starts[i]!.id;
+  }
+  return undefined;
+}
+
+function scanReferences(
+  parts: { id: string; kind: string; files: { path: string; text: string }[] }[],
+  excluded: Set<string>,
+): { part: string; refs: { target: string; kind: string; excluded: boolean }[] }[] {
+  const out: { part: string; refs: { target: string; kind: string; excluded: boolean }[] }[] = [];
+  for (const part of parts) {
+    if (part.kind !== 'skill') continue;
+    const text = part.files.map((file) => file.text).join('\n');
+    const refs: { target: string; kind: string; excluded: boolean }[] = [];
+    for (const other of parts) {
+      if (other.id === part.id) continue;
+      const escaped = other.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`(^|[^A-Za-z0-9_-])${escaped}([^A-Za-z0-9_-]|$)`, 'i').test(text)) {
+        refs.push({ target: other.id, kind: other.kind, excluded: excluded.has(other.id) });
+      }
+    }
+    if (refs.length) out.push({ part: part.id, refs });
+  }
+  return out;
 }
 
 function state() {
@@ -488,6 +605,9 @@ function state() {
   const nodes = rawNodes.map((node) => node.partId && !partIds.has(node.partId)
     ? { ...node, partId: undefined, role: node.type === 'dir' ? 'dir' : 'plain', installs: false }
     : node);
+  const yaml = readFileSync(join(packDir, 'pack.yaml'), 'utf8');
+  const excluded = new Set((intent.adjust?.exclude ?? []).map((item) => item.part));
+  const issues = loaded.issues.errors.map((issue) => ({ ...issue, partId: partIdAtLine(yaml, issue.line) }));
   return {
     ok: true,
     pack: {
@@ -496,8 +616,9 @@ function state() {
       license: intent.pack.license ?? '', homepage: intent.pack.homepage ?? '', keywords: intent.pack.keywords ?? [],
     },
     parts, edits: intent.adjust?.patch ?? [], adjust: intent.adjust ?? {}, built, dirty, preview: preview(), nodes,
+    references: scanReferences(parts, excluded),
     remotes: (intent.parts ?? []).filter((p) => typeof p.from === 'string' && !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
-    issues: loaded.issues.errors,
+    issues,
   };
 }
 
@@ -950,7 +1071,9 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/api/state' && req.method === 'GET') { json(res, 200, state()); return; }
     if (url.pathname === '/api/preview' && req.method === 'GET') {
-      json(res, 200, { ok: true, ...preview() });
+      const host = url.searchParams.get('host') || 'dsh';
+      if (!PREVIEW_HOSTS.includes(host)) { fail(res, 400, 'preview-host', `未知宿主：${host}`); return; }
+      json(res, 200, { ok: true, ...preview(host) });
       return;
     }
     if (url.pathname === '/api/tree' && req.method === 'GET') {

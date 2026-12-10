@@ -73,5 +73,6 @@ export function mount(parent: HTMLElement, options: MountOptions) {
       view.scrollDOM.scrollTop = 0;
     },
     focus: () => view.focus(),
+    remeasure: () => view.requestMeasure(),
   };
 }

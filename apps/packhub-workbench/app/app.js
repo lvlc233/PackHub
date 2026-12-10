@@ -17,10 +17,15 @@ const S = {
   library: [],
   highlightLib: '',
   packView: 'capability',
-  trial: null,
   selectedPart: '',
   runway: null,
-  runwayOpen: false,
+  resourceQuery: '',
+  resourceKind: 'all',
+  resourceFilter: '',
+  agentTab: 'instruction',
+  agentHost: (typeof localStorage !== 'undefined' && localStorage.getItem('packhub-agent-host')) || 'dsh',
+  busy: null,
+  composing: false,
   evidence: {},
   addDrawer: false,
   drawerQuery: '',
@@ -168,6 +173,16 @@ function draftKey() {
   const id = S.open.type === 'part' ? S.open.id : S.open.path;
   return `packhub-draft:${S.pack.name}:${id}`;
 }
+function draftAtKey() { return `${draftKey()}:at`; }
+function markDraft() {
+  try { localStorage.setItem(draftAtKey(), String(Date.now())); } catch { /* 私密模式就不存 */ }
+}
+function draftStamp() {
+  try {
+    const at = Number(localStorage.getItem(draftAtKey()) || 0);
+    return at ? `（${new Date(at).toLocaleTimeString()}）` : '';
+  } catch { return ''; }
+}
 function fileKey() {
   if (!S.open) return '';
   return S.open.type === 'part' ? S.open.id + ':' + (S.activeFile || '') : 'plain:' + S.open.path;
@@ -202,33 +217,6 @@ function frontmatter(text) {
     return [line.slice(0, at), line.slice(at + 1).trim()];
   });
   return { prefix: m[0], attrs, body: text.slice(m[0].length) };
-}
-
-function readiness() {
-  const ready = [
-    { ok: !!S.pack.about, what: '一句话说明', val: S.pack.about ? '已写' : '还没有', fix: 'about', cta: '去写一句' },
-    { ok: S.parts.length > 0, what: '资源', val: `${S.parts.length} 个`, fix: 'parts', cta: '去建一个' },
-    { ok: !!S.built && !S.dirty, what: '构建', val: S.built ? (S.dirty ? '有改动未构建' : `v${S.built.version}`) : '未构建', fix: 'build', cta: '构建并发布' },
-  ];
-  const missing = ready.filter((r) => !r.ok);
-  const action = missing.length
-    ? `<button class="btn btn-primary btn-small" type="button" data-fix="${missing[0].fix}">${missing[0].cta}</button>`
-    : '<button class="btn btn-primary btn-small" type="button" data-ship>发布</button>';
-  return `<div class="readiness">
-    ${ready.map((r) => `<div class="ready-row ${r.ok ? '' : 'missing'}"><span class="dot ${r.ok ? 'ok' : 'warn'}"></span><span class="what">${esc(r.what)}</span><span class="val">${esc(r.val)}</span></div>`).join('')}
-    <div class="ready-row action"><span class="what">${missing.length ? `还差：${missing.map((r) => r.what).join('、')}` : '可以发布了'}</span>${action}</div>
-  </div>`;
-}
-
-function resourceRows() {
-  return S.parts.map((part) => {
-    const needs = part.needs || [];
-    return `<div class="row" data-part="${esc(part.id)}" tabindex="0" role="button" title="点开编辑 ${esc(part.id)}">
-<span class="caret">›</span><span class="name">${esc(part.id)}</span><span class="kind">${ROLE[part.kind] || part.kind}</span>
-${needs.length ? `<span class="needs">需要 ${needs.map((id) => esc(id)).join('、')}</span>` : ''}
-<span class="row-action">编辑 ›</span>
-    </div>`;
-  }).join('');
 }
 
 function plainFiles() {
@@ -378,7 +366,11 @@ function mountEditor() {
   const host = document.querySelector('[data-editor]');
   if (!host || !window.PackHubEditor || !S.open) return;
   const key = editorKey();
-  if (cm && key === S.editorKey && host.contains(cm.dom)) return; // 同一文件且宿主还在，不重建
+  if (cm && key === S.editorKey) {
+    // 宿主是每次 render 新建的：把编辑器 dom 搬过去，保留撤销栈/选区/滚动
+    if (!host.contains(cm.dom)) { host.appendChild(cm.dom); cm.remeasure?.(); }
+    return;
+  }
   if (cm) { cm.destroy(); cm = null; }
   const isPlain = S.open.type === 'plain';
   const part = isPlain ? null : partOf(S.open.id);
@@ -856,232 +848,7 @@ function addResourceDrawer() {
   </aside>`;
 }
 
-let trialTimer = null;
-
-function trialOrder() {
-  const graph = packGraph();
-  return [...graph.columns.entries()]
-    .sort(([a], [b]) => a - b)
-    .flatMap(([, list]) => list.map((part) => part.id));
-}
-
-function startTrial() {
-  stopTrial();
-  const order = trialOrder();
-  if (!order.length) return;
-  S.trial = { order, index: 0 };
-  render();
-  trialTimer = setTimeout(trialStep, 700);
-}
-
-function trialStep() {
-  if (!S.trial) return;
-  S.trial.index += 1;
-  if (S.trial.index >= S.trial.order.length) { S.trial.done = true; render(); return; }
-  render();
-  trialTimer = setTimeout(trialStep, 700);
-}
-
-function stopTrial() {
-  if (trialTimer) clearTimeout(trialTimer);
-  trialTimer = null;
-  S.trial = null;
-  render();
-}
-
-function packGraph() {
-  const parts = S.parts || [];
-  const byId = new Map(parts.map((p) => [p.id, p]));
-  const depth = new Map();
-  const visiting = new Set();
-  let cycle = null;
-  const visit = (id, stack) => {
-    if (depth.has(id)) return depth.get(id);
-    if (visiting.has(id)) { cycle = [...stack.slice(stack.indexOf(id)), id]; return 0; }
-    visiting.add(id);
-    const part = byId.get(id);
-    const needs = (part?.needs || []).filter((n) => byId.has(n));
-    const values = needs.map((n) => visit(n, [...stack, id]));
-    visiting.delete(id);
-    const value = values.length ? Math.max(...values) + 1 : 0;
-    depth.set(id, value);
-    return value;
-  };
-  parts.forEach((p) => visit(p.id, []));
-  const columns = new Map();
-  for (const part of parts) {
-    const d = depth.get(part.id) || 0;
-    const list = columns.get(d) || [];
-    list.push(part);
-    columns.set(d, list);
-  }
-  const cardW = 230;
-  const cardH = 96;
-  const gapX = 96;
-  const gapY = 24;
-  const pad = 28;
-  const positions = new Map();
-  let maxRows = 0;
-  for (const [d, list] of [...columns.entries()].sort(([a], [b]) => a - b)) {
-    maxRows = Math.max(maxRows, list.length);
-    list.forEach((part, index) => {
-      positions.set(part.id, { x: pad + d * (cardW + gapX), y: pad + index * (cardH + gapY) });
-    });
-  }
-  const edges = [];
-  for (const part of parts) {
-    for (const need of part.needs || []) {
-      if (!positions.has(need)) continue;
-      const from = positions.get(need);
-      const to = positions.get(part.id);
-      edges.push({ from, to, key: `${need}->${part.id}` });
-    }
-  }
-  const width = pad * 2 + Math.max(0, columns.size - 1) * (cardW + gapX) + cardW;
-  const height = pad * 2 + Math.max(1, maxRows) * (cardH + gapY) - gapY;
-  return { parts, positions, edges, width, height, columns, cycle, cardW, cardH };
-}
-
-function landingPath(part) {
-  if (part.kind === 'skill') return `.packhub/skills/${part.id}`;
-  if (part.kind === 'command') return `.packhub/commands/${part.id}`;
-  if (part.kind === 'doc') return `.packhub/docs/${part.id}.md`;
-  if (part.kind === 'config') return `.packhub/config/${part.id}`;
-  return `.packhub/${part.kind}/${part.id}`;
-}
-
-function triggerOf(part) {
-  return String(part.description || (part.commands && part.commands[0] && part.commands[0].usage) || '').trim();
-}
-
-function bandOf(part) {
-  if (part.kind === 'skill' || part.kind === 'command' || part.kind === 'mcp') return 'call';
-  return 'supply';
-}
-
-function nodeHtml(part, outgoing) {
-  const needs = (part.needs || []).filter((id) => partOf(id));
-  const consumers = S.parts.filter((p) => (p.needs || []).includes(part.id)).map((p) => p.id);
-  const broken = (part.needs || []).filter((id) => !partOf(id));
-  const trigger = triggerOf(part);
-  return `<div class="node" role="button" tabindex="0" data-node-part="${esc(part.id)}">
-    <span class="node-role">${esc(ROLE[part.kind] || part.kind)}${part.optional ? ' · 可选' : ''}</span>
-    <span class="node-id">${esc(part.id)}</span>
-    <span class="node-trigger ${trigger ? '' : 'empty'}">${esc(trigger || '没有触发句')}</span>
-    <span class="node-ports">
-      <span class="port-in">${needs.length ? needs.map((id) => `<i>${esc(id)}</i>`).join('') : '<i class="muted">无入</i>'}${broken.map((id) => `<i class="broken">${esc(id)}</i>`).join('')}</span>
-      <span class="port-out">${consumers.length ? consumers.map((id) => `<i>${esc(id)}</i>`).join('') : '空缰绳'}</span>
-    </span>
-    <span class="node-foot mono">${esc(landingPath(part))}</span>
-    <span class="node-actions"><button type="button" data-node-open="${esc(part.id)}">编辑</button><button type="button" class="danger" data-node-ask-remove="${esc(part.id)}">移除</button></span>
-  </div>`;
-}
-
-function assemblyView() {
-  const graph = packGraph();
-  const outgoing = new Map();
-  for (const part of S.parts) for (const need of part.needs || []) outgoing.set(need, (outgoing.get(need) || 0) + 1);
-  const evidence = [
-    S.evidence && S.evidence.trial,
-    !!S.built,
-    S.evidence && S.evidence.check,
-    S.evidence && S.evidence.published,
-  ];
-  const selected = S.selectedPart ? partOf(S.selectedPart) : null;
-  const runway = S.runway;
-  return `<div class="assembly">
-    <div class="object-bar">
-      <div class="obj-main"><h1 data-edit-title tabindex="0" role="button">${esc(S.pack.title || S.pack.name)}</h1><span class="obj-about" data-edit-about tabindex="0" role="button">${esc(S.pack.about || '还没有一句话说明')}</span></div>
-      <div class="obj-meta">
-        <button class="ver-chip" type="button" data-versions>v${esc(S.pack.version)} ⌄</button>
-        <span class="evidence" title="证据阶梯">${evidence.map((on) => `<i class="${on ? 'on' : ''}"></i>`).join('')}</span>
-        <span class="obj-name mono">${esc(S.pack.name)}</span>
-        <button class="btn btn-primary btn-small" type="button" data-publish>发布</button>
-      </div>
-    </div>
-    <div class="assembly-flow">
-      <aside class="flow-entry">
-        <header>入口 <span>安装后写进 AGENTS.md</span></header>
-        <div class="node entry-node"><span class="node-role">托管块</span><span class="node-id">AGENTS.md</span><span class="node-trigger">${esc(S.pack.about || '写一句话，agent 睁开眼先读到它')}</span><span class="node-foot mono">.packhub/AGENTS.md</span></div>
-        <p class="flow-note">提供方在左，索取方在右；同时被依赖又依赖别人的资源落在中间。</p>
-      </aside>
-      <div class="flow-scroll">
-        ${graph.parts.length ? `<div class="flow-canvas" style="width:${graph.width}px;height:${graph.height}px">
-          <svg class="edge-layer" data-edge-layer></svg>
-          ${graph.parts.map((part) => {
-            const pos = graph.positions.get(part.id);
-            return `<div class="flow-slot" style="left:${pos.x}px;top:${pos.y}px">${nodeHtml(part, outgoing.get(part.id) || 0)}</div>`;
-          }).join('')}
-        </div>` : '<div class="flow-empty">还没有资源。从左侧「导入资源」添加第一个。</div>'}
-      </div>
-    </div>
-    <div class="runway ${S.runwayOpen ? 'open' : ''}">
-      <div class="runway-bar">
-        <button class="runway-toggle" type="button" data-runway-toggle>${S.runwayOpen ? '收起跑道' : '跑道'}</button>
-        <div class="runway-actions"><button type="button" data-run="walk">走一遍</button><button type="button" data-run="build">装一次</button><button type="button" data-run="check">验一次</button></div>
-        <span class="runway-note">${runway ? esc(runway.title) : '演练不写盘 · 构建才写世界'}</span>
-      </div>
-      ${S.runwayOpen && runway ? `<div class="runway-panel">${runway.lines.map((line) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
-    </div>
-    ${selected ? `<aside class="inspector">
-      <button class="insp-close" type="button" data-insp-close>×</button>
-      <div class="insp-role">${esc(ROLE[selected.kind] || selected.kind)}</div>
-      <h2>${esc(selected.id)}</h2>
-      <p class="insp-trigger">${esc(triggerOf(selected) || '没有触发句')}</p>
-      <div class="insp-block"><h3>需要</h3>
-        <div class="need-list">${(selected.needs || []).length ? (selected.needs || []).map((id) => `<span class="need-chip">${esc(id)}<button type="button" data-need-remove="${esc(id)}" aria-label="删除">×</button></span>`).join('') : '<span class="muted">不依赖其他资源</span>'}</div>
-        <select class="input" data-need-add><option value="">加一个依赖…</option>${S.parts.filter((p) => p.id !== selected.id && !(selected.needs || []).includes(p.id)).map((p) => `<option value="${esc(p.id)}">${esc(p.id)}</option>`).join('')}</select>
-      </div>
-      <div class="insp-block"><h3>文件</h3>${(selected.files || []).map((f) => `<button class="insp-file" type="button" data-insp-file="${esc(f)}">${esc(f)}</button>`).join('') || '<span class="muted">没有文件</span>'}</div>
-      <div class="insp-block"><h3>落地</h3><div class="mono insp-path">${esc(landingPath(selected))}</div></div>
-      <button class="btn btn-ghost btn-small" type="button" data-insp-open>打开编辑</button>
-      <button class="insp-remove" type="button" data-insp-remove>从包中移除</button>
-    </aside>` : ''}
-    ${S.addDrawer ? addResourceDrawer() : ''}
-  </div>`;
-}
-
-function drawEdges() {
-  const layer = document.querySelector('[data-edge-layer]');
-  if (!layer) return;
-  const host = layer.parentElement;
-  const rect = host.getBoundingClientRect();
-  layer.setAttribute('width', String(rect.width));
-  layer.setAttribute('height', String(rect.height));
-  const nodes = new Map([...document.querySelectorAll('[data-node-part]')].map((el) => [el.dataset.nodePart, el.getBoundingClientRect()]));
-  let paths = '';
-  for (const part of S.parts) {
-    for (const need of part.needs || []) {
-      const a = nodes.get(need);
-      const b = nodes.get(part.id);
-      if (!a || !b) continue;
-      const x1 = a.right - rect.left;
-      const y1 = a.top + a.height / 2 - rect.top;
-      const x2 = b.left - rect.left;
-      const y2 = b.top + b.height / 2 - rect.top;
-      const mid = (x1 + x2) / 2;
-      paths += `<path d="M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}" class="edge" />`;
-    }
-  }
-  layer.innerHTML = `<defs><marker id="edge-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--ink-4)"></path></marker></defs>${paths}`;
-}
-
 async function runWay(kind) {
-  if (kind === 'walk') {
-    const order = trialOrder();
-    S.runway = {
-      title: `走一遍 · ${order.length} 步 · 演练不写盘`,
-      lines: order.map((id, i) => {
-        const part = partOf(id);
-        const needs = (part?.needs || []).filter((n) => partOf(n));
-        return `${i + 1}. ${id}${needs.length ? ` · 需要 ${needs.join('、')}` : ''}`;
-      }),
-    };
-    S.runwayOpen = true;
-    S.evidence = { ...S.evidence, trial: true };
-    render();
-    return;
-  }
   if (kind === 'build') {
     const { data } = await api('/api/build', { method: 'POST', body: '{}' });
     S.runway = {
@@ -1090,7 +857,6 @@ async function runWay(kind) {
         ? [`产物 ${data.artifact || ''}`, `版本 ${data.stamp?.version || ''}`]
         : (data.issues || []).map((i) => i.message),
     };
-    S.runwayOpen = true;
     await refresh();
     render();
     return;
@@ -1101,9 +867,28 @@ async function runWay(kind) {
       title: data.ok ? '验一次 · 通过' : '验一次 · 有问题',
       lines: data.ok ? ['所有宿主检查通过'] : (data.issues || []).map((i) => `${i.host || ''} ${i.message || ''}`),
     };
-    S.runwayOpen = true;
     S.evidence = { ...S.evidence, check: !!data.ok };
     render();
+  }
+}
+
+let busyTimer = null;
+async function runAction(btn, label, fn) {
+  if (S.busy) { toast(`正在${S.busy.label}，等它结束`, true); return; }
+  S.busy = { label, started: Date.now() };
+  if (busyTimer) clearInterval(busyTimer);
+  busyTimer = setInterval(() => {
+    const el = document.querySelector('[data-busy-elapsed]');
+    if (el && S.busy) el.textContent = `${Math.round((Date.now() - S.busy.started) / 1000)}s`;
+  }, 500);
+  if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+  renderCanvas();
+  try { return await fn(); }
+  finally {
+    if (busyTimer) { clearInterval(busyTimer); busyTimer = null; }
+    S.busy = null;
+    if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+    renderCanvas();
   }
 }
 
@@ -1111,20 +896,134 @@ const adjustExcluded = () => new Set((S.adjust.exclude || []).map((item) => item
 const patchesFor = (id) => (S.adjust.patch || []).filter((item) => item.part === id);
 const tuneFor = (id) => (S.adjust.tune || []).find((item) => item.part === id);
 
+const RESOURCE_KINDS = ['skill', 'doc', 'command', 'config', 'mcp'];
+
+function resourceFiltered() {
+  const q = String(S.resourceQuery || '').trim().toLowerCase();
+  const excluded = adjustExcluded();
+  return (S.parts || []).filter((part) => {
+    if (S.resourceKind !== 'all' && part.kind !== S.resourceKind) return false;
+    if (S.resourceFilter === 'excluded' && !excluded.has(part.id)) return false;
+    if (S.resourceFilter === 'patched' && !patchesFor(part.id).length) return false;
+    if (S.resourceFilter === 'tuned' && !tuneFor(part.id)) return false;
+    if (!q) return true;
+    return `${part.id} ${part.summary || ''} ${ROLE[part.kind] || part.kind}`.toLowerCase().includes(q);
+  });
+}
+
+function resourceRowHtml(part, excluded) {
+  const isExcluded = excluded.has(part.id);
+  const patches = patchesFor(part.id);
+  const tune = tuneFor(part.id);
+  const hasIssue = (S.issues || []).some((issue) => issue.partId === part.id);
+  return `<div class="pw-row${isExcluded ? ' is-excluded' : ''}${hasIssue ? ' has-error' : ''}${S.selectedPart === part.id ? ' is-selected' : ''}" data-select-part="${esc(part.id)}" tabindex="0" role="button" title="单击选中，双击打开资源">
+    <div class="pw-row-main">
+      <div class="pw-row-title"><span class="pw-dot ${hasIssue ? 'is-bad' : (isExcluded ? 'is-off' : 'is-ok')}" aria-hidden="true"></span><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
+      <div class="pw-row-note">${esc(part.summary || '没有说明')}</div>
+      ${hasIssue ? `<div class="pw-row-error">${esc((S.issues.find((issue) => issue.partId === part.id) || {}).message || '')}</div>` : ''}
+    </div>
+  </div>`;
+}
+
+function resourceListHtml() {
+  const excluded = adjustExcluded();
+  const list = resourceFiltered();
+  if (!list.length) {
+    return S.parts.length
+      ? '<div class="pw-empty">没有匹配的资源。<button class="pw-link" type="button" data-res-clear>清空筛选</button></div>'
+      : '<div class="pw-empty">还没有资源。<button class="pw-link" type="button" data-add-drawer>添加第一个</button></div>';
+  }
+  const active = Boolean(String(S.resourceQuery || '').trim() || S.resourceKind !== 'all' || S.resourceFilter);
+  if (!active) return list.map((part) => resourceRowHtml(part, excluded)).join('');
+  const groups = new Map();
+  for (const part of list) {
+    const key = part.kind || 'other';
+    const bucket = groups.get(key) || [];
+    bucket.push(part);
+    groups.set(key, bucket);
+  }
+  const order = [...RESOURCE_KINDS.filter((k) => groups.has(k)), ...[...groups.keys()].filter((k) => !RESOURCE_KINDS.includes(k))];
+  return order.map((k) => `<div class="pw-group"><div class="pw-group-head"><span>${esc(ROLE[k] || k)}</span><span>${groups.get(k).length}</span></div>${groups.get(k).map((part) => resourceRowHtml(part, excluded)).join('')}</div>`).join('');
+}
+
+function renderResourceList() {
+  const list = document.querySelector('#pw-resource-list');
+  if (!list) return;
+  list.innerHTML = resourceListHtml();
+  const count = document.querySelector('#pw-res-count');
+  if (count) {
+    const n = resourceFiltered().length;
+    count.textContent = n === S.parts.length ? `${S.parts.length} 个` : `${n} / ${S.parts.length}`;
+  }
+}
+
+function resourceToolsHtml() {
+  if ((S.parts || []).length <= 1) return '';
+  const chip = (id, label) => `<button class="pw-chip${S.resourceFilter === id ? ' is-on' : ''}" type="button" data-res-filter="${id}">${label}</button>`;
+  const kindOptions = ['all', ...RESOURCE_KINDS].map((k) => `<option value="${k}"${S.resourceKind === k ? ' selected' : ''}>${k === 'all' ? '全部类型' : (ROLE[k] || k)}</option>`).join('');
+  return `<div class="pw-tools">
+    <input id="resource-search" class="input pw-search" type="search" placeholder="搜资源 id / 说明（按 / 聚焦）" value="${esc(S.resourceQuery)}" />
+    <select id="resource-kind" class="input pw-kind-select">${kindOptions}</select>
+    <div class="pw-chips">${chip('excluded', '已排除')}${chip('patched', '有补丁')}${chip('tuned', '调参')}</div>
+  </div>`;
+}
+
+const AGENT_HOSTS = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes'];
+
+function refsFor(partId) {
+  const entry = (S.references || []).find((item) => item.part === partId);
+  return entry ? entry.refs : [];
+}
+
+function agentTabsHtml() {
+  const tab = (id, label) => `<button class="pw-tab${S.agentTab === id ? ' is-on' : ''}" type="button" data-agent-tab="${id}">${label}</button>`;
+  return `<div class="pw-tabs">${tab('instruction', '说明块')}${tab('skills', '技能')}${tab('files', '正文')}${tab('dest', '落点')}</div>`;
+}
+
+function agentHostHtml() {
+  const options = AGENT_HOSTS.map((host) => `<option value="${host}"${S.agentHost === host ? ' selected' : ''}>${host}</option>`).join('');
+  return `<select id="agent-host" class="input pw-kind-select" title="按哪个宿主算落点">${options}</select>`;
+}
+
+function agentBodyHtml() {
+  const data = S.preview || {};
+  if (S.agentTab === 'skills') {
+    const skills = data.skills || [];
+    if (!skills.length) return '<div class="pw-empty">这个包没有技能资源。</div>';
+    return `<div class="pw-agent-list">${skills.map((skill) => {
+      const refs = refsFor(skill.id);
+      return `<div class="pw-agent-item">
+        <div class="pw-agent-title"><strong>${esc(skill.name)}</strong><span class="pw-muted">${esc(skill.id)}</span><code>${esc(skill.path)}</code></div>
+        <p>${esc(skill.description || '没有 description：agent 不会知道什么时候用它')}</p>
+        ${refs.length ? `<div class="pw-refs">${refs.map((ref) => `<span class="pw-ref${ref.excluded ? ' is-excluded' : ''}" title="${ref.excluded ? '被排除，装了也不会生效' : '已装'}">${esc(ref.target)}<em>${esc(ROLE[ref.kind] || ref.kind)}</em></span>`).join('')}</div>` : ''}
+      </div>`;
+    }).join('')}</div>`;
+  }
+  if (S.agentTab === 'files') {
+    const files = data.files || [];
+    if (!files.length) return '<div class="pw-empty">没有会被写进宿主的正文。</div>';
+    return `<div class="pw-agent-files">${files.map((file) => `<details class="pw-agent-file"><summary><span>${esc(file.path)}</span><span class="pw-muted">${file.patched ? '补丁后' : '原文'}</span></summary><pre>${esc(String(file.text || '').slice(0, 8000))}</pre></details>`).join('')}</div>`;
+  }
+  if (S.agentTab === 'dest') {
+    const dests = data.destinations || [];
+    if (!dests.length) return '<div class="pw-empty">还没有落点。</div>';
+    const groups = new Map();
+    for (const dest of dests) {
+      const list = groups.get(dest.label) || [];
+      list.push(dest);
+      groups.set(dest.label, list);
+    }
+    return `<div class="pw-agent-list">${[...groups.entries()].map(([label, list]) => `<div class="pw-agent-item"><div class="pw-agent-title"><strong>${esc(label)}</strong><span class="pw-muted">${list.length} 处</span></div>${list.map((dest) => `<code>${esc(dest.path)}</code>`).join('')}</div>`).join('')}</div>`;
+  }
+  return `<pre class="pw-agent-pre">${esc(data.content || '还没有可预览的说明块。')}</pre>`;
+}
+
 function packSimpleView() {
   const state = S.dirty ? '有改动未构建' : (S.built ? `v${S.built.version} 已构建` : '未构建');
   const excluded = adjustExcluded();
-  const rows = S.parts.map((part) => {
-    const isExcluded = excluded.has(part.id);
-    const patches = patchesFor(part.id);
-    const tune = tuneFor(part.id);
-    return `<div class="pw-row${isExcluded ? ' is-excluded' : ''}${S.selectedPart === part.id ? ' is-selected' : ''}" data-select-part="${esc(part.id)}" tabindex="0" role="button" title="单击选中，双击打开资源">
-      <div class="pw-row-main">
-        <div class="pw-row-title"><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
-        <div class="pw-row-note">${esc(part.summary || '没有说明')}</div>
-      </div>
-    </div>`;
-  }).join('');
+  const rows = resourceListHtml();
+  const visibleCount = resourceFiltered().length;
+  const resCount = visibleCount === S.parts.length ? `${S.parts.length} 个` : `${visibleCount} / ${S.parts.length}`;
   const selected = partOf(S.selectedPart);
   const selectedPatches = selected ? patchesFor(selected.id) : [];
   const selectedTune = selected ? tuneFor(selected.id) : undefined;
@@ -1161,14 +1060,16 @@ function packSimpleView() {
         <button class="btn btn-ghost btn-small" type="button" data-publish>发布</button>
       </div>
     </header>
+    ${S.busy ? `<div class="pw-busy" role="status" aria-live="polite">正在${esc(S.busy.label)}… <span class="pw-muted" data-busy-elapsed>0s</span></div>` : ''}
     ${S.runway ? `<div class="pw-result"><strong>${esc(S.runway.title)}</strong>${S.runway.lines.map((line) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
     ${S.issues.length ? `<div class="pw-result is-error">${S.issues.map((issue) => `<div>${esc(issue.message || issue.code)}</div>`).join('')}<button class="pw-link" type="button" data-open-manifest>打开 pack.yaml</button></div>` : ''}
     <div class="pw-grid">
       <main class="pw-main">
         <section class="pw-panel">
-          <div class="pw-panel-head"><h2>资源</h2><span class="pw-muted">${S.parts.length} 个</span><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
+          <div class="pw-panel-head"><h2>资源</h2><span id="pw-res-count" class="pw-muted">${resCount}</span><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
           <div class="pw-legend">排除：不装，但留在包里 · 移除：从 pack.yaml 删掉，文件仍在磁盘</div>
-          ${rows ? `<div class="pw-resources">${rows}</div>` : '<div class="pw-empty">还没有资源。<button class="pw-link" type="button" data-add-drawer>添加第一个</button></div>'}
+          ${resourceToolsHtml()}
+          <div id="pw-resource-list" class="pw-resources">${rows}</div>
         </section>
         ${hasAdjust ? `<section class="pw-panel">
           <div class="pw-panel-head"><h2>调整</h2><span class="pw-muted">排除 ${(S.adjust.exclude || []).length} · 调参 ${(S.adjust.tune || []).length} · 补丁 ${(S.adjust.patch || []).length}</span></div>
@@ -1182,8 +1083,9 @@ function packSimpleView() {
       <textarea id="author-notes" class="pw-textarea pw-notes-text" data-author-notes spellcheck="false" placeholder="写给自己：为什么选它、踩过什么坑、下次注意什么">${esc(S.authorNotes || '')}</textarea>
     </section>
     <section class="pw-panel pw-agent">
-      <div class="pw-panel-head"><h2>Agent 视角</h2><span class="pw-muted">装完后 AGENTS.md 里的内容</span></div>
-      <pre class="pw-agent-pre">${esc(S.preview.content || '还没有可预览的说明块。')}</pre>
+      <div class="pw-panel-head"><h2>成品视角</h2><span class="pw-muted">装完后 agent 读到的内容 · 落点按宿主算</span>${agentHostHtml()}</div>
+      ${agentTabsHtml()}
+      <div class="pw-agent-body">${agentBodyHtml()}</div>
     </section>
     ${S.addDrawer ? addResourceDrawer() : ''}
   </div>`;
@@ -1456,6 +1358,7 @@ function render() {
   document.body.classList.toggle('home-mode', (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) && !S.open);
   document.body.classList.toggle('resource-mode', S.page === 'resource' && !S.open);
   document.body.classList.toggle('pack-mode', S.page === 'edit' && (!S.open || S.open.type === 'part'));
+  document.title = S.page === 'edit' && S.pack ? `${S.pack.title || S.pack.name} · PackHub` : 'PackHub';
   const badge = document.querySelector('[data-open-count]');
   if (badge) badge.textContent = S.opened.length ? String(S.opened.length) : '';
   renderTree();
@@ -1487,6 +1390,11 @@ async function refresh(notice) {
   S.built = data.built;
   S.dirty = !!data.dirty;
   S.preview = data.preview || { content: '', files: [] };
+  S.references = data.references || [];
+  if (S.agentHost !== 'dsh') {
+    const p = await api(`/api/preview?host=${encodeURIComponent(S.agentHost)}`);
+    if (p.data && p.data.ok) S.preview = p.data;
+  }
   const notes = await api('/api/author-notes');
   S.authorNotes = notes.data?.text || '';
   const seenIssues = new Set();
@@ -1542,10 +1450,8 @@ async function openPartFile(id, path) {
     S.origin = origin;
     S.text = text;
     S.draft = null;
-    try {
-      const savedDraft = localStorage.getItem(draftKey());
-      if (savedDraft !== null) { S.draft = savedDraft; toast('已恢复未保存的草稿'); }
-    } catch { /* 忽略 */ }
+    const savedDraft = (() => { try { return localStorage.getItem(draftKey()); } catch { return null; } })();
+    if (savedDraft !== null) { S.draft = savedDraft; toast(`已恢复草稿：${editingPath()}${draftStamp()}`); }
     const next = S.draft !== null ? S.draft : frontmatter(text).body;
     S.suppressChange = true;
     cm.setValue(next);
@@ -1575,10 +1481,8 @@ async function openPartFile(id, path) {
   S.compareOn = false;
   S.peek = '';
   S.activeFile = key;
-  try {
-    const savedDraft = localStorage.getItem(draftKey());
-    if (savedDraft !== null) { S.draft = savedDraft; toast('已恢复未保存的草稿'); }
-  } catch { /* 忽略 */ }
+  const savedDraft = (() => { try { return localStorage.getItem(draftKey()); } catch { return null; } })();
+  if (savedDraft !== null) { S.draft = savedDraft; toast(`已恢复草稿：${editingPath()}${draftStamp()}`); }
   S.origin = origin;
   S.text = text;
   S.lastFile = { type: 'part', id, activeFile: key };
@@ -1692,7 +1596,7 @@ result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ pat
   } catch (err) {
     S.saveFailed = true;
     S.saveError = (err && err.message) || '保存失败';
-    try { localStorage.setItem(draftKey(), body); } catch { /* 私密模式就不存 */ }
+    try { localStorage.setItem(draftKey(), body); markDraft(); } catch { /* 私密模式就不存 */ }
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
     toast(S.saveError, true);
     render();
@@ -1703,7 +1607,7 @@ result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ pat
     const message = result.data.issues?.[0]?.message || '保存失败';
     S.saveFailed = true;
     S.saveError = message;
-    try { localStorage.setItem(draftKey(), body); } catch { /* 私密模式就不存 */ }
+    try { localStorage.setItem(draftKey(), body); markDraft(); } catch { /* 私密模式就不存 */ }
     if (savedEl) { savedEl.textContent = '保存失败'; savedEl.classList.add('failed'); }
     toast(message, true);
     render();
@@ -1713,7 +1617,7 @@ result = await api('/api/fs/write', { method: 'POST', body: JSON.stringify({ pat
   if (current !== target) return true; // 已经切到别的文件，不把旧内容写进新状态
   S.text = full;
   if (S.draft === body) S.draft = null;
-  try { localStorage.removeItem(draftKey()); } catch { /* 忽略 */ }
+  try { localStorage.removeItem(draftKey()); localStorage.removeItem(draftAtKey()); } catch { /* 忽略 */ }
   // 本地同步：不刷新整页也能在切文件/切回来时看到刚存的内容。
   if (S.open.type === 'part') {
     const part = partOf(S.open.id);
@@ -1788,6 +1692,7 @@ async function shipPopover(anchor) {
     <div class="field"><span>可见性</span><select class="input" id="ship-visibility">
       ${['public', 'unlisted', 'internal', 'private'].map((v) => `<option value="${v}" ${S.pack.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}
     </select></div>
+    <div class="field"><span>发布到（registry 目录）</span><input class="input" id="ship-registry" value="${esc((() => { try { return localStorage.getItem('packhub-ship-registry') || 'tmp/workbench-registry'; } catch { return 'tmp/workbench-registry'; } })())}" /></div>
     <details class="ship-more"><summary>发布信息（可选）</summary>
       <div class="field"><span>许可证</span><input class="input" id="ship-license" value="${esc(S.pack.license ?? '')}" /></div>
       <div class="field"><span>主页</span><input class="input" id="ship-homepage" value="${esc(S.pack.homepage ?? '')}" /></div>
@@ -1939,23 +1844,6 @@ document.addEventListener('click', async (event) => {
     await refresh(next === 'overlay' ? '改为叠加修改' : '改为直接修改');
     return;
   }
-  const removeNeed = event.target.closest('[data-remove-need]');
-  if (removeNeed) {
-    const part = partOf(S.open.id);
-    const needs = (part.needs || []).filter((id) => id !== removeNeed.dataset.removeNeed);
-    const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: part.id, needs }) });
-    await refresh(data.ok ? '已断开' : '断开失败');
-    return;
-  }
-  if (event.target.closest('[data-add-need]')) {
-    const pick = $('#need-pick');
-    if (!pick || !pick.value) return;
-    const part = partOf(S.open.id);
-    const needs = [...(part.needs || []), pick.value];
-    const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: part.id, needs }) });
-    await refresh(data.ok ? '已连接' : '连接失败');
-    return;
-  }
   if (event.target.closest('[data-edit-title]')) { metaPopover('title', event.target.closest('[data-edit-title]')); return; }
   if (event.target.closest('[data-edit-about]')) { metaPopover('about', event.target.closest('[data-edit-about]')); return; }
   if (event.target.closest('[data-meta-go]')) {
@@ -2072,7 +1960,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-back]')) { await leaveEditor(); return; }
   if (event.target.closest('[data-retry]')) { await saveOpen(true); return; }
   if (event.target.closest('[data-discard]')) {
-    try { localStorage.removeItem(draftKey()); } catch { /* 忽略 */ }
+    try { localStorage.removeItem(draftKey()); localStorage.removeItem(draftAtKey()); } catch { /* 忽略 */ }
     destroyEditor();
     S.open = null;
     S.draft = null;
@@ -2086,24 +1974,28 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   if (event.target.closest('[data-ship]')) { shipPopover(event.target.closest('[data-ship]')); return; }
   if (event.target.closest('[data-ship-go]')) {
+    const btn = event.target.closest('[data-ship-go]');
     const version = ($('#ship-version').value || '').trim();
     const visibility = $('#ship-visibility').value;
     const license = ($('#ship-license').value || '').trim();
     const homepage = ($('#ship-homepage').value || '').trim();
     const keywords = ($('#ship-keywords').value || '').split(',').map((k) => k.trim()).filter(Boolean);
-    const registry = 'tmp/workbench-registry';
+    const registry = ($('#ship-registry').value || 'tmp/workbench-registry').trim();
+    try { localStorage.setItem('packhub-ship-registry', registry); } catch { /* 忽略 */ }
     if (!version) return toast('版本不能空', true);
-    const meta = await api('/api/meta', { method: 'POST', body: JSON.stringify({ version, visibility, license, homepage, keywords }) });
-    if (!(meta.status === 200 && meta.data.ok)) { toast(meta.data.issues?.[0]?.message || '发布信息保存失败', true); return; }
-    const built = await api('/api/build', { method: 'POST', body: '{}' });
-    if (!(built.status === 200 && built.data.ok)) { toast(built.data.issues?.[0]?.message || '构建失败', true); return; }
-    S.dirty = false;
-    const { data } = await api('/api/ship', { method: 'POST', body: JSON.stringify({ registry }) });
-    const install = data.index && data.index.install ? ` · ${data.index.install}` : '';
-    const recordError = data.record && data.record.error ? ` · 版本记录失败：${data.record.error}` : '';
-    if (data.ok) closePopover();
-    await refresh(data.ok ? `已发布 v${version}${install}${recordError}` : (data.issues?.[0]?.message || '发布失败'));
-       return;
+    await runAction(btn, '发布', async () => {
+      const meta = await api('/api/meta', { method: 'POST', body: JSON.stringify({ version, visibility, license, homepage, keywords }) });
+      if (!(meta.status === 200 && meta.data.ok)) { toast(meta.data.issues?.[0]?.message || '发布信息保存失败', true); return; }
+      const built = await api('/api/build', { method: 'POST', body: '{}' });
+      if (!(built.status === 200 && built.data.ok)) { toast(built.data.issues?.[0]?.message || '构建失败', true); return; }
+      S.dirty = false;
+      const { data } = await api('/api/ship', { method: 'POST', body: JSON.stringify({ registry }) });
+      const install = data.index && data.index.install ? ` · ${data.index.install}` : '';
+      const recordError = data.record && data.record.error ? ` · 版本记录失败：${data.record.error}` : '';
+      if (data.ok) closePopover();
+      await refresh(data.ok ? `已发布 v${version}${install}${recordError}` : (data.issues?.[0]?.message || '发布失败'));
+    });
+    return;
   }
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
@@ -2298,34 +2190,17 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">从包里删掉这一条，pack.yaml 里不再有它；文件留在磁盘上。只是不想装的话，用「排除」。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, resRemove);
     return;
   }
-  if (event.target.closest('[data-simple-build]')) { await runWay('build'); return; }
-  if (event.target.closest('[data-simple-check]')) { await runWay('check'); return; }
-  const nodeMore = event.target.closest('[data-node-more]');
-  if (nodeMore) {
-    const id = nodeMore.dataset.nodeMore;
-    openPopover(`<div class="node-menu"><button type="button" data-node-open="${esc(id)}">打开编辑</button><button class="danger" type="button" data-node-ask-remove="${esc(id)}">从包中移除</button></div>`, nodeMore);
+  if (event.target.closest('[data-simple-build]')) {
+    const btn = event.target.closest('[data-simple-build]');
+    await runAction(btn, '构建', () => runWay('build'));
     return;
   }
-  const nodeOpen = event.target.closest('[data-node-open]');
-  if (nodeOpen) { await openPart(nodeOpen.dataset.nodeOpen); return; }
-  const nodeAsk = event.target.closest('[data-node-ask-remove]');
-  if (nodeAsk) {
-    const id = nodeAsk.dataset.nodeAskRemove;
-    openPopover(`<h3>从包中移除 ${esc(id)}？</h3><div class="attr-hint">从包里删掉这一条，pack.yaml 里不再有它；文件留在磁盘上。只是不想装的话，用「排除」。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-insp-remove-go="${esc(id)}">移除</button></div>`, nodeAsk);
+  if (event.target.closest('[data-simple-check]')) {
+    const btn = event.target.closest('[data-simple-check]');
+    await runAction(btn, '检查', () => runWay('check'));
     return;
   }
-  const nodeEl = event.target.closest('[data-node-part]');
-  if (nodeEl) { S.selectedPart = nodeEl.dataset.nodePart; render(); return; }
   if (event.target.closest('[data-insp-close]')) { S.selectedPart = ''; render(); return; }
-  const needRemove = event.target.closest('[data-need-remove]');
-  if (needRemove && S.selectedPart) {
-    const part = partOf(S.selectedPart);
-    const needs = (part?.needs || []).filter((n) => n !== needRemove.dataset.needRemove);
-    const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: S.selectedPart, needs, mode: 'set' }) });
-    await refresh(data.ok ? '已断开' : (data.issues?.[0]?.message || '断开失败'));
-    render();
-    return;
-  }
   const inspFile = event.target.closest('[data-insp-file]');
   if (inspFile && S.selectedPart) { await openPartFile(S.selectedPart, inspFile.dataset.inspFile); return; }
   if (event.target.closest('[data-insp-open]') && S.selectedPart) { await openPart(S.selectedPart); return; }
@@ -2343,11 +2218,27 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     render();
     return;
   }
-  if (event.target.closest('[data-runway-toggle]')) { S.runwayOpen = !S.runwayOpen; render(); return; }
-  const runBtn = event.target.closest('[data-run]');
-  if (runBtn) { await runWay(runBtn.dataset.run); return; }
   const packViewBtn = event.target.closest('[data-pack-view]');
   if (packViewBtn) { S.packView = packViewBtn.dataset.packView; render(); return; }
+  const resChip = event.target.closest('[data-res-filter]');
+  if (resChip) {
+    S.resourceFilter = S.resourceFilter === resChip.dataset.resFilter ? '' : resChip.dataset.resFilter;
+    renderCanvas();
+    return;
+  }
+  const agentTab = event.target.closest('[data-agent-tab]');
+  if (agentTab) {
+    S.agentTab = agentTab.dataset.agentTab;
+    renderCanvas();
+    return;
+  }
+  if (event.target.closest('[data-res-clear]')) {
+    S.resourceQuery = '';
+    S.resourceKind = 'all';
+    S.resourceFilter = '';
+    renderCanvas();
+    return;
+  }
   if (event.target.closest('[data-add-drawer]')) { S.addDrawer = !S.addDrawer; render(); return; }
   if (event.target.closest('[data-drawer-close]')) { S.addDrawer = false; render(); return; }
   if (event.target.closest('[data-import-open]')) { S.addDrawer = false; render(); openImport(); return; }
@@ -2624,6 +2515,8 @@ document.addEventListener('click', () => hideTip(), true);
 document.addEventListener('scroll', () => { const tip = $('#tip'); if (tip) tip.hidden = true; }, true);
 
 document.addEventListener('input', (event) => {
+  if (S.composing || event.isComposing) return;
+  if (event.target.id === 'resource-search') { S.resourceQuery = event.target.value; renderResourceList(); return; }
   if (event.target.id === 'drawer-search') { S.drawerQuery = event.target.value; render(); document.querySelector('#drawer-search')?.focus(); return; }
   if (event.target.id === 'tree-filter') { S.filter = event.target.value; renderTree(); }
   if (event.target.id === 'import-search') {
@@ -2634,8 +2527,23 @@ document.addEventListener('input', (event) => {
   }
 });
 
+document.addEventListener('compositionstart', () => { S.composing = true; });
+document.addEventListener('compositionend', (event) => {
+  S.composing = false;
+  if (event.target.id === 'resource-search') { S.resourceQuery = event.target.value; renderResourceList(); }
+});
+
 document.addEventListener('change', async (event) => {
   const target = event.target;
+  if (target.id === 'resource-kind') { S.resourceKind = target.value; renderResourceList(); return; }
+  if (target.id === 'agent-host') {
+    S.agentHost = target.value;
+    try { localStorage.setItem('packhub-agent-host', S.agentHost); } catch { /* 忽略 */ }
+    const { data } = await api(`/api/preview?host=${encodeURIComponent(S.agentHost)}`);
+    if (data.ok) S.preview = data;
+    renderCanvas();
+    return;
+  }
   const pick = target.closest('[data-lib-select]');
   if (pick) {
     const key = pick.dataset.libSelect;
@@ -2656,15 +2564,6 @@ document.addEventListener('change', async (event) => {
     await refresh(data.ok ? '已保存能力摘要' : (data.issues?.[0]?.message || '保存失败'));
     return;
   }
-  const needAdd = target.closest('[data-need-add]');
-  if (needAdd && target.value && S.selectedPart) {
-    const part = partOf(S.selectedPart);
-    const needs = [...new Set([...(part?.needs || []), target.value])];
-    const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: S.selectedPart, needs, mode: 'set' }) });
-    await refresh(data.ok ? '已接上' : (data.issues?.[0]?.message || '接线失败'));
-    render();
-    return;
-  }
   const roleEl = target.closest('[data-part-role]');
   if (roleEl) {
     const { data } = await api('/api/part', { method: 'POST', body: JSON.stringify({ id: roleEl.dataset.partRole, role: roleEl.value }) });
@@ -2677,14 +2576,20 @@ document.addEventListener('change', async (event) => {
     await refresh(data.ok ? '已保存' : (data.issues?.[0]?.message || '保存失败'));
     return;
   }
-  if (target.id !== 'need-pick' || !target.value) return;
-  const part = partOf(S.open.id);
-  const needs = [...(part.needs || []), target.value];
-  const { data } = await api('/api/needs', { method: 'POST', body: JSON.stringify({ part: part.id, needs }) });
-  await refresh(data.ok ? '已连接' : '连接失败');
+});
+
+document.addEventListener('dblclick', async (event) => {
+  const row = event.target.closest('[data-select-part]');
+  if (!row) return;
+  event.preventDefault();
+  await openPart(row.dataset.selectPart);
 });
 
 document.addEventListener('keydown', async (event) => {
+  if (event.key === '/' && !S.open && S.page === 'edit' && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) {
+    const box = document.querySelector('#resource-search');
+    if (box) { event.preventDefault(); box.focus(); return; }
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
     event.preventDefault();
     await saveOpen(true);

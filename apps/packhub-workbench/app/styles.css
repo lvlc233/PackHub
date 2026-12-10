@@ -1,4 +1,4 @@
-﻿/* PackHub 工作台 · 设计系统 v3
+/* PackHub 工作台 · 设计系统 v3
  * 一个对象：包。包页是常驻画布；资源在包页里就地展开；关系面板只在需要时出现。
  * 颜色只做一件事：主行动=墨色，状态=绿点/绿字，选中=中性底，焦点=蓝环。
  */
@@ -36,6 +36,10 @@
   --s5: 24px;
   --s6: 32px;
   --s7: 48px;
+  --s8: 64px;
+
+  --line: var(--hairline-strong);
+  --accent-tint: color-mix(in srgb, var(--focus) 10%, transparent);
 
   --radius: 10px;
   --radius-sm: 6px;
@@ -108,7 +112,7 @@ a { color: inherit; }
 .searchline { display: flex; gap: var(--s2); padding: var(--s3) var(--s3) var(--s2); }
 .input { width: 100%; padding: 6px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--chrome-2); font-size: 13px; }
 .input::placeholder { color: var(--ink-3); }
-.input:focus { background: var(--raised); border-color: var(--hairline-strong); outline: none; }
+.input:focus { background: var(--raised); border-color: var(--hairline-strong); }
 
 .tree { flex: 1; min-height: 0; overflow: auto; padding: var(--s1) var(--s2) var(--s4); }
 .tree-node { position: relative; display: flex; align-items: center; gap: var(--s2); padding: 5px 8px; border-radius: 7px; cursor: pointer; color: var(--ink-2); font-size: 13px; user-select: none; }
@@ -1116,6 +1120,39 @@ body.pack-mode .canvas { padding: 0; overflow: auto; }
 .pw-link { border: 0; background: none; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; padding: 0; font-size: 12px; }
 .pw-link:hover { color: var(--ink); }
 .pw-resources { display: flex; flex-direction: column; }
+.pw-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--hairline); }
+.pw-search { flex: 1 1 200px; min-width: 140px; }
+.pw-kind-select { width: 118px; flex: 0 0 auto; }
+.pw-chips { display: flex; gap: 6px; }
+.pw-chip { border: 1px solid var(--hairline); background: var(--surface); color: var(--ink-3); border-radius: 999px; padding: 3px 10px; font-size: 12px; line-height: 1.4; cursor: pointer; }
+.pw-chip:hover { border-color: var(--hairline-strong); color: var(--ink-2); }
+.pw-chip.is-on { border-color: var(--ink); background: var(--select); color: var(--ink); }
+.pw-group-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px 4px; color: var(--ink-3); font-size: 11px; letter-spacing: .04em; }
+.pw-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-4); flex: 0 0 auto; display: inline-block; }
+.pw-dot.is-ok { background: var(--ok); }
+.pw-dot.is-off { background: var(--ink-4); }
+.pw-dot.is-bad { background: var(--danger); }
+.pw-row.has-error { background: color-mix(in srgb, var(--danger) 5%, var(--surface)); }
+.pw-row-error { margin-top: 4px; font-size: 12px; color: var(--danger); }
+.pw-busy { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--hairline); border-radius: var(--radius-sm); background: var(--surface); font-size: 12px; color: var(--ink-2); }
+.pw-tabs { display: flex; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--hairline); }
+.pw-tab { border: 0; background: none; padding: 6px 10px; font-size: 12px; color: var(--ink-3); cursor: pointer; border-bottom: 2px solid transparent; }
+.pw-tab:hover { color: var(--ink-2); }
+.pw-tab.is-on { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.pw-agent-body { padding: 12px 14px; }
+.pw-agent-list { display: flex; flex-direction: column; gap: 10px; }
+.pw-agent-item { padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--radius-sm); background: var(--surface); }
+.pw-agent-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pw-agent-title code { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.pw-agent-item p { margin: 6px 0 0; font-size: 12px; color: var(--ink-2); }
+.pw-agent-item code { display: block; margin-top: 4px; font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.pw-refs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.pw-ref { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--select); font-size: 11px; color: var(--ink-2); }
+.pw-ref em { font-style: normal; color: var(--ink-3); }
+.pw-ref.is-excluded { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
+.pw-agent-file { border: 1px solid var(--hairline); border-radius: var(--radius-sm); margin-bottom: 8px; background: var(--surface); }
+.pw-agent-file summary { cursor: pointer; padding: 8px 10px; display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 11px; }
+.pw-agent-file pre { margin: 0; padding: 10px; border-top: 1px solid var(--hairline); max-height: 420px; overflow: auto; font-size: 11px; }
 .pw-row {
   display: flex; align-items: flex-start; gap: 10px;
   padding: 12px 14px;
