@@ -102,6 +102,19 @@ result = await call('POST', '/api/ship', { registry });
 check('发版', result.status === 200 && result.data.ok, JSON.stringify(result.data.issues || []));
 check('索引有 install', !!(result.data.index && result.data.index.install));
 
+// 删除整合包：先看体量，再删目录；不在工作台里的路径必须拒绝
+result = await call('GET', `/api/packs/inspect?dir=${encodeURIComponent(packDir)}`);
+check('删除前 inspect 有内容', result.status === 200 && result.data.ok && result.data.pack.files > 0, JSON.stringify(result.data));
+result = await call('POST', '/api/packs/delete', { dir: join(work, 'never-opened') });
+check('拒绝删除没打开过的目录', result.status === 403, JSON.stringify(result.data));
+result = await call('POST', '/api/packs/delete', { dir: packDir });
+check('删除整合包', result.status === 200 && result.data.ok, JSON.stringify(result.data));
+check('包目录已删除', !existsSync(packDir));
+result = await call('GET', '/api/state');
+check('删除后 state 报缺', result.data.ok === false && result.data.code === 'pack-missing');
+result = await call('GET', '/api/packs');
+check('最近列表不再有它', !result.data.packs.some((p) => p.dir === packDir) && result.data.current === '');
+
 server.kill();
 rmSync(work, { recursive: true, force: true });
 if (failures.length) {

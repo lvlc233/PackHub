@@ -684,11 +684,16 @@ async function openPacksSheet() {
   sheet.hidden = false;
   document.querySelector('#sheet-panel').innerHTML = `<div class="packs-view">
     <div class="packs-head"><h2>切换包</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
-    <div class="pack-list">${packs.map((p) => `<button type="button" class="pack-row ${p.dir === data.current ? 'on' : ''}" data-pack-open="${esc(p.dir)}">
-      <span class="pack-title">${esc(p.title || p.name || '（读不到）')}</span>
-      <span class="pack-meta">${p.exists ? `v${esc(p.version || '?')} · ${esc(p.name || '')}` : '目录不存在或不是包'}</span>
-      <span class="pack-dir mono">${esc(p.dir)}</span>
-    </button>`).join('') || '<div class="attr-hint">还没有打开过包。</div>'}</div>
+    <div class="pack-list">${packs.map((p) => `<div class="pack-row-wrap">
+      <button type="button" class="pack-row ${p.dir === data.current ? 'on' : ''}" data-pack-open="${esc(p.dir)}">
+        <span class="pack-title">${esc(p.title || p.name || '（读不到）')}</span>
+        <span class="pack-meta">${p.exists ? `v${esc(p.version || '?')} · ${esc(p.name || '')}` : '目录不存在或不是包'}</span>
+        <span class="pack-dir mono">${esc(p.dir)}</span>
+      </button>
+      ${p.exists
+        ? `<button class="icon-btn pack-row-del" type="button" data-pack-delete="${esc(p.dir)}" title="删除这个整合包" aria-label="删除 ${esc(p.title || p.name || p.dir)}">×</button>`
+        : `<button class="icon-btn pack-row-del" type="button" data-pack-forget="${esc(p.dir)}" title="从最近列表移出" aria-label="从最近列表移出 ${esc(p.dir)}">×</button>`}
+    </div>`).join('') || '<div class="attr-hint">还没有打开过包。</div>'}</div>
     <div class="packs-foot">
       <div class="field"><span>打开目录</span><input class="input" id="pack-dir" aria-label="包目录" placeholder="C:\\…\\my-pack" /></div>
       <div class="row"><button class="btn btn-ghost" type="button" data-pack-open-dir>打开</button></div>
@@ -741,11 +746,14 @@ function homePage() {
     </div>
     <div class="home-recent">
       <div class="home-recent-head"><h2>最近</h2><span class="section-note">${recent.length} 个</span></div>
-      ${recent.length ? `<div class="home-grid">${recent.map((p) => `<button type="button" class="home-pack ${p.exists ? '' : 'missing'}" data-pack-open="${esc(p.dir)}">
-        <span class="home-pack-title">${esc(p.title || p.name || '（读不到）')}</span>
-        <span class="home-pack-meta">${p.exists ? `${esc(p.name || '')} · v${esc(p.version || '?')}` : '目录不存在或不是包'}</span>
-        <span class="home-pack-dir mono">${esc(p.dir)}</span>
-      </button>`).join('')}</div>` : '<div class="empty">还没有包。打开一个目录，或新建一个。</div>'}
+      ${recent.length ? `<div class="home-grid">${recent.map((p) => `<div class="home-pack-wrap">
+        <button type="button" class="home-pack ${p.exists ? '' : 'missing'}" data-pack-open="${esc(p.dir)}">
+          <span class="home-pack-title">${esc(p.title || p.name || '（读不到）')}</span>
+          <span class="home-pack-meta">${p.exists ? `${esc(p.name || '')} · v${esc(p.version || '?')}` : '目录不存在或不是包'}</span>
+          <span class="home-pack-dir mono">${esc(p.dir)}</span>
+        </button>
+        <button class="icon-btn home-pack-del" type="button" data-pack-delete="${esc(p.dir)}" title="删除这个整合包" aria-label="删除 ${esc(p.title || p.name || p.dir)}">×</button>
+      </div>`).join('')}</div>` : '<div class="empty">还没有包。打开一个目录，或新建一个。</div>'}
     </div>
   </div>`;
 }
@@ -992,6 +1000,7 @@ function packSimpleView() {
         <button class="btn btn-primary btn-small" type="button" data-simple-build>构建</button>
         <button class="btn btn-ghost btn-small" type="button" data-simple-check>检查</button>
         <button class="btn btn-ghost btn-small" type="button" data-publish>发布</button>
+        <button class="icon-btn pw-more" type="button" data-pack-more="${esc(S.pack.dir || '')}" aria-label="更多操作" title="更多操作">⋯</button>
       </div>
     </header>
     ${S.busy ? `<div class="pw-busy" role="status" aria-live="polite">正在${esc(S.busy.label)}… <span class="pw-muted" data-busy-elapsed>0s</span></div>` : ''}
@@ -1258,14 +1267,13 @@ function mountResourceCode() {
 }
 
 function render() {
-  if (!S.pack) return;
+  if (!S.pack && S.page !== 'home') return;
   hideTip();
   document.body.classList.toggle('editing-mode', !!S.open);
   document.body.classList.toggle('home-mode', (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) && !S.open);
   document.body.classList.toggle('resource-mode', S.page === 'resource' && !S.open);
   document.body.classList.toggle('pack-mode', S.page === 'edit' && (!S.open || S.open.type === 'part'));
-  document.title = S.page === 'edit' && S.pack ? `${S.pack.title || S.pack.name} · PackHub` : 'PackHub';
-  const badge = document.querySelector('[data-open-count]');
+  document.title = S.page === 'edit' && S.pack ? `${S.pack.title || S.pack.name} · PackHub` : 'PackHub';  const badge = document.querySelector('[data-open-count]');
   if (badge) badge.textContent = S.opened.length ? String(S.opened.length) : '';
   renderTree();
   renderRemotes();
@@ -1285,7 +1293,16 @@ async function refresh(notice) {
   const packs = await api('/api/packs');
   S.packs = (packs.data && packs.data.packs) || [];
   S.libraryError = !(library.data && library.data.ok);
-  if (!data.ok) { toast('读不到包', true); return; }
+  if (!data.ok) {
+    S.pack = null;
+    S.parts = [];
+    S.selectedPart = '';
+    S.open = null;
+    S.page = 'home';
+    render();
+    toast((data.issues && data.issues[0] && data.issues[0].message) || '读不到包', true);
+    return;
+  }
   S.pack = data.pack;
   S.nodes = data.nodes || [];
   S.remotes = data.remotes || [];
@@ -1613,6 +1630,44 @@ function newFilePopover(kind, anchor) {
   setTimeout(() => $('#new-path')?.focus(), 30);
 }
 
+/* ---------- 删除整合包 ---------- */
+function bytesLabel(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '0 B';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+/** 包没了，浏览器里它留下的草稿也一起清掉，不然重新建同名包会「恢复」到旧内容。 */
+function clearDrafts(packName) {
+  if (!packName) return;
+  try {
+    const prefix = `packhub-draft:${packName}:`;
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefix)) localStorage.removeItem(key);
+    }
+  } catch { /* 私密模式就不清 */ }
+}
+
+async function askDeletePack(dir, anchor) {
+  if (!dir) { toast('读不到这个包的目录', true); return; }
+  const { data } = await api(`/api/packs/inspect?dir=${encodeURIComponent(dir)}`);
+  if (!data.ok) { toast((data.issues && data.issues[0] && data.issues[0].message) || '读不到这个包', true); return; }
+  const pack = data.pack;
+  openPopover(`<h3>删除「${esc(pack.title || pack.name || '这个包')}」？</h3>
+    <div class="delete-facts">
+      <div><span>目录</span><code>${esc(pack.dir)}</code></div>
+      <div><span>内容</span>${pack.resources} 个资源 · ${pack.files} 个文件 · ${bytesLabel(pack.bytes)}</div>
+      <div><span>产物</span>${pack.built ? 'build/ 与 .phub 会一起删除' : '还没有构建产物'}</div>
+    </div>
+    <p class="attr-hint">整个目录会被删除，不进回收站。registry 里已经发布的版本不受影响。</p>
+    <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-danger" type="button" data-pack-delete-go="${esc(pack.dir)}" data-pack-delete-name="${esc(pack.name || '')}">删除</button></div>`, anchor);
+  setTimeout(() => document.querySelector('#popover [data-popover-close]')?.focus(), 30);
+}
+
 /* ---------- 事件 ---------- */
 document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
@@ -1885,6 +1940,59 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
   if (event.target.closest('[data-packs]')) { await openPacksSheet(); return; }
   if (event.target.closest('[data-metrics]')) { openMetricsSheet(); return; }
+
+  const packForget = event.target.closest('[data-pack-forget]');
+  if (packForget) {
+    await api('/api/packs/forget', { method: 'POST', body: JSON.stringify({ dir: packForget.dataset.packForget }) });
+    const packs = await api('/api/packs');
+    S.packs = (packs.data && packs.data.packs) || [];
+    if (S.sheetOpen) await openPacksSheet(); else render();
+    return;
+  }
+  const packMore = event.target.closest('[data-pack-more]');
+  if (packMore) {
+    openPopover(`<h3>这个包</h3><div class="menu-list"><button class="menu-item is-danger" type="button" data-pack-delete="${esc(packMore.dataset.packMore)}">删除这个整合包…</button></div>`, packMore);
+    return;
+  }
+  const packDelete = event.target.closest('[data-pack-delete]');
+  if (packDelete) {
+    // 从「⋯」菜单点进删除时，菜单会被关掉；确认框改挂在仍然存在的「⋯」按钮上
+    const fromPopover = packDelete.closest('#popover');
+    const anchor = fromPopover ? (document.querySelector('[data-pack-more]') || fromPopover) : packDelete;
+    closePopover();
+    await askDeletePack(packDelete.dataset.packDelete, anchor);
+    return;
+  }
+  const packDeleteGo = event.target.closest('[data-pack-delete-go]');
+  if (packDeleteGo) {
+    if (packDeleteGo.disabled) return;
+    packDeleteGo.disabled = true;
+    const dir = packDeleteGo.dataset.packDeleteGo;
+    const name = packDeleteGo.dataset.packDeleteName || '';
+    const { data } = await api('/api/packs/delete', { method: 'POST', body: JSON.stringify({ dir }) });
+    if (!data.ok) {
+      packDeleteGo.disabled = false;
+      toast((data.issues && data.issues[0] && data.issues[0].message) || '删除失败', true);
+      return;
+    }
+    closePopover();
+    if (S.sheetOpen) closeImport();
+    clearDrafts(name);
+    const packs = await api('/api/packs');
+    S.packs = (packs.data && packs.data.packs) || [];
+    if (S.pack && S.pack.name === name) {
+      S.pack = null;
+      S.open = null;
+      S.parts = [];
+      S.selectedPart = '';
+      S.page = 'home';
+      if (location.hash === '#/' || !location.hash) render(); else location.hash = '#/';
+    } else {
+      render();
+    }
+    toast(`已删除「${name || dir}」`);
+    return;
+  }
   const packRow = event.target.closest('[data-pack-open]');
   if (packRow) {
     const { data } = await api('/api/packs/open', { method: 'POST', body: JSON.stringify({ dir: packRow.dataset.packOpen }) });

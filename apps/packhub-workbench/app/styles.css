@@ -105,6 +105,30 @@ a { color: inherit; }
   outline: 2px solid var(--focus); outline-offset: 2px;
 }
 .btn:disabled { opacity: .38; cursor: default; }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover { background: color-mix(in srgb, var(--danger) 86%, #000); }
+.btn-danger:disabled { opacity: .5; }
+
+/* 删除整合包 */
+.home-pack-wrap { position: relative; }
+.home-pack-wrap .home-pack { width: 100%; }
+.home-pack-del { position: absolute; top: 6px; right: 6px; opacity: 0; background: var(--raised); border: 1px solid var(--hairline); }
+.home-pack-wrap:hover .home-pack-del,
+.home-pack-del:focus-visible { opacity: 1; }
+.pack-row-wrap { position: relative; }
+.pack-row-wrap .pack-row { width: 100%; }
+.pack-row-del { position: absolute; top: 4px; right: 4px; opacity: 0; background: var(--raised); border: 1px solid var(--hairline); }
+.pack-row-wrap:hover .pack-row-del,
+.pack-row-del:focus-visible { opacity: 1; }
+.pw-more { margin-left: 2px; }
+.menu-list { display: grid; gap: 2px; }
+.menu-item { appearance: none; border: 0; background: transparent; text-align: left; font: inherit; font-size: 13px; color: var(--ink); padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+.menu-item:hover { background: var(--chrome-2); }
+.menu-item.is-danger { color: var(--danger); }
+.delete-facts { display: grid; gap: 6px; font-size: 12px; color: var(--ink-3); }
+.delete-facts > div { display: flex; gap: 8px; }
+.delete-facts span { flex: 0 0 34px; }
+.delete-facts code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); font-size: 11px; }
 
 /* 侧栏 */
 .sidebar { grid-area: side; background: var(--chrome); border-right: 1px solid var(--hairline); display: flex; flex-direction: column; min-height: 0; }

@@ -60,6 +60,28 @@ function packInfo(dir: string): { dir: string; exists: boolean; name?: string; t
   } catch { return { dir, exists: false }; }
 }
 
+/** 工作台只允许操作自己打开过的包：当前包，或最近列表里的目录。 */
+function deletablePack(dir: string): boolean {
+  const target = resolve(dir);
+  return target === packDir || readRecents().includes(target);
+}
+
+/** 删除前给人看的体量：整个目录里有多少文件、多少字节。 */
+function dirStats(dir: string): { files: number; bytes: number } {
+  let files = 0;
+  let bytes = 0;
+  const walk = (current: string): void => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      const abs = join(current, entry.name);
+      if (entry.isDirectory()) { walk(abs); continue; }
+      try { files += 1; bytes += statSync(abs).size; } catch { /* 扫描期间消失的文件不计 */ }
+    }
+  };
+  try { walk(dir); } catch { /* 读不动的目录按已统计的算 */ }
+  return { files, bytes };
+}
+
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -562,6 +584,13 @@ function scanReferences(
 }
 
 function state() {
+  if (!existsSync(join(packDir, 'pack.yaml'))) {
+    return {
+      ok: false,
+      code: 'pack-missing',
+      issues: [{ code: 'pack-missing', severity: 'error', message: '包目录不在了：可能已被删除或移走' }],
+    };
+  }
   const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
   const intent = loaded.intent;
   const parts = (intent.parts ?? []).filter((part) => part && typeof part.from === 'string').map((part) => ({
@@ -611,6 +640,7 @@ function state() {
   return {
     ok: true,
     pack: {
+      dir: packDir,
       name: intent.pack.name, title: intent.pack.title ?? intent.pack.name,
       about: intent.about ?? intent.pack.description ?? '', visibility: intent.pack.visibility ?? 'private', version: intent.pack.version,
       license: intent.pack.license ?? '', homepage: intent.pack.homepage ?? '', keywords: intent.pack.keywords ?? [],
@@ -1024,8 +1054,58 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/api/packs' && req.method === 'GET') {
       const recents = readRecents();
-      const packs = [packDir, ...recents.filter((d) => d !== packDir)].map(packInfo);
-      json(res, 200, { ok: true, current: packDir, packs });
+      const currentExists = existsSync(join(packDir, 'pack.yaml'));
+      const packs = [...(currentExists ? [packDir] : []), ...recents.filter((d) => d !== packDir)].map(packInfo);
+      json(res, 200, { ok: true, current: currentExists ? packDir : '', packs });
+      return;
+    }
+    if (url.pathname === '/api/packs/forget' && req.method === 'POST') {
+      // 只把「最近」里的一条摘掉，不碰磁盘：目录已经不在时用它清列表。
+      const input = await body(req);
+      const dir = resolve(String(input.dir ?? ''));
+      writeRecents(readRecents().filter((item) => item !== dir));
+      json(res, 200, { ok: true, dir });
+      return;
+    }
+    if (url.pathname === '/api/packs/inspect' && req.method === 'GET') {
+      const dir = resolve(String(url.searchParams.get('dir') ?? ''));
+      if (!deletablePack(dir)) return fail(res, 403, 'pack-outside', '只能操作工作台里打开过的包');
+      if (!existsSync(join(dir, 'pack.yaml'))) return fail(res, 404, 'pack-missing', '这个目录里没有 pack.yaml');
+      const info = packInfo(dir);
+      const loaded = loadIntentFile(join(dir, 'pack.yaml'));
+      const stats = dirStats(dir);
+      json(res, 200, {
+        ok: true,
+        pack: {
+          dir,
+          name: info.name,
+          title: info.title,
+          version: info.version,
+          resources: (loaded.intent.parts ?? []).length,
+          files: stats.files,
+          bytes: stats.bytes,
+          built: existsSync(join(dir, 'build', 'stamp.json')),
+        },
+      });
+      return;
+    }
+    if (url.pathname === '/api/packs/delete' && req.method === 'POST') {
+      const input = await body(req);
+      const dir = resolve(String(input.dir ?? ''));
+      if (!deletablePack(dir)) return fail(res, 403, 'pack-outside', '只能删除工作台里打开过的包');
+      if (!existsSync(join(dir, 'pack.yaml'))) return fail(res, 404, 'pack-missing', '这个目录里没有 pack.yaml');
+      // 目录级删除的边界：盘符根、用户主目录、仓库根都不删（这三个删了不是「删一个包」）
+      if (dirname(dir) === dir || dir === resolve(homedir()) || dir === ROOT) {
+        return fail(res, 400, 'delete-refused', '不能删除这个目录');
+      }
+      const info = packInfo(dir);
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      } catch (err) {
+        return fail(res, 500, 'delete-failed', `删不掉：${(err as Error).message}`);
+      }
+      writeRecents(readRecents().filter((item) => item !== dir));
+      json(res, 200, { ok: true, dir, name: info.name, title: info.title });
       return;
     }
     if (url.pathname === '/api/packs/open' && req.method === 'POST') {
