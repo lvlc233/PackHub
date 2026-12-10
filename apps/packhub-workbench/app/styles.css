@@ -1329,3 +1329,5 @@ body.pack-mode.editing-mode .canvas-body { padding: var(--s7) var(--s7) var(--s6
 .drawer-patch:hover { background: var(--chrome-2); }
 .drawer-patch code { font: 11px var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
 .drawer-patch span { font-size: 11px; color: var(--ink-3); }
+/* 添加资源抽屉与编辑抽屉共用 .drawer-body；编辑抽屉的 flex 不应套到添加抽屉上 */
+.add-drawer .drawer-body { display: block; flex: 0 1 auto; min-height: 0; overflow: auto; padding: 0 20px 12px; }

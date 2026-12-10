@@ -1102,9 +1102,8 @@ function packSimpleView() {
   const exclusions = (S.adjust.exclude || []).map((item) => `<div class="pw-adjust-line"><span>排除</span><code>${esc(item.part)}</code><span class="pw-muted">${esc(item.reason || '')}</span></div>`).join('');
   const tunes = (S.adjust.tune || []).map((item) => `<div class="pw-adjust-line"><span>调参</span><code>${esc(item.part)}</code><span class="pw-muted">${esc(Object.keys(item.config || {}).join('、'))}</span></div>`).join('');
   const patches = (S.adjust.patch || []).map((item) => `<div class="pw-adjust-line"><button type="button" class="pw-link" data-open-patch="${esc(item.part)}" data-open-patch-file="${esc(item.file || '')}">补丁</button><code>${esc(item.part)}</code><span class="pw-muted">${esc([item.file, item.at].filter(Boolean).join(' · '))}</span></div>`).join('');
-  const adjustLines = exclusions || tunes || patches
-    ? `${exclusions}${tunes}${patches}`
-    : '<div class="pw-muted">还没有调整。排除、调参、补丁都会记在这里。</div>';
+  const hasAdjust = Boolean((S.adjust.exclude || []).length || (S.adjust.tune || []).length || (S.adjust.patch || []).length);
+  const adjustLines = `${exclusions}${tunes}${patches}`;
 
   return `<div class="pw">
     <header class="pw-head">
@@ -1128,10 +1127,10 @@ function packSimpleView() {
           <div class="pw-legend">排除：不装，但留在包里 · 移除：从 pack.yaml 删掉，文件仍在磁盘</div>
           ${rows ? `<div class="pw-resources">${rows}</div>` : '<div class="pw-empty">还没有资源。<button class="pw-link" type="button" data-add-drawer>添加第一个</button></div>'}
         </section>
-        <section class="pw-panel">
+        ${hasAdjust ? `<section class="pw-panel">
           <div class="pw-panel-head"><h2>调整</h2><span class="pw-muted">排除 ${(S.adjust.exclude || []).length} · 调参 ${(S.adjust.tune || []).length} · 补丁 ${(S.adjust.patch || []).length}</span></div>
           <div class="pw-adjust">${adjustLines}</div>
-        </section>
+        </section>` : ''}
       </main>
       <aside class="pw-side">${inspector}</aside>
     </div>
@@ -2255,7 +2254,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (packViewBtn) { S.packView = packViewBtn.dataset.packView; render(); return; }
   if (event.target.closest('[data-add-drawer]')) { S.addDrawer = !S.addDrawer; render(); return; }
   if (event.target.closest('[data-drawer-close]')) { S.addDrawer = false; render(); return; }
-  if (event.target.closest('[data-import-open]')) { S.addDrawer = false; openImport(); return; }
+  if (event.target.closest('[data-import-open]')) { S.addDrawer = false; render(); openImport(); return; }
   const drawerAdd = event.target.closest('[data-drawer-add]');
   if (drawerAdd) {
     const id = drawerAdd.dataset.drawerAdd;
