@@ -1303,11 +1303,12 @@ function drawerView() {
           ${S.saveFailed ? '<button class="drawer-tool is-danger" type="button" data-retry>重试</button><button class="drawer-tool" type="button" data-discard>放弃</button>' : ''}
           <span class="fsaved ${S.saveFailed ? 'failed' : ''}" data-saved>${S.saveFailed ? '保存失败' : '已保存'}</span>
           <span>${patches.length} 条补丁</span>
+          ${patches.length ? `<button class="drawer-tool" type="button" data-undo-part="${esc(part.id)}">撤销补丁</button>` : ''}
           <button class="drawer-close" type="button" data-back aria-label="关闭">×</button>
         </div>
       </header>
       <div class="drawer-body">
-        ${(files.length > 1 || patches.length) ? `<nav class="drawer-files">${files.length > 1 ? resourceFileTree(files, active, new Set(patches.map((item) => item.file || ''))) : ''}${patches.length ? `<div class="drawer-patches"><div class="drawer-dir">补丁</div>${patches.map((item) => `<div class="part-patch"><code>${esc(item.file || '正文')}</code>${item.at ? `<span>${esc(item.at)}</span>` : ''}</div>`).join('')}<button type="button" class="part-undo" data-undo-part="${esc(part.id)}">撤销全部补丁</button></div>` : ''}</nav>` : ''}
+        ${files.length > 1 ? `<nav class="drawer-files">${resourceFileTree(files, active, new Set(patches.map((item) => item.file || '')))}${patches.length ? `<div class="drawer-patches"><div class="drawer-dir">补丁</div>${patches.map((item) => `<button type="button" class="drawer-patch" data-part-file="${esc(item.file || active)}"><code>${esc(item.file || '正文')}</code>${item.at ? `<span>${esc(item.at)}</span>` : ''}</button>`).join('')}</div>` : ''}</nav>` : ''}
         <div class="drawer-edit">${focusView()}<div id="editor-peek" hidden></div></div>
       </div>
     </aside>`;
@@ -2008,14 +2009,22 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (treeFile) { await openPartFile(treeFile.dataset.openFile, treeFile.dataset.filePath); return; }
   const partFile = event.target.closest('[data-part-file]');
   if (partFile && S.open && S.open.type === 'part') { await openPartFile(S.open.id, partFile.dataset.partFile); return; }
-  const undoPart = event.target.closest('[data-undo-part]');
-  if (undoPart) {
-    const id = undoPart.dataset.undoPart;
+  const undoGo = event.target.closest('[data-undo-go]');
+  if (undoGo) {
+    const id = undoGo.dataset.undoGo;
     const active = S.activeFile;
+    closePopover();
     const { data } = await api('/api/undo', { method: 'POST', body: JSON.stringify({ part: id }) });
     await refresh(data.ok ? `已撤销 ${id} 的补丁` : (data.issues?.[0]?.message || '撤销失败'));
     const part = partOf(id);
     if (part) await openPartFile(id, active || (part.files?.[0]?.path ?? ''));
+    return;
+  }
+  const undoPart = event.target.closest('[data-undo-part]');
+  if (undoPart) {
+    const id = undoPart.dataset.undoPart;
+    const count = (S.adjust.patch || []).filter((item) => item.part === id).length;
+    openPopover(`<h3>撤销 ${esc(id)} 的补丁？</h3><div class="attr-hint">这个资源的 ${count} 条补丁会一起删掉，源文件不动。</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-undo-go="${esc(id)}">撤销</button></div>`, undoPart);
     return;
   }
   if (event.target.closest('[data-back]')) { await leaveEditor(); return; }

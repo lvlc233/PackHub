@@ -1325,3 +1325,7 @@ body.pack-mode.editing-mode .canvas-body { padding: var(--s7) var(--s7) var(--s6
 .peek-body::-webkit-scrollbar-track { background: transparent; }
 .peek-body::-webkit-scrollbar-thumb { background: rgba(109,109,109,.28); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
 .peek-body::-webkit-scrollbar-thumb:hover { background: rgba(109,109,109,.5); background-clip: padding-box; }
+.drawer-patch { display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; border: 0; background: none; border-radius: 5px; padding: 5px 8px; cursor: pointer; }
+.drawer-patch:hover { background: var(--chrome-2); }
+.drawer-patch code { font: 11px var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
+.drawer-patch span { font-size: 11px; color: var(--ink-3); }
