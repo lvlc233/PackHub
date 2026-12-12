@@ -7,6 +7,7 @@
  * 新增码：在这里加一条，用 `ISSUE_CODES.<key>` 引用；键名是码值的驼峰写法。
  */
 export const ISSUE_CODES = {
+  adaptConflict: 'adapt-conflict',
   badDestinationBase: 'bad-destination-base',
   badProfile: 'bad-profile',
   badStatePath: 'bad-state-path',

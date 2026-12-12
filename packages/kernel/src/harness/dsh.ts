@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { destinationsOf } from '../destinations.ts';
 import { ISSUE_CODES } from '../issueCodes.ts';
 import { dshMcpLoaderEntry, DSH_MCP_ENTRY_PREFIX, toServerName } from '../mcp.ts';
-import type { Destination, DestinationContext, McpDialect, StartContext } from './contract.ts';
+import type { AdaptContext, AdaptFace, Destination, DestinationContext, McpDialect, StartContext } from './contract.ts';
 import { registerHarness } from './contract.ts';
 
 /** web 模式的默认 profile；没有 home 段时的落点兜底路径也用它。 */
@@ -238,6 +238,20 @@ function dshAppCandidates(env: Record<string, string | undefined> = process.env)
   return out;
 }
 
+/**
+ * `book` 标签在本宿主上的接法：dsh 项目级只有指令面（技能挂全局 profile），
+ * 所以书只接进每轮会话都带着的 `AGENTS.md`，不派生命令或页面。
+ * 与 claude-code 的适配不同，但读的是同一份正文。
+ */
+function adaptBook(ctx: AdaptContext): AdaptFace[] {
+  if (!ctx.tags.includes('book')) return [];
+  const where = ctx.installed?.to ?? ctx.layout.knowledgeDir;
+  const what = ctx.resource.summary ?? ctx.resource.id;
+  return [
+    { kind: 'instruction', text: `当前该做什么写在 \`${where}\`（${what}）；每轮开工前读一次。` },
+  ];
+}
+
 registerHarness({
   id: 'dsh',
   label: 'DeepSeek Harness',
@@ -289,6 +303,7 @@ registerHarness({
     },
   ],
   defaultMode: 'web',
+  adapt: adaptBook,
   probe: {
     executable: 'dsh',
     args: (ctx) => [

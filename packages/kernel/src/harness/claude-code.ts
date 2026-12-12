@@ -9,7 +9,7 @@
 
 import { dirname, join } from 'node:path';
 import { destinationsOf } from '../destinations.ts';
-import type { Destination } from './contract.ts';
+import type { AdaptContext, AdaptFace, Destination } from './contract.ts';
 import { registerHarness } from './contract.ts';
 
 /** 实例里的 home 段（相对实例根）；`home.dir` 与落点共用这一份。 */
@@ -56,6 +56,31 @@ function stripAnsi(text: string): string {
   return text.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
 }
 
+/**
+ * `book` 标签在本宿主上的接法：claude-code 有指令面与斜杠命令面，所以接两处。
+ * 适配器不解析书的内容，只把「去哪读」翻译成自己认的位置——书的正文仍只有一份。
+ */
+function adaptBook(ctx: AdaptContext): AdaptFace[] {
+  if (!ctx.tags.includes('book')) return [];
+  const where = ctx.installed?.to ?? ctx.layout.knowledgeDir;
+  const what = ctx.resource.summary ?? ctx.resource.id;
+  return [
+    { kind: 'instruction', text: `这套能力怎么配合写在 \`${where}\`（${what}）；动手前先读它。` },
+    {
+      kind: 'file',
+      path: '.claude/commands/book.md',
+      content: [
+        '---',
+        `description: 读这个包关于「${what}」的那本书，按当前阶段继续`,
+        '---',
+        '',
+        `读 \`${where}\`，按书里当前阶段继续；书里写了什么情况必须停下来问人。`,
+        '',
+      ].join('\n'),
+    },
+  ];
+}
+
 registerHarness({
   id: 'claude-code',
   label: 'Claude Code',
@@ -81,6 +106,7 @@ registerHarness({
     },
   ],
   defaultMode: 'tui',
+  adapt: adaptBook,
   probe: {
     executable: 'claude',
     args: (ctx) => ['-p', ctx.prompt, '--max-budget-usd', '0.05', '--no-session-persistence'],

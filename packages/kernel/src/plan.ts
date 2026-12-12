@@ -12,7 +12,13 @@ import type {
   ResourceType,
   VerifyCheck,
 } from './types.ts';
-import type { Destination, DestinationContext, DestinationKind, HarnessId } from './harness/contract.ts';
+import type {
+  AdaptFace,
+  Destination,
+  DestinationContext,
+  DestinationKind,
+  HarnessId,
+} from './harness/contract.ts';
 import { requireHarness } from './harness/contract.ts';
 import { interpolate, isPlainObject, canonicalize, sha256 } from './util.ts';
 import { STATE_DIR } from './files.ts';
@@ -354,7 +360,61 @@ export function buildPlan(
     }
   }
 
+  // 宿主适配器：把带标签的资源接到宿主自己的面上。
+  // 内核只递资源、标签与落点，不判断标签含义、不裁剪能力；不认的标签返回空数组，静默降级。
+  const adaptFaces: { face: AdaptFace; resource: string }[] = [];
+  if (harnessSpec?.adapt) {
+    // 适配器读正文的能力由计划给，边界也在这里：只能读包目录内的文件
+    const read = (rel: string): string | undefined => {
+      const abs = resolve(packBase, rel.replace(/^\.\//, ''));
+      if (abs !== packBase && !abs.startsWith(packBase + sep)) return undefined;
+      if (!existsSync(abs) || !statSync(abs).isFile()) return undefined;
+      return readFileSync(abs, 'utf8');
+    };
+    for (const res of manifest.resources) {
+      if (!graph.resources.has(res.id)) continue;
+      const info = installed.get(res.id);
+      const faces = harnessSpec.adapt({
+        resource: res,
+        tags: res.tags ?? [],
+        layout,
+        scope: destCtx.scope,
+        ...(info ? { installed: info } : {}),
+        read,
+      });
+      for (const face of faces) adaptFaces.push({ face, resource: res.id });
+    }
+  }
+
+  // 面不是动作：file 面转成已有的 write，路径与资源动作同等参与冲突检测
+  const adaptedPaths = new Set<string>();
+  for (const { face, resource } of adaptFaces) {
+    if (face.kind !== 'file') continue;
+    const claimedBy = actions.find((a) => actionTargetPath(a) === face.path);
+    if (claimedBy || adaptedPaths.has(face.path)) {
+      issues.push({
+        code: ISSUE_CODES.adaptConflict,
+        severity: 'error',
+        message: `适配器要写的 ${face.path} 已被占用（${resource}）；宿主适配器不能覆盖资源与补丁的产物`,
+      });
+      continue;
+    }
+    adaptedPaths.add(face.path);
+    push({
+      op: 'write',
+      to: face.path,
+      ...baseField(face.base),
+      content: face.content,
+      resource: `adapt:${resource}`,
+    });
+  }
+
   // 宿主的指令面：由清单里的资源和调整事实派生，不写作者手写的前置散文。
+  // 适配器给的 instruction 面并进同一块，位置在 capability 清单之前——常驻注入，只收短句。
+  const adaptLines = adaptFaces
+    .filter((f): f is { face: Extract<AdaptFace, { kind: 'instruction' }>; resource: string } => f.face.kind === 'instruction')
+    .map((f) => f.face.text.trim())
+    .filter(Boolean);
   const instructionDest = dest('instruction');
   if (instructionDest.path) {
     push({
@@ -362,7 +422,7 @@ export function buildPlan(
       file: instructionDest.path,
       ...baseField(instructionDest.base),
       blockId: manifest.metadata.name,
-      content: instructionBlock(manifest, graph, layout, statePaths),
+      content: instructionBlock(manifest, graph, layout, statePaths, adaptLines),
     });
   }
 
@@ -787,6 +847,7 @@ function instructionBlock(
   graph: Graph,
   layout: Record<string, string>,
   statePaths: Record<string, string>,
+  adaptLines: string[],
 ): string {
   const active = manifest.resources.filter((r) => graph.resources.has(r.id));
   const stateLines = (manifest.state ?? [])
@@ -822,6 +883,7 @@ function instructionBlock(
     `这个项目装了一个整合包：**${manifest.metadata.title ?? manifest.metadata.name}**（${manifest.metadata.version}）。`,
     '',
     manifest.metadata.description ?? '',
+    ...(adaptLines.length > 0 ? ['', ...adaptLines] : []),
     ...(adjustLines.length > 0 ? ['', '这个包对材料做了什么：', ...adjustLines] : []),
     '',
     '可用的能力：',

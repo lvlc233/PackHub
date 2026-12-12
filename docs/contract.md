@@ -146,7 +146,7 @@ checks:
 不变量：
 
 1. 必填只有 `apiVersion` / `pack.name` / `pack.version`；`parts` 可以为空，未知字段报错，带文件名、行号、字段与修法。
-2. `parts[].kind` 是**标签**（小写字母、数字、`-`），不是枚举：`skill` / `mcp` / `doc` / `command` / `config` 只是已知词表，便于理解，作者可以写任意标签。未知标签给一条 warning，编译成默认 `knowledge` 资源；宿主没有为它声明落点时由包自己收着（`destinations.ts` 的 `PACK_PATHS`）。`from` 只认 `./` / `npm:` / `https://` / `github:`（`github:` 只用于技能）。
+2. `parts[].kind` 是**标签**（小写字母、数字、`-`），不是枚举：`skill` / `mcp` / `doc` / `command` / `config` 只是已知词表，便于理解，作者可以写任意标签。未知标签给一条 warning，编译成默认 `knowledge` 资源；标签原值随资源进 v0 的 `resources[].tags`，交给宿主适配器认领（§1 不变量 5）。宿主没有为它声明落点时由包自己收着（`destinations.ts` 的 `PACK_PATHS`）。`from` 只认 `./` / `npm:` / `https://` / `github:`（`github:` 只用于技能）。
 3. 作者不写令牌，也不写资源之间的依赖：资源按清单顺序独立安装，装不装只由作者的选择决定。
 4. `{{parts.<id>.dir|file|entry|config}}` 只允许出现在 `checks.run` 与 `about`；编译成 §2 里的 `${layout.*}`。
 5. `https` 来源必须带 `integrity`，或 `build --fetch` 现算；`import` 保留作者写的摘要并校验。
@@ -184,6 +184,7 @@ resources:
 2. 清单不声明「只装其中一个实现」：没有互斥组，也没有选择字段；`additionalProperties: false`，schema 没定义的字段判 schema error。
 3. `adjust` 由内核自己解释，不只给人看：`exclude` 把资源从集合里拿掉（`plan.excluded` 带 `adjust-exclude: <理由>`），`tune` 把参数并进 MCP 的 `config`。手写清单与作者编译出的清单走同一套语义。
 4. 每个部件可写一行 `summary`（≤300 字）：给 agent 的能力摘要——这个能力读什么、写什么、什么时候有用。它只进说明块与指南，内核不做语义检查；排除的部件不会出现在能力地图里。
+5. `resources[].tags` 是作者面 `parts[].kind` 的原值，只给宿主适配器认领用：不决定 `type`、不决定落点、内核不解释它的含义。宿主用 `HarnessSpec.adapt(ctx)` 把认得的标签接成自己的面（`instruction` 段或一份文件），计划把面转成已有的 `instruction` / `write` 动作；没有适配、或不认这个标签时静默降级，资源照旧按 `type` 落点装进去。面要写的路径与已有动作冲突报 `adapt-conflict`。
 
 ### 清单插值
 

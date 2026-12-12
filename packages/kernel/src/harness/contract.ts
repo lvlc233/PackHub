@@ -8,7 +8,7 @@
 // 落点也归宿主自己回答（`destination`）：内核不认识「布局表」，只按资源类别问宿主
 // 「这类资源落在哪」。`${layout.*}` 插值是从这些回答派生出来的视图（见 destinations.ts）。
 
-import type { Issue } from '../types.ts';
+import type { Issue, PathBase, ResourceSpec } from '../types.ts';
 
 /** 启动时能拿到的上下文，交给启动模式的 `args(ctx)` 拼参数。PAL 起实例时构造它。 */
 export interface StartContext {
@@ -213,6 +213,39 @@ export interface Destination {
   issues?: Issue[];
 }
 
+/**
+ * 适配器拿到的上下文：一份资源连同它的标签。
+ *
+ * 适配器不解析资源内容、也不认识「书」「引导」这类概念，只回答「我能不能把这份带
+ * 某个标签的资源接到自己的某个面上」。读正文的能力由 `read` 给，边界在计划侧（包目录内）。
+ */
+export interface AdaptContext {
+  /** 清单里这份资源的全部字段 */
+  resource: ResourceSpec;
+  /** 资源带的标签（没写就是空数组）；不是枚举，适配器自己挑认得的那个 */
+  tags: string[];
+  /** `${layout.*}` 的同一份命名空间：适配器写文件 / 指路径时用 */
+  layout: Record<string, string>;
+  /** 这次装到哪种范围 */
+  scope: DestinationContext['scope'];
+  /** 这份资源物化后的真实落点（计划侧已算好）；适配器引用它，不必自己猜路径 */
+  installed?: { to: string; kind: 'dir' | 'file'; base?: PathBase };
+  /** 读包内相对路径的正文：越界、不存在、不是文件一律 undefined */
+  read(rel: string): string | undefined;
+}
+
+/**
+ * 适配器给出的一个面：只描述「接到哪个口」，内容由适配器自己给。
+ *
+ * - `instruction`：一段文字并进宿主指令托管块（常驻注入，必须短）；
+ * - `file`：写一份文件到宿主自己的位置（例如斜杠命令、页面入口）。
+ *
+ * 面不是动作：计划把它转成已有的 `instruction` / `write` 动作，内核不新增动作种类。
+ */
+export type AdaptFace =
+  | { kind: 'instruction'; text: string }
+  | { kind: 'file'; path: string; base?: PathBase; content: string };
+
 /** 一个宿主的全部描述：静态知识 + 落点回答 + 探针配方。注册后不可变。 */
 export interface HarnessSpec {
   id: string;
@@ -254,6 +287,12 @@ export interface HarnessSpec {
   project?: 'full' | 'pointer' | false;
   /** headless 探针配方 */
   probe: ProbeRecipe;
+  /**
+   * 标签适配：宿主自己声明能把一份带标签的资源用成哪些面。
+   * 不认的标签返回空数组即可——不写这个方法的宿主，全部标签按默认落点收着，静默降级。
+   * 内核只负责把资源递过来并把面转成动作，不判断标签含义、不裁剪能力。
+   */
+  adapt?(ctx: AdaptContext): AdaptFace[];
 }
 
 /**
