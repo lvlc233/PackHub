@@ -28,3 +28,4 @@ decay: 365
 - 不做功能清单：某条功能有没有，看 `packhub --help`、代码与测试名。
 - 概念：[concepts.md](concepts.md)
 - 契约：[contract.md](contract.md)
+- 视觉规范：[visual-design-system.md](visual-design-system.md)
