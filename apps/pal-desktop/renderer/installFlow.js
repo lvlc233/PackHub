@@ -615,12 +615,16 @@ function applyPrefill(prefill) {
   if (target) draft.target = target;
   if (typeof value.dir === 'string' && value.dir.trim()) draft.dir = value.dir.trim();
   if (typeof value.host === 'string' && value.host.trim()) draft.host = value.host.trim();
-  // 预填来源一定是本机路径（宿主页 / 项目页的动作都是“装这个目录”）；显式给了 sourceKind 才听它的。
+  // 仓库来源要走两级选择：仓库名进 draft.registry、包名进 draft.source；其余来源仍是本机路径。
+  if (typeof value.registry === 'string' && value.registry.trim()) draft.registry = value.registry.trim();
   const sourceKind = normalizeSourceKind(value.sourceKind);
   if (sourceKind) draft.sourceKind = sourceKind;
   if (typeof value.source === 'string' && value.source.trim()) {
     draft.source = value.source.trim();
     if (!sourceKind && /[\\/]/.test(draft.source)) draft.sourceKind = 'local';
+  } else if (sourceKind === 'registry') {
+    // 从别的来源切过来时，旧路径不能留在 source 里当包名提交。
+    draft.source = '';
   }
   if (draft.target === 'managed') draft.dir = '';
   return { ...draft };

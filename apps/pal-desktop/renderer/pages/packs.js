@@ -3,6 +3,7 @@
 //
 // 读 ctx.state：packs（[{ name, version, count, instances }] | null）、instances、loading、errors.packs
 // 依赖 ctx.actions：refresh()；行点击发 filter-by-pack（data-pack），由 app.js 跳到实例页并按包过滤。
+// 「从仓库装」发 install-from-registry（无参数），由 app.js 预选 registry 来源再跳安装页；本页不联网。
 //
 // 结构：page-head（h1 + 右侧计数）→ toolbar（N 个整合包 / 刷新）→ 行式列表
 // （整合包 + 包版本 / 使用它的实例，最多 3 个 + 「另有 N 个」可展开）→ 页脚一句话。
@@ -140,6 +141,7 @@ export function render(ctx = {}) {
   const toolbar = `<div class="toolbar">
     <div class="tool-left">${countChip}</div>
     <div class="tool-right">
+      ${button({ label: btnLabel('db', '从仓库装'), action: 'install-from-registry', kind: 'primary' })}
       ${button({ label: btnLabel('refresh', '刷新'), action: 'refresh', kind: 'quiet', disabled: loading, reason: '正在读取' })}
     </div>
   </div>`;
@@ -166,10 +168,10 @@ export function render(ctx = {}) {
       ${errorBlock}
       ${emptyState({
         title: '还没有整合包',
-        hint: '整合包跟着实例走：到安装页装一个，用到的包会出现在这里。',
+        hint: '整合包跟着实例走：从本机仓库挑一个装成实例，用到的包会出现在这里。也可以装本地整包或 .phub 文件。',
         mark: 'packs',
         testid: 'packs-empty',
-        actions: button({ label: btnLabel('plus', '去安装'), action: 'navigate', page: 'install', kind: 'primary' })
+        actions: button({ label: btnLabel('db', '从仓库装'), action: 'install-from-registry', kind: 'primary' })
       })}
     </section>`;
   }
