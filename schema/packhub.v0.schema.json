@@ -217,6 +217,15 @@
           "type": "string",
           "pattern": "^(?:\\./[\\s\\S]*|https?://[\\s\\S]+|npm:[\\s\\S]+|pypi:[\\s\\S]+|github:[^/]+/[^/]+(?:/[\\s\\S]*)?)$"
         },
+        "tags": {
+          "type": "array",
+          "description": "作者面的部件标签，交给宿主适配器决定怎么用；不是落点、不是枚举",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "uniqueItems": true
+        },
         "integrity": {
           "type": "string",
           "pattern": "^sha256-[A-Za-z0-9+/=]+$"

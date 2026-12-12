@@ -47,6 +47,11 @@ export interface ResourceSpec {
   id: string;
   type: ResourceType;
   source: string;
+  /**
+   * 标签：作者面 parts[].kind 的原值，随资源传到消费侧。不是枚举、不决定落点，
+   * 只交给宿主适配器判断「我能不能把它用成某个面」。缺省按空数组处理。
+   */
+  tags?: string[];
   integrity?: string;
   /** 给 agent 的能力摘要：这个能力读什么、写什么、什么时候有用；进说明块与指南 */
   summary?: string;
