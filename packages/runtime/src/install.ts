@@ -1064,19 +1064,21 @@ async function applyAction(
         path: action.to,
         base: action.toBase ?? 'root',
       });
-      if (!existsSync(from)) throw new Error(`待解包文件不存在：${action.from}`);
-      if (!opts.dryRun) {
-        // 解包产物可能与版本镜像是硬链接：先清空目的地，避免 tar 原地覆盖把镜像改掉
-        rmSync(to, { recursive: true, force: true });
-        mkdirSync(to, { recursive: true });
-        await tar.x({
-          file: from,
-          cwd: to,
-          strip: action.strip ?? 0,
-          // 归档内部路径不得逃出 to；符号链接/硬链接也一律不落地
-          filter: (path, entry) => isSafeArchiveEntry(path, entry),
-        });
+      // dry-run 的 fetch 不落盘，unpack 不能因此报「文件不存在」——计划期只看得见来源动作。
+      if (opts.dryRun) {
+        return { actionId: action.actionId, op: action.op, status: 'done', target: action.to };
       }
+      if (!existsSync(from)) throw new Error(`待解包文件不存在：${action.from}`);
+      // 解包产物可能与版本镜像是硬链接：先清空目的地，避免 tar 原地覆盖把镜像改掉
+      rmSync(to, { recursive: true, force: true });
+      mkdirSync(to, { recursive: true });
+      await tar.x({
+        file: from,
+        cwd: to,
+        strip: action.strip ?? 0,
+        // 归档内部路径不得逃出 to；符号链接/硬链接也一律不落地
+        filter: (path, entry) => isSafeArchiveEntry(path, entry),
+      });
       return { actionId: action.actionId, op: action.op, status: 'done', target: action.to };
     }
 
@@ -1161,6 +1163,14 @@ async function applyAction(
           `runtime: shell 要 sh，Windows 上没有：${action.to}；换 node / python，或用 platforms 限定平台`,
         );
       }
+      const to = resolveOwnedPath(opts.root, opts.home, {
+        path: action.to,
+        base: action.toBase ?? 'root',
+      });
+      // dry-run 不下载也不解包，入口文件自然还不存在；计划期只校验动作本身。
+      if (opts.dryRun) {
+        return { actionId: action.actionId, op: action.op, status: 'done', target: action.to };
+      }
       const entry = resolveOwnedPath(opts.root, opts.home, {
         path: action.entry,
         base: action.entryBase ?? 'root',
@@ -1173,13 +1183,6 @@ async function applyAction(
         : undefined;
       if (!existsSync(entry)) throw new Error(`工具入口不存在：${action.entry}`);
       if (modulePath && !existsSync(modulePath)) throw new Error(`工具模块不存在：${action.module}`);
-      const to = resolveOwnedPath(opts.root, opts.home, {
-        path: action.to,
-        base: action.toBase ?? 'root',
-      });
-      if (opts.dryRun) {
-        return { actionId: action.actionId, op: action.op, status: 'done', target: action.to };
-      }
       const bin = action.runtime === 'binary' ? '' : action.runtime === 'shell' ? 'sh' : action.runtime;
       const extra = (action.args ?? []).join(' ');
       const line = [bin, `"${entry}"`, modulePath ? `"${modulePath}"` : '', extra].filter(Boolean).join(' ');

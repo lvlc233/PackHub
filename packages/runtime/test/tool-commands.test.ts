@@ -366,3 +366,31 @@ describe('工具：契约错误', () => {
     });
   }
 });
+
+describe('工具：远程来源 dry-run', () => {
+  it('fetch 不落盘时 unpack 也算计划成功', async () => {
+    const dir = pack({
+      'packhub.yaml': manifest(`  - id: demo-cli
+    type: tool2
+    source: npm:demo-cli@1.0.0
+    commands:
+      - name: demo-cli
+        exec: bin/cli.js
+        runtime: node
+        usage: demo-cli <args>
+`),
+    });
+    const ctx = loadPack(dir);
+    expect(ctx.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    const { plan, issues } = planFor(ctx);
+    expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
+    const ops = plan!.actions.map((a) => a.op);
+    expect(ops).toEqual(expect.arrayContaining(['fetch', 'unpack', 'link.exec']));
+
+    const result = await installPack(ctx, plan!, { dryRun: true });
+    expect(result.outcomes.filter((o) => o.status === 'failed')).toEqual([]);
+    expect(existsSync(join(dir, '.packhub/cache/demo-cli.tar.gz'))).toBe(false);
+    expect(existsSync(join(dir, '.packhub/bin/demo-cli'))).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
