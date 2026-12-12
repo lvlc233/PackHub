@@ -835,8 +835,18 @@ async function runInstanceAction(kind, instance, opts = {}) {
   repaintSheet();
   try {
     const mode = kind === 'start' ? opts.mode ?? modeForStart(instance) : '';
-    const result = mode
-      ? await fn.call(pal, instanceRef(instance), { mode })
+    // 工作目录只对前台模式（tui）传；app / server 传 --dir 会被 CLI 退 2。
+    const modal = sheetModal();
+    const modes = modal && modal.extras && modal.extras.modes;
+    const modeList = modes && modes.status === 'ok' ? modes.modes || [] : [];
+    const chosen = modeList.find((m) => m && m.id === mode);
+    const isForeground = modes && modeList.length ? chosen?.kind === 'foreground' : true;
+    const dir = kind === 'start' && isForeground && modal ? String(modal.startDir || '').trim() : '';
+    const params = {};
+    if (mode) params.mode = mode;
+    if (dir) params.dir = dir;
+    const result = Object.keys(params).length
+      ? await fn.call(pal, instanceRef(instance), params)
       : await fn.call(pal, instanceRef(instance));
     normalizeResult(result, `${kind}-failed`);
     const nextStep = NEXT_STEP[normalizeError(result).code];
@@ -890,6 +900,7 @@ function openDetail(instance) {
     instId: instance.id,
     sig: detail.sheetSignature(instance),
     mode: '',
+    startDir: instance.startDir || '',
     extras: {
       health: { status: 'loading' },
       log: { status: 'loading', root: instance.root || '' },
@@ -1062,6 +1073,11 @@ async function confirmUpdate() {
   if (!modal) return;
   const instance = instanceById(modal.instId);
   if (!instance) return;
+  // 一键更新：停 → 换文件 → 用原来的启动方式/工作目录自动起。
+  // 只在更新前就运行的实例上自动起；本来停着的更新完保持停着。
+  const wasRunning = isRunning(instance.status);
+  const resumeMode = String(modal.mode || instance.launchMode || instance.mode || '');
+  const resumeDir = String(modal.startDir || '').trim();
   modal.extras.confirm = '';
   modal.extras.action = { kind: 'update', status: 'running' };
   repaintSheet();
@@ -1070,13 +1086,25 @@ async function confirmUpdate() {
     if (!pal || typeof pal.update !== 'function') throw { code: 'unsupported', message: '主进程未提供 pal.update()' };
     const result = await pal.update(instanceRef(instance));
     normalizeResult(result, 'update-failed');
+    // 先刷新列表拿到更新后的实例对象，再启动，避免用旧状态判定。
+    await loadInstances({ silent: true });
+    const fresh = instanceById(modal.instId) || instance;
+    let restarted = false;
+    if (wasRunning && !isRunning(fresh.status)) {
+      const params = {};
+      if (resumeMode) params.mode = resumeMode;
+      if (resumeDir) params.dir = resumeDir;
+      const startResult = await pal.start(instanceRef(fresh), params);
+      normalizeResult(startResult, 'start-failed');
+      restarted = true;
+    }
     modal.extras.action = {
       kind: 'update',
       status: 'ok',
-      message: `已更新 ${instance.name}`,
+      message: restarted ? `已更新并重新启动 ${instance.name}` : `已更新 ${instance.name}`,
       output: typeof result?.output === 'string' ? result.output : ''
     };
-    toast(`更新完成：${instance.name}`, 'success');
+    toast(restarted ? `更新完成并重启：${instance.name}` : `更新完成：${instance.name}`, 'success');
   } catch (error) {
     const normalized = normalizeError(error);
     modal.extras.action = {
@@ -1255,13 +1283,15 @@ async function delegateSubmitInstall() {
   }
 }
 
-/** 宿主页/项目页的入口：预选落点与宿主，再跳安装页（状态由 installFlow 持有）。 */
+/** 各页的「去安装」入口：预选落点、宿主与来源，再跳安装页（状态由 installFlow 持有）。 */
 async function presetInstall(prefill) {
   const payload = {
     target: prefill?.target || 'managed',
     dir: prefill?.dir || '',
     host: prefill?.host || '',
-    source: prefill?.source || prefill?.dir || ''
+    source: prefill?.source || prefill?.dir || '',
+    sourceKind: prefill?.sourceKind || '',
+    registry: prefill?.registry || ''
   };
   const flow = await loadInstallFlow();
   if (flow && typeof flow.preselectInstall === 'function') {
@@ -1548,6 +1578,10 @@ async function handleAction(element, event) {
     case 'install-to-host':
       await presetInstall({ target: 'managed', host: element.dataset.host || '' });
       return;
+    case 'install-from-registry':
+      // 整合包页/空状态的入口：预选「仓库」来源直接跳安装页，仓库与包留给安装页的两级下拉。
+      await presetInstall({ target: 'managed', sourceKind: 'registry' });
+      return;
     case 'install-project':
       await presetInstall({
         target: 'project',
@@ -1700,6 +1734,11 @@ function setGroup(value) {
 function onInput(event) {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
+  if (target.matches('[data-action="detail-start-dir"]')) {
+    const modal = sheetModal();
+    if (modal) modal.startDir = target.value;
+    return;
+  }
   if (!target.matches('[data-field="filter"], [data-testid="instance-search"]')) return;
   state.filter = target.value;
   syncToolbar();
@@ -1714,7 +1753,11 @@ function onChange(event) {
   if (!(target instanceof Element)) return;
   if (target.matches('[data-action="detail-set-mode"]')) {
     const modal = sheetModal();
-    if (modal) modal.mode = target.value || '';
+    if (modal) {
+      modal.mode = target.value || '';
+      // 切模式会改变「工作目录」行是否可用（tui 可填 / app、web 不可填），重绘一次让 UI 跟上。
+      repaintSheet();
+    }
   }
 }
 

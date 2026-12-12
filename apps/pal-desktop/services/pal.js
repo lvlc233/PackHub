@@ -223,6 +223,7 @@ function buildPalArgs(command, input = {}) {
         ...optionValue(opts, 'mode', '--mode'),
         ...optionValue(opts, 'profile', '--profile'),
         ...optionValue(opts, 'restart', '--restart'),
+        ...optionValue(opts, 'dir', '--dir'),
       ];
     }
     case 'stop':
@@ -727,7 +728,7 @@ async function start(name, options = {}) {
   const opts = options && typeof options === 'object' ? options : {};
   const target = requireName(name, 'start');
   const result = await serialize(`instance:${target}`, () =>
-    runPal('start', { name: target, mode: opts.mode, profile: opts.profile }, { timeoutMs: TIMEOUTS.start }),
+    runPal('start', { name: target, mode: opts.mode, profile: opts.profile, dir: opts.dir }, { timeoutMs: TIMEOUTS.start }),
   );
   return { ok: true, output: outputText(result.stdout, result.stderr) };
 }

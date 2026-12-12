@@ -143,6 +143,10 @@ export function overviewSection(ctx, instance, modal) {
   const running = isRunning(instance.status);
   const modesState = modal && modal.extras ? modal.extras.modes : null;
   const modes = modesState && modesState.status === 'ok' ? modesState.modes || [] : [];
+  const selectedMode = String((modal && modal.mode) || instance.launchMode || '');
+  const selectedKind = (modes.find((m) => m && m.id === selectedMode) || {}).kind;
+  // 只有前台模式（tui）能指定工作目录；app / server 的工作区由宿主或 IDE 自己管。
+  const workdirMode = modes.length ? selectedKind === 'foreground' : true;
   if (running) {
     const label = modeLabel(instance, modes) || '—';
     rows.push(fact('启动方式', `${e(label)}<span class="kv-hint">运行中不能切换</span>`));
@@ -181,6 +185,29 @@ export function overviewSection(ctx, instance, modal) {
         hint
       )
     );
+
+    // 工作目录：一处装、多处干——启动时让宿主在指定目录里干活，不改实例装在哪。
+    // 只对前台模式有意义；app / server 模式下明确说明，不留一个填了没用的输入框。
+    const dirValue = String((modal && modal.startDir) || '');
+    if (workdirMode) {
+      rows.push(
+        fact(
+          '工作目录',
+          `<input class="input mono" type="text" data-action="detail-start-dir" data-testid="detail-start-dir" aria-label="启动工作目录" placeholder="留空 = 实例目录" autocomplete="off" spellcheck="false" value="${e(
+            dirValue
+          )}"${busy ? ' disabled' : ''} />`,
+          false,
+          '从哪个目录启动宿主；留空就从实例目录起'
+        )
+      );
+    } else {
+      rows.push(
+        fact(
+          '工作目录',
+          `<span class="kv-hint">${selectedMode === 'app' ? '桌面窗口由 IDE 自己管理' : '网页服务由实例目录提供'}</span>`
+        )
+      );
+    }
   }
 
   const policy = restartLabel(instance.restart, instance.maxRestarts);
@@ -369,8 +396,8 @@ export function confirmSection(ctx, instance, modal) {
   let confirmLabel;
   if (kind === 'update') {
     text = running
-      ? '实例正在运行。更新前会先停止实例；更新完成后可在底部重新启动。'
-      : '从整合包来源更新到可用版本，不会改动实例记录。';
+      ? '实例正在运行。更新会先停止实例，换好文件后按原来的启动方式和工作目录自动重启；当前会话需要重新打开才能看到新资源。'
+      : '从整合包来源更新到可用版本，不会改动实例记录，也不会启动实例。';
     confirmAction = 'confirm-update';
     confirmLabel = '更新';
   } else {

@@ -26,7 +26,7 @@ test('list：构造 pal list --json', async () => {
   for (const a of args) assert.equal(typeof a, 'string');
 });
 
-test('start：带实例名，mode/profile 可选', async () => {
+test('start：带实例名，mode/profile/dir 可选', async () => {
   const { buildPalArgs } = await palApi();
   const plain = buildPalArgs('start', { name: 'demo' });
   assert.equal(plain[0], 'start');
@@ -36,6 +36,10 @@ test('start：带实例名，mode/profile 可选', async () => {
   assert.ok(withOpts.includes('demo'));
   assert.ok(hasPair(withOpts, '--mode', 'server'), 'mode 应作为 --mode server 传入');
   assert.ok(hasPair(withOpts, '--profile', 'all'), 'profile 应作为 --profile all 传入');
+
+  // 工作目录：一处装、多处干——前台模式的启动目录透传给 CLI。
+  const withDir = buildPalArgs('start', { name: 'demo', mode: 'tui', dir: 'C:\\work\\my-project' });
+  assert.ok(hasPair(withDir, '--dir', 'C:\\work\\my-project'), 'dir 应作为 --dir 传入');
 });
 
 test('stop / restart：命令 + 实例名', async () => {

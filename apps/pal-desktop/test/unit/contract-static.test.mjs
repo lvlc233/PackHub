@@ -137,6 +137,48 @@ test('pages：五个分区各有 render(ctx)，与 CONTRACT §5 一致', () => {
   }
 });
 
+test('整合包页有「从仓库装」触点，跳安装页预选 registry 来源', () => {
+  const packs = readRepoFile('renderer/pages/packs.js');
+  assert.match(packs, /action:\s*'install-from-registry'/, '整合包页工具条与空状态都要发 install-from-registry');
+  assert.ok((packs.match(/install-from-registry/g) || []).length >= 2, '工具条与空状态各一个触点');
+
+  const app = readRepoFile('renderer/app.js');
+  assert.match(app, /case\s*'install-from-registry'/, 'app.js 必须处理 install-from-registry');
+  assert.match(app, /sourceKind:\s*prefill\?\.sourceKind/, 'presetInstall 必须透传 sourceKind');
+  assert.match(app, /registry:\s*prefill\?\.registry/, 'presetInstall 必须透传 registry');
+
+  const flow = readRepoFile('renderer/installFlow.js');
+  assert.match(flow, /value\.registry/, 'applyPrefill 必须接住 registry 字段');
+});
+
+test('详情启动区支持指定工作目录（一处装、多处干），且只对前台模式开放', () => {
+  const detail = readRepoFile('renderer/detail.js');
+  assert.match(detail, /data-action="detail-start-dir"/, '详情要渲染工作目录输入框');
+  assert.match(detail, /selectedKind === 'foreground'/, '工作目录只对 foreground 模式开放');
+
+  const app = readRepoFile('renderer/app.js');
+  assert.match(app, /modal\.startDir = target\.value/, '输入要存进 modal.startDir');
+  assert.match(app, /params\.dir = dir/, '启动时把工作目录透传给 pal.start');
+
+  const pal = readRepoFile('services/pal.js');
+  assert.match(pal, /optionValue\(opts, 'dir', '--dir'\)/, 'start 要把 dir 拼成 CLI 的 --dir');
+});
+
+test('更新是真·一键：运行中实例更新后按原启动方式/工作目录自动重启', () => {
+  const app = readRepoFile('renderer/app.js');
+  assert.match(app, /confirmUpdate\(\)/, '确认更新走 confirmUpdate');
+  assert.match(app, /const wasRunning = isRunning\(instance\.status\)/, '更新前记住是否在运行');
+  assert.match(app, /const resumeMode = String\(modal\.mode \|\| instance\.launchMode/, '记住原启动方式');
+  assert.match(app, /const resumeDir = String\(modal\.startDir \|\| ''\)\.trim\(\)/, '记住工作目录');
+  assert.match(app, /if \(wasRunning && !isRunning\(fresh\.status\)\)/, '仅原本运行的实例自动重启');
+  assert.match(app, /pal\.start\(instanceRef\(fresh\), params\)/, '更新后调用 pal.start 重启');
+  assert.match(app, /params\.mode = resumeMode/, '重启沿用原启动方式');
+  assert.match(app, /params\.dir = resumeDir/, '重启沿用工作目录');
+
+  const detail = readRepoFile('renderer/detail.js');
+  assert.match(detail, /自动重启/, '确认弹层要说明会自动重启');
+});
+
 test('renderer 不直接使用 Node API（无 require/process 全局）', () => {
   const files = [];
   const walk = (dir) => {
