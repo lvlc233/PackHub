@@ -4,10 +4,13 @@
 
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
+import { unpackArchive, removeUnpacked } from './archive.ts';
+import { previewPackImport, importPackInto, importArchiveInto, stageDroppedPack, commitStagedPack } from './pack-import.ts';
+import { newNote } from './notes.ts';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   addPart,
   removePart,
@@ -22,12 +25,16 @@ import {
   newPack,
   planIntent,
   removeEdit,
+  scanSources,
   shipPack,
   updateIntent,
   type AuthorIssue,
 } from '@packhub/authoring';
+import { configPath, listRegistries, upsertRegistry } from '@packhub/runtime';
 
 const ROOT = process.cwd();
+/** 工作台自己的包区：外部包导入后复制到这里，和来源解耦。 */
+const IMPORTS_ROOT = resolve(process.env.PACKHUB_IMPORTS_ROOT ?? join(ROOT, 'tmp', 'workbench-packs'));
 const AUTHOR_NOTES = 'AUTHOR_NOTES.md';
 const APP_DIR = join(ROOT, 'apps', 'packhub-workbench', 'app');
 let packDir = resolve(process.argv[2] ?? join(ROOT, 'tmp', 'workbench-pack'));
@@ -80,6 +87,46 @@ function dirStats(dir: string): { files: number; bytes: number } {
   };
   try { walk(dir); } catch { /* 读不动的目录按已统计的算 */ }
   return { files, bytes };
+}
+
+// 「导入包」面板的拖拽暂存会话：拖进来的内容落到临时目录，先给预览，确认才真正导入。
+interface PackStageSession { dir: string; root: string; at: number }
+const PACK_STAGE_SESSIONS = new Map<string, PackStageSession>();
+const PACK_STAGE_TTL = 10 * 60 * 1000;
+function packStageSweep(): void {
+  const now = Date.now();
+  for (const [token, session] of PACK_STAGE_SESSIONS) {
+    if (now - session.at > PACK_STAGE_TTL) {
+      rmSync(session.dir, { recursive: true, force: true });
+      PACK_STAGE_SESSIONS.delete(token);
+    }
+  }
+}
+function packStageGet(token: string): PackStageSession | undefined {
+  packStageSweep();
+  const session = PACK_STAGE_SESSIONS.get(token);
+  if (session) session.at = Date.now();
+  return session;
+}
+
+// 压缩包预览会话：解到临时目录后先把候选交给用户勾选，确认或超时才落盘。
+interface ArchiveSession { dir: string; files: string[]; at: number; name: string }
+const ARCHIVE_SESSIONS = new Map<string, ArchiveSession>();
+const ARCHIVE_TTL = 10 * 60 * 1000;
+function archiveSweep(): void {
+  const now = Date.now();
+  for (const [token, session] of ARCHIVE_SESSIONS) {
+    if (now - session.at > ARCHIVE_TTL) {
+      removeUnpacked(session.dir);
+      ARCHIVE_SESSIONS.delete(token);
+    }
+  }
+}
+function archiveGet(token: string): ArchiveSession | undefined {
+  archiveSweep();
+  const session = ARCHIVE_SESSIONS.get(token);
+  if (session) session.at = Date.now();
+  return session;
 }
 
 const MIME: Record<string, string> = {
@@ -263,6 +310,147 @@ function scanLibrary(): LibraryItem[] {
   const meta = readLibraryMeta();
   const usage = libraryUsage();
   return items.map((item) => ({ ...item, ...(meta[`${item.kind}:${item.id}`] ?? {}), description: meta[`${item.kind}:${item.id}`]?.description ?? item.description, usedBy: usage.get(`${item.kind}:${item.id}`) ?? [] }));
+}
+
+/** 包内导入也先落到资源库：一次导入的资源，其它包也要能直接引用。 */
+interface LibraryStage { ok: boolean; item?: LibraryItem; created?: boolean; issues: AuthorIssue[] }
+function libraryIssue(code: string, message: string): AuthorIssue {
+  return { code, message, severity: 'error' } as AuthorIssue;
+}
+function libraryRel(kind: string, id: string, ext: string): string {
+  if (kind === 'skill') return `skills/${id}`;
+  if (kind === 'command') return `commands/${id}`;
+  if (kind === 'doc') return `docs/${id}.md`;
+  if (kind === 'config') return `config/${id}${ext}`;
+  return `other/${id}`;
+}
+function samePath(a: string, b: string): boolean {
+  return resolve(a).toLowerCase() === resolve(b).toLowerCase();
+}
+function stageIntoLibrary(source: string, origin = source, preferredId?: string): LibraryStage {
+  let actual = source;
+  let cleanup = () => { /* 本地来源不用清理 */ };
+  if (/^(npm:|github:|git\+|https?:\/\/)/.test(source)) {
+    try {
+      const fetched = fetchRemoteSource(source);
+      actual = fetched.dir;
+      cleanup = fetched.cleanup;
+    } catch (err) {
+      return { ok: false, issues: [libraryIssue('library-fetch', `取不到这个来源：${(err as Error).message}`)] };
+    }
+  } else {
+    actual = resolve(source);
+  }
+  try {
+    if (!existsSync(actual)) return { ok: false, issues: [libraryIssue('library-source', '这个路径不存在')] };
+    const current = scanLibrary();
+    const byPath = current.find((item) => samePath(item.path, actual));
+    if (byPath) return { ok: true, item: byPath, created: false, issues: [] };
+    const inspected = inspectSource(LIBRARY, actual);
+    const proposal = inspected.proposal;
+    if (!proposal) return { ok: false, issues: inspected.issues.length ? inspected.issues : [libraryIssue('library-add', '认不出这个资源')] };
+    let itemId = preferredId || proposal.id;
+    if (!preferredId && source.startsWith('npm:')) {
+      try {
+        const pkg = JSON.parse(readFileSync(join(actual, 'package.json'), 'utf8')) as { name?: string };
+        if (pkg.name) itemId = slug(String(pkg.name).split('/').pop() ?? itemId);
+      } catch { /* 没有 package.json 就用目录名 */ }
+    }
+    const existing = current.find((item) => item.kind === proposal.kind && item.id === itemId);
+    if (existing) return { ok: true, item: existing, created: false, issues: [] };
+    const ext = statSync(actual).isDirectory() ? '' : extname(actual);
+    const dest = join(LIBRARY, libraryRel(proposal.kind, itemId, ext));
+    mkdirSync(dirname(dest), { recursive: true });
+    cpSync(actual, dest, { recursive: true });
+    const key = `${proposal.kind}:${itemId}`;
+    const meta = readLibraryMeta();
+    meta[key] = { source: origin, addedAt: new Date().toISOString() };
+    writeLibraryMeta(meta);
+    const item: LibraryItem = { kind: proposal.kind, id: itemId, path: dest, name: basename(actual), description: describeSource(dest), source: origin, addedAt: meta[key]!.addedAt };
+    return { ok: true, item, created: true, issues: [] };
+  } finally {
+    cleanup();
+  }
+}
+function unstageLibraryItem(item: LibraryItem): void {
+  try { rmSync(item.path, { recursive: true, force: true }); } catch { /* 已清理 */ }
+  const meta = readLibraryMeta();
+  delete meta[`${item.kind}:${item.id}`];
+  writeLibraryMeta(meta);
+}
+/** 老包里已经落地的资源也补进库，避免"包里有、库里没有"的历史遗留。 */
+function backfillPackIntoLibrary(dir: string): void {
+  try {
+    const loaded = loadIntentFile(join(dir, 'pack.yaml'));
+    const label = loaded.intent.pack.name;
+    for (const part of loaded.intent.parts ?? []) {
+      if (!part.from.startsWith('./')) continue;
+      const source = resolve(dir, part.from.slice(2));
+      if (!existsSync(source)) continue;
+      const staged = stageIntoLibrary(source, `来自包：${label}`, part.id);
+      if (staged.ok && staged.created && staged.item) {
+        const key = `${staged.item.kind}:${staged.item.id}`;
+        const meta = readLibraryMeta();
+        meta[key] = { ...(meta[key] ?? {}), source: `来自包：${label}`, addedAt: meta[key]?.addedAt ?? new Date().toISOString() };
+        writeLibraryMeta(meta);
+      }
+    }
+  } catch { /* 不是包就跳过 */ }
+}
+/** 随手记：把一段文字落成一个 md。library=进资源库；pack=直接进当前包并登记成 doc part。 */
+interface NoteResult { ok: boolean; id?: string; path?: string; target: string; title: string; issues: AuthorIssue[]; item?: LibraryItem }
+function createNoteResource(title: string, content: string, target: 'library' | 'pack'): NoteResult {
+  const origin = '随手记';
+  const stamp = new Date().toISOString();
+  let note = newNote(title, content);
+  // 极端情况下的撞名保护：换盐重算，绝不覆盖已有文件。
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const taken = target === 'library'
+      ? existsSync(join(LIBRARY, 'docs', note.file))
+      : existsSync(join(packDir, 'notes', note.file));
+    if (!taken) break;
+    note = newNote(title, content, Date.now(), Math.random().toString(36).slice(2));
+  }
+  if (target === 'library') {
+    const dest = join(LIBRARY, 'docs', note.file);
+    if (existsSync(dest)) return { ok: false, target, title: note.title, issues: [libraryIssue('note-exists', '已经有一条同名随手记')] };
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, note.text, 'utf8');
+    const meta = readLibraryMeta();
+    meta[`doc:${note.id}`] = { source: origin, addedAt: stamp, description: note.title };
+    writeLibraryMeta(meta);
+    const item: LibraryItem = { kind: 'doc', id: note.id, path: dest, name: note.title, description: note.title, source: origin, addedAt: stamp };
+    return { ok: true, id: note.id, path: dest, target, title: note.title, issues: [], item };
+  }
+  // pack：写到 notes/ 下，scanTree 会把它推导成 doc part；再同步进 pack.yaml。
+  const dest = join(packDir, 'notes', note.file);
+  if (!existsSync(join(packDir, 'pack.yaml'))) return { ok: false, target, title: note.title, issues: [libraryIssue('note-nopack', '当前没有打开的包')] };
+  if (existsSync(dest)) return { ok: false, target, title: note.title, issues: [libraryIssue('note-exists', '已经有一条同名随手记')] };
+  mkdirSync(dirname(dest), { recursive: true });
+  writeFileSync(dest, note.text, 'utf8');
+  const rel = toRel(dest);
+  const derived = scanTree().parts.filter((p) => p.from === `./${rel}`);
+  const sync = syncDerived(derived);
+  if (!sync.ok) {
+    try { unlinkSync(dest); } catch { /* 已清 */ }
+    return { ok: false, target, title: note.title, issues: 'issues' in sync ? sync.issues : [libraryIssue('note-sync', sync.message)] };
+  }
+  const prov = readProv();
+  if (!prov.created.includes(rel)) { prov.created.push(rel); saveProv(prov); }
+  // 和包内其它资源一样回填资源库：下次打开包也会补，这里立刻补上保持一致。
+  backfillPackIntoLibrary(packDir);
+  return { ok: true, id: note.id, path: rel, target, title: note.title, issues: [] };
+}
+interface PackImportResult { ok: boolean; applied: string[]; issues: AuthorIssue[]; library?: LibraryItem }
+function importIntoPackViaLibrary(source: string, origin = source): PackImportResult {
+  const staged = stageIntoLibrary(source, origin);
+  if (!staged.ok || !staged.item) return { ok: false, applied: [], issues: staged.issues };
+  const result = ingest({ dir: packDir, from: staged.item.path, apply: true });
+  if (!result.ok) {
+    if (staged.created) unstageLibraryItem(staged.item);
+    return { ok: result.ok, applied: result.applied ?? [], issues: result.issues };
+  }
+  return { ok: true, applied: result.applied ?? [], issues: [], library: staged.item };
 }
 
 // ---------- 目录树与推导 ----------
@@ -678,15 +866,47 @@ function gitLog(): { hash: string; short: string; date: string; subject: string;
     });
   } catch { return []; }
 }
-function registryVersions(): string[] {
+function registryVersions(registry = join(ROOT, 'tmp', 'workbench-registry')): string[] {
   try {
     const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
     const [owner = '', name = ''] = loaded.intent.pack.name.split('/');
     if (!owner || !name) return [];
-    const dir = join(ROOT, 'tmp', 'workbench-registry', 'packs', owner, name);
+    const dir = join(registry, 'packs', owner, name);
     if (!existsSync(dir)) return [];
     return readdirSync(dir).filter((v) => statSync(join(dir, v)).isDirectory()).sort().reverse();
   } catch { return []; }
+}
+
+/** 仓库页的只读视图：读 index.json 和仓库策略，不写盘、不解析归档。 */
+function registryView(registryInput: string) {
+  const path = resolve(registryInput || join(ROOT, 'tmp', 'workbench-registry'));
+  const policyFile = join(path, '.packhub-registry.json');
+  let visibility: 'public' | 'private' = 'public';
+  let policyError = '';
+  if (existsSync(policyFile)) {
+    try {
+      const policy = JSON.parse(readFileSync(policyFile, 'utf8')) as { apiVersion?: string; visibility?: string };
+      if (policy.apiVersion !== 'packhub.dev/registry-policy/v0') policyError = '仓库策略版本不认识，按公开仓库显示';
+      else if (policy.visibility === 'private') visibility = 'private';
+      else if (policy.visibility !== 'public') policyError = '仓库策略的 visibility 不合法，按公开仓库显示';
+    } catch { policyError = '仓库策略不是合法 JSON，按公开仓库显示'; }
+  }
+  const indexFile = join(path, 'index.json');
+  let generatedAt: string | null = null;
+  let entries: Record<string, unknown>[] = [];
+  let error = '';
+  if (!existsSync(indexFile)) {
+    error = '这个仓库还没有 index.json；发布一个包之后就能在这里看到。';
+  } else {
+    try {
+      const raw = JSON.parse(readFileSync(indexFile, 'utf8')) as { packs?: unknown; generatedAt?: unknown };
+      entries = Array.isArray(raw.packs) ? raw.packs.filter((v): v is Record<string, unknown> => !!v && typeof v === 'object') : [];
+      if (typeof raw.generatedAt === 'string') generatedAt = raw.generatedAt;
+    } catch (err) {
+      error = `index.json 读不出来：${(err as Error).message}`;
+    }
+  }
+  return { ok: true, path, visibility, policyError, generatedAt, entries, error };
 }
 
 function versionFiles(commit: string): string[] {
@@ -781,6 +1001,17 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   try {
     if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { ok: true, items: scanLibrary() }); return; }
+    if (url.pathname === '/api/note/create' && req.method === 'POST') {
+      const input = await body(req);
+      const title = String(input.title ?? '').trim();
+      const content = String(input.content ?? '');
+      const target = input.target === 'pack' ? 'pack' : 'library';
+      if (!title && !content.trim()) return fail(res, 422, 'note-empty', '标题和内容至少写一个');
+      const result = createNoteResource(title, content, target);
+      if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
+      json(res, 200, { ok: true, id: result.id, path: result.path, target: result.target, title: result.title, item: result.item ?? null });
+      return;
+    }
     if (url.pathname === '/api/library/add' && req.method === 'POST') {
       const input = await body(req);
       const raw = String(input.source ?? input.path ?? '').trim();
@@ -988,7 +1219,63 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/api/versions' && req.method === 'GET') {
       const info = gitInfo();
-      json(res, 200, { ok: true, tracked: !!info, git: gitLog(), registry: registryVersions() });
+      const registry = String(url.searchParams.get('registry') ?? '');
+      json(res, 200, { ok: true, tracked: !!info, git: gitLog(), registry: registryVersions(registry ? resolve(registry) : undefined) });
+      return;
+    }
+    if (url.pathname === '/api/registry' && req.method === 'GET') {
+      json(res, 200, registryView(String(url.searchParams.get('registry') ?? '')));
+      return;
+    }
+    if (url.pathname === '/api/registry/configured' && req.method === 'GET') {
+      json(res, 200, { ok: true, configPath: configPath(), registries: listRegistries() });
+      return;
+    }
+    if (url.pathname === '/api/registry/pick' && req.method === 'POST') {
+      if (process.platform !== 'win32') return fail(res, 400, 'pick-unsupported', '本地目录选择只支持 Windows；可以直接填路径');
+      try {
+        const script = [
+          "Add-Type -AssemblyName System.Windows.Forms",
+          "$dialog = New-Object System.Windows.Forms.FolderBrowserDialog",
+          "$dialog.Description = '选择本地仓库目录'",
+          "$dialog.ShowNewFolderButton = $true",
+          "if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.SelectedPath }",
+        ].join('\n');
+        const picked = execFileSync('powershell.exe', ['-NoProfile', '-STA', '-Command', script], { encoding: 'utf8', timeout: 120000 }).trim();
+        if (!picked) return fail(res, 400, 'pick-canceled', '没有选择目录');
+        json(res, 200, { ok: true, path: picked });
+      } catch (err) {
+        fail(res, 400, 'pick-failed', `选择目录失败：${(err as Error).message}；可以直接填路径`);
+      }
+      return;
+    }
+    if (url.pathname === '/api/registry/register' && req.method === 'POST') {
+      const input = await body(req);
+      const rawPath = String(input.path ?? '').trim();
+      if (!rawPath) return fail(res, 400, 'usage', '先填仓库目录');
+      const visibility = input.kind === 'private' ? 'private' : 'public';
+      const root = resolve(rawPath);
+      const fallbackName = `local-${basename(root).replace(/[^A-Za-z0-9._-]+/g, '-') || 'registry'}`;
+      const name = String(input.name ?? '').trim() || fallbackName;
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return fail(res, 400, 'usage', '仓库名只能用字母、数字、点、横线和下划线，且以字母或数字开头');
+      try {
+        mkdirSync(root, { recursive: true });
+        if (visibility === 'private' && !existsSync(join(root, '.packhub-registry.json'))) {
+          writeFileSync(
+            join(root, '.packhub-registry.json'),
+            `${JSON.stringify({ apiVersion: 'packhub.dev/registry-policy/v0', visibility: 'private' }, null, 2)}\n`,
+            'utf8',
+          );
+        }
+        const indexUrl = join(root, 'index.json').replace(/\\/g, '/');
+        upsertRegistry(
+          { name, url: indexUrl, mode: 'local', root: root.replace(/\\/g, '/'), visibility },
+          { setDefault: input.setDefault === true },
+        );
+        json(res, 200, { ok: true, name, root: root.replace(/\\/g, '/'), url: indexUrl, visibility, configPath: configPath() });
+      } catch (err) {
+        fail(res, 400, 'registry-register-failed', `登记仓库失败：${(err as Error).message}`);
+      }
       return;
     }
     if (url.pathname === '/api/restore' && req.method === 'POST') {
@@ -1114,6 +1401,7 @@ const server = createServer(async (req, res) => {
       if (!existsSync(join(dir, 'pack.yaml'))) return fail(res, 400, 'pack-missing', '这个目录里没有 pack.yaml');
       packDir = dir;
       rememberPack(dir);
+      backfillPackIntoLibrary(dir);
       json(res, 200, { ok: true, current: packDir });
       return;
     }
@@ -1151,6 +1439,120 @@ const server = createServer(async (req, res) => {
       packDir = dir;
       rememberPack(dir);
       json(res, 200, { ok: true, current: packDir, name, dir });
+      return;
+    }
+    if (url.pathname === '/api/packs/import/preview' && req.method === 'POST') {
+      const input = await body(req);
+      json(res, 200, previewPackImport(String(input.path ?? ''), IMPORTS_ROOT));
+      return;
+    }
+    // 拖拽暂存：把拖进来的文件夹文件列表 / 单个归档落到临时目录，只给预览，不写包区。
+    if (url.pathname === '/api/packs/import/stage' && req.method === 'POST') {
+      const input = await body(req);
+      try {
+        const staged = await stageDroppedPack({
+          name: String(input.name ?? ''),
+          data: String(input.data ?? ''),
+          files: Array.isArray(input.files) ? input.files as { path: string; data: string }[] : undefined,
+        }, IMPORTS_ROOT);
+        const token = `pst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        PACK_STAGE_SESSIONS.set(token, { dir: staged.dir, root: staged.root, at: Date.now() });
+        json(res, 200, { ok: staged.preview.ok, token, preview: staged.preview });
+      } catch (err) {
+        fail(res, 422, 'pack-stage-failed', (err as Error).message);
+      }
+      return;
+    }
+    // 暂存提交：凭 token 把暂存包复制进工作台包区并打开；成功后清理临时目录。
+    if (url.pathname === '/api/packs/import/commit' && req.method === 'POST') {
+      const input = await body(req);
+      const token = String(input.token ?? '');
+      const session = packStageGet(token);
+      if (!session) return fail(res, 410, 'stage-expired', '暂存已过期，请重新拖入');
+      try {
+        const imported = await commitStagedPack(session.root, IMPORTS_ROOT);
+        if (!imported.ok) return json(res, 422, { ...imported, ok: false });
+        packDir = imported.dir;
+        rememberPack(imported.dir);
+        backfillPackIntoLibrary(imported.dir);
+        json(res, 200, { ...imported, ok: true, current: imported.dir });
+      } catch (err) {
+        fail(res, 400, 'pack-commit-failed', `导入失败：${(err as Error).message}`);
+      } finally {
+        rmSync(session.dir, { recursive: true, force: true });
+        PACK_STAGE_SESSIONS.delete(token);
+      }
+      return;
+    }
+    if (url.pathname === '/api/packs/import/stage-cancel' && req.method === 'POST') {
+      const input = await body(req);
+      const token = String(input.token ?? '');
+      const session = PACK_STAGE_SESSIONS.get(token);
+      if (session) { rmSync(session.dir, { recursive: true, force: true }); PACK_STAGE_SESSIONS.delete(token); }
+      json(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/packs/import' && req.method === 'POST') {
+      const input = await body(req);
+      const source = String(input.path ?? '').trim();
+      if (!source) return fail(res, 400, 'usage', '先填来源目录或 .phub 文件');
+      try {
+        const imported = await importPackInto(source, IMPORTS_ROOT);
+        if (!imported.ok) return json(res, 422, { ...imported, ok: false });
+        // 导入产物登记进最近并直接打开：用户看到的是新副本，不是外部来源。
+        packDir = imported.dir;
+        rememberPack(imported.dir);
+        backfillPackIntoLibrary(imported.dir);
+        json(res, 200, { ...imported, ok: true, current: imported.dir });
+      } catch (err) {
+        fail(res, 400, 'pack-import-failed', `导入失败：${(err as Error).message}`);
+      }
+      return;
+    }
+    // 拖进来就导入：接 base64 归档（.zip/.rar/.phub），解压定位包根后整包复制进包区，
+    // 成功后直接打开。这个端点刻意不做预览/勾选——拖拽场景用户要的是"别让我选"。
+    if (url.pathname === '/api/packs/import-drop' && req.method === 'POST') {
+      const input = await body(req);
+      const name = String(input.name ?? '');
+      const raw = String(input.data ?? '');
+      if (!raw) return fail(res, 400, 'usage', '没有收到文件内容');
+      if (!/\.(zip|rar|phub)$/i.test(name)) return fail(res, 400, 'usage', '只支持 .zip / .rar / .phub 整包');
+      let data: Uint8Array;
+      try {
+        const buf = Buffer.from(raw, 'base64');
+        data = new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+      } catch { return fail(res, 400, 'usage', '文件内容不是有效的 base64'); }
+      try {
+        const imported = await importArchiveInto(data, name, IMPORTS_ROOT);
+        if (!imported.ok) return json(res, 422, { ...imported, ok: false });
+        packDir = imported.dir;
+        rememberPack(imported.dir);
+        backfillPackIntoLibrary(imported.dir);
+        json(res, 200, { ...imported, ok: true, current: imported.dir });
+      } catch (err) {
+        fail(res, 400, 'pack-drop-failed', `导入失败：${(err as Error).message}`);
+      }
+      return;
+    }
+    if (url.pathname === '/api/packs/pick' && req.method === 'POST') {
+      if (process.platform !== 'win32') return fail(res, 400, 'pick-unsupported', '本地选择只支持 Windows；可以直接填路径');
+      try {
+        const input = await body(req).catch(() => ({}) as Record<string, unknown>);
+        const wantFile = input.kind === 'file';
+        const resultProp = wantFile ? '$dialog.FileName' : '$dialog.SelectedPath';
+        const script = [
+          'Add-Type -AssemblyName System.Windows.Forms',
+          wantFile
+            ? "$dialog = New-Object System.Windows.Forms.OpenFileDialog; $dialog.Filter = 'Pack 归档 (*.phub)|*.phub'"
+            : '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog; $dialog.ShowNewFolderButton = $true',
+          `if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output ${resultProp} }`,
+        ].join('\n');
+        const picked = execFileSync('powershell.exe', ['-NoProfile', '-STA', '-Command', script], { encoding: 'utf8', timeout: 120000 }).trim();
+        if (!picked) return fail(res, 400, 'pick-canceled', '没有选择');
+        json(res, 200, { ok: true, path: picked });
+      } catch (err) {
+        fail(res, 400, 'pick-failed', `选择失败：${(err as Error).message}；可以直接填路径`);
+      }
       return;
     }
     if (url.pathname === '/api/author-notes' && req.method === 'GET') {
@@ -1318,6 +1720,84 @@ const server = createServer(async (req, res) => {
       json(res, 200, { ok: true });
       return;
     }
+    if (url.pathname === '/api/archive/preview' && req.method === 'POST') {
+      const input = await body(req);
+      const name = String(input.name ?? '');
+      const raw = String(input.data ?? '');
+      if (!raw) return fail(res, 400, 'usage', '没有收到压缩包内容');
+      let data: Uint8Array;
+      try {
+        const buf = Buffer.from(raw, 'base64');
+        data = new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+      } catch { return fail(res, 400, 'usage', '压缩包内容不是有效的 base64'); }
+      let unpacked;
+      try {
+        unpacked = await unpackArchive(data, name);
+      } catch (err) {
+        return fail(res, 422, 'archive-unpack', (err as Error).message);
+      }
+      const candidates = scanSources(packDir, unpacked.dir).map((p, index) => ({
+        index,
+        kind: p.kind,
+        id: p.id,
+        from: p.from,
+        title: p.title,
+        description: p.description,
+        notes: p.notes,
+        issues: p.issues,
+        conflict: existsSync(resolve(packDir, p.from.replace(/^\.\//, ''))),
+      }));
+      if (!candidates.length) {
+        removeUnpacked(unpacked.dir);
+        return fail(res, 422, 'archive-empty', '压缩包里没有识别得出的资源');
+      }
+      const token = `arc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      ARCHIVE_SESSIONS.set(token, { dir: unpacked.dir, files: unpacked.files, at: Date.now(), name });
+      json(res, 200, { ok: true, token, name, candidates, notes: unpacked.notes, fileCount: unpacked.files.length });
+      return;
+    }
+    if (url.pathname === '/api/archive/import' && req.method === 'POST') {
+      const input = await body(req);
+      const token = String(input.token ?? '');
+      const session = archiveGet(token);
+      if (!session) return fail(res, 410, 'archive-expired', '预览已过期，请重新拖入压缩包');
+      const wanted = Array.isArray(input.picks) ? input.picks.map(Number) : [];
+      if (!wanted.length) { json(res, 200, { ok: true, applied: [] }); return; }
+      const proposals = scanSources(packDir, session.dir);
+      const picked = proposals.filter((_, i) => wanted.includes(i));
+      const applied: string[] = [];
+      const issues: AuthorIssue[] = [];
+      const library: LibraryItem[] = [];
+      try {
+        for (const proposal of picked) {
+          const result = importIntoPackViaLibrary(proposal.source ?? proposal.from, `压缩包：${session.name}`);
+          if (result.ok) {
+            applied.push(...result.applied);
+            if (result.library) library.push(result.library);
+          } else issues.push(...result.issues);
+        }
+      } finally {
+        removeUnpacked(session.dir);
+        ARCHIVE_SESSIONS.delete(token);
+      }
+      if (issues.length) { json(res, 400, { ok: false, applied, issues }); return; }
+      const prov = readProv();
+      for (const id of applied) {
+        const part = (loadIntentFile(join(packDir, 'pack.yaml')).intent.parts ?? []).find((p) => p.id === id);
+        if (part && part.from.startsWith('./') && !prov.imported.includes(part.from.slice(2))) prov.imported.push(part.from.slice(2));
+      }
+      saveProv(prov);
+      json(res, 200, { ok: true, applied, library });
+      return;
+    }
+    if (url.pathname === '/api/archive/cancel' && req.method === 'POST') {
+      const input = await body(req);
+      const token = String(input.token ?? '');
+      const session = ARCHIVE_SESSIONS.get(token);
+      if (session) { removeUnpacked(session.dir); ARCHIVE_SESSIONS.delete(token); }
+      json(res, 200, { ok: true });
+      return;
+    }
     if (url.pathname === '/api/inspect' && req.method === 'POST') {
       const input = await body(req);
       const paths = Array.isArray(input.paths) ? input.paths.map(String) : [];
@@ -1334,19 +1814,21 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const paths = Array.isArray(input.paths) ? input.paths.map(String) : [];
       const prov = readProv();
+      const library: LibraryItem[] = [];
       const results = paths.map((path) => {
-        const result = ingest({ dir: packDir, from: path, apply: true });
+        const result = importIntoPackViaLibrary(path, path);
         if (result.ok) {
           for (const id of result.applied) {
             const part = (loadIntentFile(join(packDir, 'pack.yaml')).intent.parts ?? []).find((p) => p.id === id);
             if (part && part.from.startsWith('./') && !prov.imported.includes(part.from.slice(2))) prov.imported.push(part.from.slice(2));
           }
+          if (result.library) library.push(result.library);
         }
-        return { path, ok: result.ok, applied: result.applied, issues: result.issues };
+        return { path, ok: result.ok, applied: result.applied, issues: result.issues, library: result.library ? { kind: result.library.kind, id: result.library.id } : undefined };
       });
       saveProv(prov);
       const ok = results.every((r) => r.ok);
-      json(res, ok ? 200 : 400, { ok, results });
+      json(res, ok ? 200 : 400, { ok, results, library });
       return;
     }
     if (url.pathname === '/api/edit' && req.method === 'POST') {
@@ -1484,7 +1966,12 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const registry = String(input.registry ?? '');
       if (!registry) return fail(res, 400, 'usage', 'registry 必填');
-      const result = await shipPack({ dir: packDir, registry: resolve(registry), ...(input.out ? { out: resolve(String(input.out)) } : {}) });
+      const result = await shipPack({
+        dir: packDir,
+        registry: resolve(registry),
+        ...(input.registryVisibility === 'private' || input.registryKind === 'private' ? { registryVisibility: 'private' as const } : {}),
+        ...(input.out ? { out: resolve(String(input.out)) } : {}),
+      });
       if (!result.ok) { json(res, 400, { ok: false, issues: result.issues }); return; }
       const indexPath = join(resolve(registry), 'index.json');
       let install: string | undefined;
@@ -1515,6 +2002,8 @@ const server = createServer(async (req, res) => {
     json(res, 500, { ok: false, issues: [{ code: 'server', message: (err as Error).message }] });
   }
 });
+
+for (const dir of [packDir, ...readRecents()]) backfillPackIntoLibrary(dir);
 
 function listen(port: number, attempt = 0): void {
   server.once('error', (err: NodeJS.ErrnoException) => {

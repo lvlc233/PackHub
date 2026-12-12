@@ -15,7 +15,10 @@
     "@codemirror/view": "^6.44.2",
     "@packhub/authoring": "workspace:*",
     "@packhub/kernel": "workspace:*",
+    "@packhub/runtime": "workspace:*",
     "codemirror": "^6.0.2",
+    "fflate": "^0.8.4",
+    "node-unrar-js": "^2.0.2",
     "yaml": "^2.9.1"
   }
 }
