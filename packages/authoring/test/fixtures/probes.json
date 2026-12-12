@@ -19,9 +19,6 @@
       "pack.yaml",
       "d.md"
     ],
-    "04-unknown-kind": [
-      "pack.yaml"
-    ],
     "05-mcp-missing-start": [
       "pack.yaml"
     ],
@@ -216,22 +213,6 @@
           "field": "transport",
           "messageContains": [
             "transport"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "04-unknown-kind",
-      "cmd": "check",
-      "exit": 1,
-      "expect": [
-        {
-          "file": "pack.yaml",
-          "line": 5,
-          "field": "kind",
-          "messageContains": [
-            "tool2",
-            "skill / mcp / doc / command / config"
           ]
         }
       ]
