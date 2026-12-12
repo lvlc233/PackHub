@@ -54,7 +54,8 @@ const PAL_METHODS = [
   'remove',
   'adopt',
   'modes',
-  'pickFile'
+  'pickFile',
+  'registries'
 ];
 const PLACEHOLDER = /还没接|占位|敬请期待|即将上线|coming\s*soon|尚未实现|TODO|FIXME/i;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

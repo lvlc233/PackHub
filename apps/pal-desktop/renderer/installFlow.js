@@ -44,6 +44,8 @@ let hostsCache = [];
 let hostLoadError = null;
 let dataHomeCache = null;
 let hostsInflight = null;
+let registryCache = [];
+let registriesInflight = null;
 let bound = false;
 
 /* ---------- 转义 / 上下文工具 ---------- */
@@ -409,10 +411,31 @@ function outputMeta() {
 /* ---------- 页面 ---------- */
 
 /** 安装页 HTML（app.js 的 renderStage 调这个）。 */
+async function ensureRegistries(ctx) {
+  const pal = palOf(ctx);
+  if (!pal || typeof pal.registries !== 'function') return;
+  if (registryCache.length || registriesInflight) return;
+  registriesInflight = (async () => {
+    try {
+      const list = await pal.registries();
+      if (Array.isArray(list)) registryCache = list;
+    } catch {
+      registryCache = [];
+    }
+    registriesInflight = null;
+    if (lastCtx) {
+      mirror(lastCtx);
+      syncDom(lastCtx);
+    }
+  })();
+  return registriesInflight;
+}
+
 export function renderInstall(ctx) {
   lastCtx = ctx || lastCtx;
   bind();
   mirror(ctx || lastCtx);
+  void ensureRegistries(ctx);
   return `<section class="page" data-page="install">${installInner(ctx)}</section>`;
 }
 
@@ -465,6 +488,13 @@ function installInner(ctx) {
             ${radio('sourceKind', 'phub', '.phub 文件')}
             ${radio('sourceKind', 'registry', 'registry 名')}
           </div>
+          ${draft.sourceKind === 'registry' ? `<div class="field">
+            <label class="field-label" for="install-registry-pick">已配置仓库</label>
+            <select id="install-registry-pick" class="input" data-field="registryPick" data-testid="install-registry">
+              <option value="">选择仓库…</option>
+              ${registryCache.map((r) => `<option value="${esc(r.name)}" ${draft.source === r.name ? 'selected' : ''}>${esc(r.name)}${r.default ? ' · 默认' : ''}${r.visibility === 'private' ? ' · 私有' : ''}</option>`).join('')}
+            </select>
+          </div>` : ''}
           <div class="field">
             <label class="field-label" for="install-source">来源位置</label>
             <div class="input-row">
@@ -1068,7 +1098,16 @@ function onFormEvent(event) {
   const root = target.closest('[data-page="install"]');
   if (!root) return;
   const field = target.closest('[data-field]');
-  if (!field || !FORM_FIELDS.includes(field.dataset.field)) return;
+  if (!field) return;
+  if (field.dataset.field === 'registryPick') {
+    const sourceInput = root.querySelector('[data-field="source"]');
+    if (sourceInput) sourceInput.value = target.value;
+    draft.source = target.value;
+    mirror(lastCtx || {});
+    syncDom(lastCtx || {});
+    return;
+  }
+  if (!FORM_FIELDS.includes(field.dataset.field)) return;
   readDraftFromDom(root);
   syncDom(lastCtx || {});
 }

@@ -13,6 +13,7 @@
 
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, systemPreferences } = require('electron');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 
@@ -497,6 +498,22 @@ async function logTail(name, requestedLines) {
   return { path: tail.path, lines: tail.lines, truncated: tail.truncated };
 }
 
+/** 本机已配置的 registry：与 @packhub/runtime/src/config.ts 的 configPath/listRegistries 同形。 */
+function registries_() {
+  const home = process.env.PACKHUB_HOME || path.join(os.homedir(), '.packhub');
+  const file = path.join(home, 'config.json');
+  if (!fs.existsSync(file)) return [];
+  try {
+    const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const list = Array.isArray(cfg.registries) ? cfg.registries : [];
+    return list
+      .filter((r) => r && typeof r.name === 'string' && typeof r.url === 'string')
+      .map((r) => ({ ...r, default: cfg.defaultRegistry === r.name }));
+  } catch {
+    return [];
+  }
+}
+
 /** IPC 方法表：key 是进来的 method 字符串，只认这里的名字（CONTRACT §5 一张表）。 */
 const METHOD_TABLE = Object.freeze({
   list,
@@ -511,6 +528,7 @@ const METHOD_TABLE = Object.freeze({
   health,
   hosts: hosts_,
   packs,
+  registries: registries_,
   pickDirectory,
   pickFile,
   scanProject,

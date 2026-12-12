@@ -46,6 +46,7 @@ const pal = {
   health: (name) => call('health', name),
   hosts: () => call('hosts'),
   packs: () => call('packs'),
+  registries: () => call('registries'),
   logTail: (name, lines) => call('logTail', name, lines),
 
   /* 目录、文件与扫描 */
