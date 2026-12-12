@@ -244,12 +244,18 @@ function validatePart(
   unknownKeys(doc, ['parts', String(index)], PART_KEYS, file, issues, lineAt);
 
   const kind = part.kind;
-  if (typeof kind !== 'string' || !(PART_KINDS as readonly string[]).includes(kind)) {
+  if (typeof kind !== 'string' || !ID_PATTERN.test(kind)) {
     issues.error({
       code: 'shape', file, line: lineOf(`${path}.kind`), field: 'kind',
-      message: `不认识的部件种类：${String(kind)}（可选 ${PART_KINDS.join(' / ')}）`,
+      message: `部件标签只能用小写字母、数字、-（现在是 ${String(kind)}）`,
     });
     return;
+  }
+  if (!(PART_KINDS as readonly string[]).includes(kind)) {
+    issues.warn({
+      code: 'unknown-tag', file, line: lineOf(`${path}.kind`), field: 'kind',
+      message: `未知部件标签：${kind}；按默认落点收着（${PART_KINDS.join(' / ')} 只是便于理解的词表，不是可选值）`,
+    });
   }
 
   if (part.id !== undefined) {

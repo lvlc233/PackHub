@@ -156,7 +156,10 @@ function varsOf(part: IntentPart, id: string): ResolvedPart['vars'] {
       ...(first ? { entry: `\${layout.binDir}/${first.name}` } : {}),
     };
   }
-  return { config: '${layout.configFile}' };
+  if (part.kind === 'mcp') return { config: '${layout.configFile}' };
+  // 未知标签：宿主没有为它声明落点时，包自己收着（knowledge 是默认落点）。
+  const dir = '${layout.knowledgeDir}';
+  return { dir, file: `${dir}/${fileNameOf(part.from)}` };
 }
 
 /** 与 kernel 的 fileNameOf 同口径：取定位符最后一段；没有点就补 .md。 */
@@ -444,19 +447,24 @@ function toManifest(
       });
       continue;
     }
-    // mcp：作者写的参数先铺上，再把整合层调的参数并进去
-    const transport = part.transport ?? (part.from.startsWith('https://') ? 'http' : 'stdio');
-    const config: Record<string, unknown> = {};
-    if (part.args) config.args = part.args;
-    if (part.env) config.env = part.env;
-    Object.assign(config, adjust.tuneConfigs.get(part.id) ?? {});
-    resources.push({
-      ...base,
-      type: 'mcp',
-      transport,
-      ...(Object.keys(config).length > 0 ? { config } : {}),
-      ...(part.token ? { auth: { env: part.token } } : {}),
-    });
+    if (part.kind === 'mcp') {
+      // mcp：作者写的参数先铺上，再把整合层调的参数并进去
+      const transport = part.transport ?? (part.from.startsWith('https://') ? 'http' : 'stdio');
+      const config: Record<string, unknown> = {};
+      if (part.args) config.args = part.args;
+      if (part.env) config.env = part.env;
+      Object.assign(config, adjust.tuneConfigs.get(part.id) ?? {});
+      resources.push({
+        ...base,
+        type: 'mcp',
+        transport,
+        ...(Object.keys(config).length > 0 ? { config } : {}),
+        ...(part.token ? { auth: { env: part.token } } : {}),
+      });
+      continue;
+    }
+    // 未知标签：编译成默认 knowledge 资源，落点由宿主决定；宿主不认就由包自己收着。
+    resources.push(base);
   }
 
   const verify: VerifyCheck[] = [];

@@ -26,10 +26,11 @@ import {
   type AuthorIssue,
   type IngestProposal,
   type IntentPatch,
-  type PartKind,
+  PART_KINDS,
 } from '@packhub/authoring';
 
-const KINDS = ['skill', 'mcp', 'doc', 'command', 'config'] as const;
+/** 已知标签词表：只用来猜第一个位置参数是不是 kind，不是可选值清单。 */
+const KINDS: readonly string[] = PART_KINDS;
 const KIND_LABEL: Record<string, string> = { skill: '技能', mcp: '工具服务', doc: '资料', command: '命令', config: '配置' };
 const API = {
   new: 'packhub.dev/author-new/v0',
@@ -160,7 +161,7 @@ export const addCommand = command({
     const first = args.kind ? String(args.kind) : '';
     const second = args.from ? String(args.from) : '';
     const looksLikePath = first !== '' && (existsSync(resolve(first)) || first.startsWith('./') || first.startsWith('../') || /^[A-Za-z]:[\\/]/.test(first));
-    if (!KINDS.includes(first as PartKind) && (looksLikePath || (first !== '' && second === ''))) {
+    if (!KINDS.includes(first) && (looksLikePath || (first !== '' && second === ''))) {
       const result = ingest({
         dir,
         from: first,
@@ -179,8 +180,8 @@ export const addCommand = command({
       return;
     }
 
-    const kind = first as PartKind;
-    if (!KINDS.includes(kind)) fail([{ code: 'usage', file: '', line: 1, field: 'kind', message: `不认识的部件种类：${kind}（可选 ${KINDS.join(' / ')}）`, severity: 'error' }], jsonMode, EXIT.USAGE, API.add);
+    const kind = first;
+    if (!/^[a-z][a-z0-9-]*$/.test(kind)) fail([{ code: 'usage', file: '', line: 1, field: 'kind', message: `部件标签只能用小写字母、数字、-（现在是 ${kind}）`, severity: 'error' }], jsonMode, EXIT.USAGE, API.add);
     if (!second) fail([{ code: 'usage', file: '', line: 1, field: 'from', message: '缺来源：给一个路径让系统识别，或写 <kind> <来源>', severity: 'error' }], jsonMode, EXIT.USAGE, API.add);
     const commands = list(args.command).map((pair) => {
       const [name, run, usage] = pair.split('=');

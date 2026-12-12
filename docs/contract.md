@@ -146,7 +146,7 @@ checks:
 不变量：
 
 1. 必填只有 `apiVersion` / `pack.name` / `pack.version`；`parts` 可以为空，未知字段报错，带文件名、行号、字段与修法。
-2. `parts[].kind` 是闭集 `skill` / `mcp` / `doc` / `command` / `config`；`from` 只认 `./` / `npm:` / `https://` / `github:`（`github:` 只用于技能）。
+2. `parts[].kind` 是**标签**（小写字母、数字、`-`），不是枚举：`skill` / `mcp` / `doc` / `command` / `config` 只是已知词表，便于理解，作者可以写任意标签。未知标签给一条 warning，编译成默认 `knowledge` 资源；宿主没有为它声明落点时由包自己收着（`destinations.ts` 的 `PACK_PATHS`）。`from` 只认 `./` / `npm:` / `https://` / `github:`（`github:` 只用于技能）。
 3. 作者不写令牌，也不写资源之间的依赖：资源按清单顺序独立安装，装不装只由作者的选择决定。
 4. `{{parts.<id>.dir|file|entry|config}}` 只允许出现在 `checks.run` 与 `about`；编译成 §2 里的 `${layout.*}`。
 5. `https` 来源必须带 `integrity`，或 `build --fetch` 现算；`import` 保留作者写的摘要并校验。
