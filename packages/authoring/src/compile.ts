@@ -417,6 +417,8 @@ function toManifest(
       id: part.id,
       type: 'knowledge',
       source: part.from,
+      // 上游来源随资源进清单，只用于发现更新；不参与安装与 contentHash。
+      ...(part.origin ? { origin: part.origin.trim() } : {}),
       // 标签随资源进清单：宿主适配器靠它认领「我能把这份资源用成什么面」；
       // type 仍是落点路由用的闭集，两者各管一件事。
       tags: [part.kind],

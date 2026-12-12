@@ -1,18 +1,43 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream, mkdirSync, rmSync, statSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { createWriteStream, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, type Stats } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, sep } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { fetch as undiciFetch, ProxyAgent, setGlobalDispatcher } from 'undici';
+import { x as untar, type ReadEntry } from 'tar';
+import { fetch as undiciFetch, ProxyAgent } from 'undici';
 
-let proxyReady = false;
+type FetchInit = NonNullable<Parameters<typeof undiciFetch>[1]>;
 
-/** 本机有 HTTPS_PROXY 时走代理（Node 自带的 fetch 不读环境变量）。 */
-function ensureProxy(): void {
-  if (proxyReady) return;
-  proxyReady = true;
+/**
+ * 本机有 HTTP(S)_PROXY 时走代理（Node 的 fetch 不读环境变量），但 NO_PROXY 的主机必须直连。
+ * 不能像以前那样 setGlobalDispatcher：那会把 localhost 的本地测试服务器也塞进代理，
+ * 于是本机 HTTP 测试全部拿到 404/超时。
+ */
+function proxyFor(url: string): ProxyAgent | undefined {
   const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy ?? process.env.HTTP_PROXY;
-  if (proxy) setGlobalDispatcher(new ProxyAgent(proxy));
+  if (!proxy) return undefined;
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
+  const rules = (process.env.NO_PROXY ?? process.env.no_proxy ?? '')
+    .split(',')
+    .map((rule) => rule.trim().toLowerCase())
+    .filter(Boolean);
+  const bypass = rules.some((rule) => {
+    if (rule === '*') return true;
+    const bare = rule.replace(/^\./, '').split(':')[0] ?? '';
+    return bare === host || host.endsWith(`.${bare}`);
+  });
+  return bypass ? undefined : new ProxyAgent(proxy);
+}
+
+async function fetchWithProxy(url: string, init: FetchInit = {}): Promise<Awaited<ReturnType<typeof undiciFetch>>> {
+  const dispatcher = proxyFor(url);
+  return undiciFetch(url, dispatcher ? { ...init, dispatcher } : init);
 }
 
 export type FetchErrorCode =
@@ -73,8 +98,7 @@ export function resolveDownloadUrl(source: string): { url: string; kind: 'npm' |
 /** npm 的版本元数据里拿 tarball 与官方 integrity。 */
 async function npmTarball(source: string): Promise<{ url: string; integrity?: string }> {
   const { url } = resolveDownloadUrl(source);
-  ensureProxy();
-  const res = await undiciFetch(url, { headers: { accept: 'application/json' } });
+  const res = await fetchWithProxy(url, { headers: { accept: 'application/json' } });
   if (!res.ok) {
     throw new FetchError(`npm 元数据请求失败 ${res.status}：${source}`, 'http-status');
   }
@@ -130,7 +154,6 @@ export async function download(
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
 
-  ensureProxy();
   // 一个 controller 管整个请求与读取：timer 到点就 abort，pipeline 也跟着断。
   const controller = new AbortController();
   let timedOut = false;
@@ -142,7 +165,7 @@ export async function download(
   // createWriteStream 会立刻截断目标文件：从它开过之后就属于「已写出」，失败必须清掉。
   let wrote = false;
   try {
-    const res = await undiciFetch(url, {
+    const res = await fetchWithProxy(url, {
       redirect: 'follow',
       signal: controller.signal,
       ...(opts.headers ? { headers: opts.headers } : {}),
@@ -204,19 +227,82 @@ export async function download(
   }
 }
 
+/** 列出目录里的普通文件，统一用 `/` 返回，避免不同平台写进 provenance 时变形。 */
+function listFiles(root: string, dir = root): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listFiles(root, full));
+    else if (entry.isFile()) out.push(relative(root, full).split(sep).join('/'));
+  }
+  return out;
+}
+
+export interface GithubSubdirResult {
+  dir: string;
+  files: string[];
+}
+
+/**
+ * 取 GitHub 仓库的某个子目录到临时目录。
+ * 走 codeload 的 tarball（api.github.com 可用但 raw.githubusercontent.com 常被代理挡），
+ * strip 掉 tarball 的根目录，只放目标子目录里的普通文件；符号链接与其它条目一律不要。
+ */
+export async function fetchGithubSubdir(
+  source: string,
+  subpath: string,
+  opts: { maxBytes?: number; timeoutMs?: number } = {},
+): Promise<GithubSubdirResult> {
+  const clean = subpath.replace(/^\/+|\/+$/g, '');
+  const parts = clean.split('/').filter(Boolean);
+  if (!clean || parts.some((p) => p === '.' || p === '..' || p.includes('\\'))) {
+    throw new FetchError(`不安全的 github 子路径：${subpath}`, 'not-found');
+  }
+  const prefix = `${parts.join('/')}/`;
+  const temp = join(mkdtempSync(join(tmpdir(), 'packhub-gh-')), 'tree');
+  mkdirSync(temp, { recursive: true });
+  const tarball = join(dirname(temp), 'repo.tar.gz');
+  try {
+    await download(source, tarball, undefined, {
+      maxBytes: opts.maxBytes ?? 40 * 1024 * 1024,
+      timeoutMs: opts.timeoutMs ?? 60_000,
+    });
+    await untar({
+      file: tarball,
+      cwd: temp,
+      // tarball 根目录占 1 段，目标子目录再占 parts.length 段；都剥掉后才是相对技能目录的路径。
+      strip: 1 + parts.length,
+      filter: (path: string, entry: Stats | ReadEntry) => {
+        const type = 'type' in entry ? entry.type : undefined;
+        if (type !== 'File' && type !== 'Directory') return false;
+        const afterRoot = path.split('/').slice(1).join('/').replace(/\/$/, '');
+        if (afterRoot.split('/').some((p) => p === '..')) return false;
+        if (type === 'Directory') {
+          return afterRoot === '' || afterRoot === clean || afterRoot.startsWith(prefix);
+        }
+        return afterRoot.startsWith(prefix);
+      },
+    });
+    return { dir: temp, files: listFiles(temp) };
+  } catch (err) {
+    rmSync(dirname(temp), { recursive: true, force: true });
+    throw err;
+  } finally {
+    rmSync(tarball, { force: true });
+  }
+}
+
 export const __internals = { npmTarball };
 
 /** 走代理的文本请求：索引、元数据这类小文件用，和 download 共用同一套代理设置。 */
 export async function httpText(url: string, headers: Record<string, string> = {}): Promise<string> {
-  ensureProxy();
-  const res = await undiciFetch(url, { headers, redirect: 'follow' });
+  const res = await fetchWithProxy(url, { headers, redirect: 'follow' });
   if (!res.ok) throw new FetchError(`请求失败 ${res.status}：${safeUrl(url)}`, 'http-status');
   return res.text();
 }
 
 export async function httpJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
-  ensureProxy();
-  const res = await undiciFetch(url, { headers, redirect: 'follow' });
+  const res = await fetchWithProxy(url, { headers, redirect: 'follow' });
   if (!res.ok) throw new FetchError(`请求失败 ${res.status}：${safeUrl(url)}`, 'http-status');
   return (await res.json()) as T;
 }
@@ -276,10 +362,9 @@ export async function resolvePypiSdist(spec: string): Promise<PypiSdist> {
   const name = body.slice(0, at);
   const version = body.slice(at + 1);
 
-  ensureProxy();
   let res: Response;
   try {
-    res = (await undiciFetch(
+    res = (await fetchWithProxy(
       `https://pypi.org/pypi/${encodeURIComponent(name)}/${encodeURIComponent(version)}/json`,
       { headers: { accept: 'application/json' } },
     )) as unknown as Response;

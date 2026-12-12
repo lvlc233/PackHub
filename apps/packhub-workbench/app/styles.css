@@ -972,6 +972,11 @@ body.pack-mode .canvas { padding: 0; overflow: auto; }
 }
 .pw-result.is-error { border-left-color: var(--danger); color: var(--danger); }
 .pw-result strong { display: block; margin-bottom: 2px; }
+.pw-upstream { border: 1px solid var(--hairline); border-left: 3px solid var(--accent); background: var(--raised); border-radius: var(--radius-sm); padding: 10px 14px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+.pw-upstream strong { display: block; margin-bottom: 2px; font-size: 13px; }
+.pw-up-line { display: flex; gap: 10px; align-items: baseline; }
+.pw-up-new { color: var(--ok); font-weight: 600; }
+.pw-upstream .pw-muted { font-size: 11px; }
 .pw-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
 .pw-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .pw-side { position: sticky; top: 16px; min-width: 0; }

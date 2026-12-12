@@ -8,6 +8,8 @@ import { unpackArchive, removeUnpacked } from './archive.ts';
 import { previewPackImport, importPackInto, importArchiveInto, stageDroppedPack, commitStagedPack } from './pack-import.ts';
 import { newNote, renameNoteText } from './notes.ts';
 import { inspectNpmCli } from './npm-cli.ts';
+import { isSkillsAddCommand, stageSkillsAdd } from './skills-add.ts';
+import { checkUpstream, type OriginSpec } from './upstream.ts';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -447,10 +449,17 @@ function createNoteResource(name: string, content: string, target: 'library' | '
   return { ok: true, id: note.id, path: rel, target, name: note.name, issues: [] };
 }
 interface PackImportResult { ok: boolean; applied: string[]; issues: AuthorIssue[]; library?: LibraryItem }
+/** origin 只接受可锁定的远端来源；「压缩包：…」这类备注不当作 origin。 */
+function lockableOrigin(origin: string): string | undefined {
+  return /^(github:[^\s@]+@[0-9a-f]{7,40}|npm:@?[^\s@]+@\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$/.test(origin)
+    ? origin
+    : undefined;
+}
+
 function importIntoPackViaLibrary(source: string, origin = source): PackImportResult {
   const staged = stageIntoLibrary(source, origin);
   if (!staged.ok || !staged.item) return { ok: false, applied: [], issues: staged.issues };
-  const result = ingest({ dir: packDir, from: staged.item.path, apply: true });
+  const result = ingest({ dir: packDir, from: staged.item.path, apply: true, ...(lockableOrigin(origin) ? { origin: lockableOrigin(origin) } : {}) });
   if (!result.ok) {
     if (staged.created) unstageLibraryItem(staged.item);
     return { ok: result.ok, applied: result.applied ?? [], issues: result.issues };
@@ -1836,6 +1845,43 @@ const server = createServer(async (req, res) => {
       json(res, 200, { ok: true });
       return;
     }
+    if (url.pathname === '/api/skills-add/preview' && req.method === 'POST') {
+      const input = await body(req);
+      const source = String(input.source ?? '').trim();
+      if (!isSkillsAddCommand(source)) return fail(res, 422, 'skills-add-source', '不是 skills add 命令');
+      let staged;
+      try {
+        staged = await stageSkillsAdd(source);
+      } catch (err) {
+        return fail(res, 422, 'skills-add-fetch', (err as Error).message);
+      }
+      const candidates = scanSources(packDir, staged.dir).map((p, index) => ({
+        index,
+        kind: p.kind,
+        id: p.id,
+        from: p.from,
+        title: p.title,
+        description: p.description,
+        notes: p.notes,
+        issues: p.issues,
+        conflict: existsSync(resolve(packDir, p.from.replace(/^\.\//, ''))),
+      }));
+      if (!candidates.length) {
+        removeUnpacked(staged.dir);
+        return fail(res, 422, 'skills-add-empty', '这条命令指向的内容里没有识别得出资源');
+      }
+      const token = `arc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      ARCHIVE_SESSIONS.set(token, { dir: staged.dir, files: staged.files, at: Date.now(), name: staged.name });
+      json(res, 200, {
+        ok: true,
+        token,
+        name: staged.name,
+        candidates,
+        notes: staged.notes,
+        fileCount: staged.files.length,
+      });
+      return;
+    }
     if (url.pathname === '/api/inspect' && req.method === 'POST') {
       const input = await body(req);
       const paths = Array.isArray(input.paths) ? input.paths.map(String) : [];
@@ -2042,6 +2088,16 @@ const server = createServer(async (req, res) => {
       const input = await body(req);
       const result = await checkPack({ dir: packDir, ...(Array.isArray(input.hosts) ? { hosts: input.hosts as never } : {}) });
       json(res, 200, { ok: result.ok, hosts: result.hosts, issues: result.issues });
+      return;
+    }
+    if (url.pathname === '/api/upstream/check' && req.method === 'POST') {
+      const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+      const origins: OriginSpec[] = (loaded.intent.parts ?? [])
+        .filter((p) => p.origin)
+        .map((p) => ({ id: p.id ?? p.from, origin: p.origin! }));
+      const results = await checkUpstream(origins, { token: process.env.GITHUB_TOKEN });
+      const outdated = results.filter((r) => r.outdated).length;
+      json(res, 200, { ok: true, results, outdated, total: results.length });
       return;
     }
     if (url.pathname === '/api/ship' && req.method === 'POST') {

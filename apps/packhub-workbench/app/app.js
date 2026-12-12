@@ -19,6 +19,7 @@ const S = {
   packView: 'capability',
   selectedPart: '',
   runway: null,
+  upstream: null,
   resourceQuery: '',
   resourceKind: 'all',
   resourceFilter: '',
@@ -405,7 +406,7 @@ function importCard(target = 'pack') {
     </div>
     <div class="drop-zone" data-drop="archive"><span>把文件、文件夹或压缩包拖到这里<span class="drop-sub">.zip / .rar 会先展开再让你挑</span></span></div>
     <div class="import-source-row">
-      <input class="input" id="import-source" data-suggestion placeholder="本机路径、npm:包、github:owner/repo" value="${esc(d.source)}" />
+      <input class="input" id="import-source" data-suggestion placeholder="本机路径、npx skills add …、npm:包、github:owner/repo" value="${esc(d.source)}" />
       <button class="btn btn-ghost btn-small" type="button" data-import-identify ${busy ? 'disabled' : ''}>识别</button>
     </div>
     ${d.error ? `<div class="import-error" role="alert">${esc(d.error)}</div>` : ''}
@@ -1333,6 +1334,20 @@ function renderResourceList() {
   }
 }
 
+function upstreamHtml() {
+  const u = S.upstream;
+  if (!u) return '';
+  if (!u.total) return `<div class="pw-upstream">这个包还不含带上游来源（origin）的资源；从 GitHub / npx skills add 导入的资源会带来源。</div>`;
+  const lines = (u.results || []).map((r) => {
+    const tag = r.error ? `<span class="pw-muted">${esc(r.error)}</span>`
+      : r.outdated ? `<span class="pw-up-new">有新版 ${esc(r.latest.slice(0, 7))}（锁 ${esc(r.pinned.slice(0, 7))}）</span>`
+        : `<span class="pw-muted">已是最新</span>`;
+    return `<div class="pw-up-line"><code>${esc(r.id)}</code>${tag}</div>`;
+  }).join('');
+  const head = u.outdated ? `${u.outdated} 个资源有新版` : '都已检查';
+  return `<div class="pw-upstream"><strong>上游检查：${esc(head)}</strong>${lines}<span class="pw-muted">检查只报告；更新需在创作侧重新导入并发布新版本，使用者再点更新。</span></div>`;
+}
+
 function resourceToolsHtml() {
   if ((S.parts || []).length <= 1) return '';
   const chip = (id, label) => `<button class="pw-chip${S.resourceFilter === id ? ' is-on' : ''}" type="button" data-res-filter="${id}">${label}</button>`;
@@ -1443,8 +1458,9 @@ function packSimpleView() {
     <div class="pw-grid">
       <main class="pw-main">
         <section class="pw-panel">
-          <div class="pw-panel-head"><h2>资源</h2><span id="pw-res-count" class="pw-muted">${resCount}</span><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
+          <div class="pw-panel-head"><h2>资源</h2><span id="pw-res-count" class="pw-muted">${resCount}</span><button class="btn btn-ghost btn-small" type="button" data-upstream-check>检查上游更新</button><button class="btn btn-ghost btn-small" type="button" data-add-drawer>添加资源</button></div>
           <div class="pw-legend">排除：不装，但留在包里 · 移除：从 pack.yaml 删掉，文件仍在磁盘</div>
+          ${upstreamHtml()}
           ${resourceToolsHtml()}
           <div id="pw-resource-list" class="pw-resources">${rows}</div>
         </section>
@@ -2751,6 +2767,15 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     await runAction(btn, '检查', () => runWay('check'));
     return;
   }
+  if (event.target.closest('[data-upstream-check]')) {
+    const btn = event.target.closest('[data-upstream-check]');
+    await runAction(btn, '检查上游更新', async () => {
+      const { data } = await api('/api/upstream/check', { method: 'POST', body: '{}' });
+      S.upstream = data;
+      toast(data.ok ? (data.outdated ? `${data.outdated} 个资源有上游新版` : '上游已是最新') : '检查失败', !data.ok);
+    });
+    return;
+  }
   if (event.target.closest('[data-insp-close]')) { S.selectedPart = ''; render(); return; }
   const inspFile = event.target.closest('[data-insp-file]');
   if (inspFile && S.selectedPart) { await openPartFile(S.selectedPart, inspFile.dataset.inspFile); return; }
@@ -2907,24 +2932,32 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-import-close]')) { closeImport(); return; }
   if (event.target.closest('[data-import-identify]')) {
     const source = ($('#import-source')?.value || '').trim();
-    if (!source) return toast('先填本机路径，或拖入压缩包');
+    if (!source) return toast('先填本机路径、skills add 命令，或拖入压缩包');
     const d = S.importDraft;
     d.phase = 'busy'; d.error = ''; d.source = source;
     rerenderImportCard();
-    const { data } = await api('/api/inspect', { method: 'POST', body: JSON.stringify({ paths: [source] }) });
-    const hit = data.results?.[0];
-    if (!hit || !hit.kind) {
+    // skills add 是远端命令：服务端会解析、锁 commit、取回文件，再走同一套「识别 → 确认」。
+    const skillsAdd = /^(?:npx\s+)?(?:-y\s+)?skills\s+add\s+/i.test(source);
+    const { data } = skillsAdd
+      ? await api('/api/skills-add/preview', { method: 'POST', body: JSON.stringify({ source }) })
+      : await api('/api/inspect', { method: 'POST', body: JSON.stringify({ paths: [source] }) });
+    const hits = skillsAdd ? (data.candidates || []) : (data.results ? [data.results[0]] : []);
+    const usable = hits.filter((h) => h && h.kind && !(h.issues || []).some((i) => i.severity === 'error'));
+    if (!usable.length) {
       d.phase = 'idle';
-      d.error = hit?.issues?.[0]?.message || '没认出这是什么资源；压缩包请直接拖进来';
+      d.error = hits[0]?.issues?.[0]?.message || data.issues?.[0]?.message || '没认出这是什么资源；压缩包请直接拖进来';
       rerenderImportCard();
       return;
     }
-    d.candidates = [{
-      index: 0, kind: hit.kind, id: hit.id, from: hit.from,
-      issues: hit.issues, conflict: hit.conflict, source, notes: hit.notes || [],
-    }];
-    d.picks = hit.issues?.some((i) => i.severity === 'error') || hit.conflict ? [] : [0];
-    d.token = ''; d.fileCount = 0; d.notes = hit.notes || []; d.phase = 'ready';
+    d.candidates = usable.map((h, i) => ({
+      index: i, kind: h.kind, id: h.id, from: h.from, title: h.title, description: h.description,
+      issues: h.issues, conflict: h.conflict, source, notes: h.notes || [],
+    }));
+    d.picks = usable.flatMap((h, i) => (!h.conflict && !(h.issues || []).some((x) => x.severity === 'error') ? [i] : []));
+    d.token = skillsAdd ? data.token : '';
+    d.fileCount = skillsAdd ? data.fileCount || 0 : 0;
+    d.notes = skillsAdd ? data.notes || [] : usable[0].notes || [];
+    d.phase = 'ready';
     rerenderImportCard();
     return;
   }

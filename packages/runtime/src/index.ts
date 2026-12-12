@@ -42,10 +42,13 @@ export {
 } from './install-source.ts';
 export {
   download,
+  fetchGithubSubdir,
   resolveDownloadUrl,
   resolvePypiSdist,
   pickSdist,
   FetchError,
+  httpJson,
+  httpText,
   type FetchResult,
   type PypiSdist,
 } from './download.ts';

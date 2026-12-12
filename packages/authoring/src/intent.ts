@@ -15,9 +15,11 @@ const PACK_KEYS = new Set([
   'name', 'version', 'title', 'description', 'license', 'visibility', 'keywords', 'authors', 'homepage',
 ]);
 const PART_KEYS = new Set([
-  'id', 'kind', 'from', 'role', 'integrity', 'summary',
+  'id', 'kind', 'from', 'origin', 'role', 'integrity', 'summary',
   'args', 'env', 'token', 'transport', 'commands',
 ]);
+/** origin 只收可锁定的远端来源；本地路径不是"上游"，没意义。 */
+const ORIGIN_PATTERN = /^(github:[^\s@]+@[0-9a-f]{7,40}|npm:@?[^\s@]+@\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$/;
 const COMMAND_KEYS = new Set(['name', 'run', 'usage', 'args', 'env']);
 const INTEGRATION_KEYS = new Set(['exclude', 'tune', 'patch']);
 const EXCLUDE_KEYS = new Set(['part', 'reason']);
@@ -290,6 +292,15 @@ function validatePart(
       issues.error({
         code: 'shape', file, line: lineOf(`${path}.from`), field: 'from',
         message: '来源要写成 ./相对路径、npm:包@版本、https:// 或 github:地址',
+      });
+    }
+  }
+
+  if (part.origin !== undefined) {
+    if (typeof part.origin !== 'string' || !ORIGIN_PATTERN.test(part.origin.trim())) {
+      issues.error({
+        code: 'shape', file, line: lineOf(`${path}.origin`), field: 'origin',
+        message: 'origin 要写可锁定的上游来源：github:owner/repo/path@<commit> 或 npm:pkg@1.2.3；不收 main/latest/本地路径',
       });
     }
   }

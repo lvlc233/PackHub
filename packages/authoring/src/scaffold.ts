@@ -49,6 +49,7 @@ export interface AddPartOptions {
   kind: PartKind;
   from: string;
   as?: string;
+  origin?: string;
   role?: 'knowledge' | 'prompt';
   args?: string[];
   env?: Record<string, string>;
@@ -83,6 +84,7 @@ export function addPart(opts: AddPartOptions): MutationResult {
     id,
     kind: opts.kind,
     from: opts.from,
+    ...(opts.origin ? { origin: opts.origin } : {}),
     ...(opts.role ? { role: opts.role } : {}),
     ...(opts.args ? { args: opts.args } : {}),
     ...(opts.env ? { env: opts.env } : {}),

@@ -76,6 +76,12 @@ export interface IntentPart {
   kind: PartKind;
   /** ./相对路径 | npm:包@版本 | https://地址 */
   from: string;
+  /**
+   * 不可变上游来源，例如 github:owner/repo/skills/x@<sha>、npm:pkg@1.2.3。
+   * 只记来源与版本，不参与安装；随资源进清单，用来检查上游是否有新版。
+   * 必须是可锁定的 pin（github commit / npm 具体版本），不收 main/latest。
+   */
+  origin?: string;
   role?: DocRole;
   integrity?: string;
   /** 给 agent 的能力摘要：读什么、写什么、什么时候有用；进说明块与指南 */

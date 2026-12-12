@@ -35,6 +35,8 @@ export interface IngestOptions {
   apply?: boolean;
   fix?: boolean;
   as?: string;
+  /** 不可变上游来源（github:.../...@sha / npm:pkg@version），只写进 part.origin */
+  origin?: string;
 }
 
 export interface IngestResult {
@@ -335,7 +337,7 @@ function sameContent(a: string, b: string): boolean {
   }
 }
 
-function applyProposal(dir: string, proposal: IngestProposal, fix: boolean, issues: AuthorIssue[]): string | undefined {
+function applyProposal(dir: string, proposal: IngestProposal, fix: boolean, issues: AuthorIssue[], origin?: string): string | undefined {
   // 识别阶段已经判死（本地 MCP / 单文件命令）就不落任何盘：复制与写 pack.yaml 都不做。
   if (proposal.issues.some((item) => item.severity === 'error')) return undefined;
   const target = join(dir, proposal.from.replace(/^\.\//, ''));
@@ -360,6 +362,7 @@ function applyProposal(dir: string, proposal: IngestProposal, fix: boolean, issu
     kind: proposal.kind,
     from: proposal.from,
     as: proposal.id,
+    ...(origin ? { origin } : {}),
     ...(proposal.role ? { role: proposal.role } : {}),
     ...(proposal.transport ? { transport: proposal.transport } : {}),
     ...(proposal.args ? { args: proposal.args } : {}),
@@ -387,7 +390,7 @@ export function ingest(opts: IngestOptions): IngestResult {
   const allIssues = [...issues];
   const applied: string[] = [];
   if (opts.apply) {
-    const id = applyProposal(dir, proposal, Boolean(opts.fix), allIssues);
+    const id = applyProposal(dir, proposal, Boolean(opts.fix), allIssues, opts.origin);
     if (id) applied.push(id);
   }
   const ok = allIssues.every((i) => i.severity !== 'error') && (!opts.apply || applied.length > 0);
