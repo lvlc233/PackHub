@@ -143,7 +143,7 @@ function openPath() {
 
 function renderPackTree() {
   const roots = treeModel();
-  const resList = S.parts.length ? `<div class="side-res"><div class="side-res-head"><span>资源</span><button type="button" data-add-drawer title="添加资源">+</button></div>${S.parts.map((p) => `<div class="side-res-row" data-part="${esc(p.id)}" tabindex="0" role="button"><span>${esc(p.id)}</span><i>${esc(ROLE[p.kind] || p.kind)}</i></div>`).join('')}</div>` : '';
+  const resList = S.parts.length ? `<div class="side-res"><div class="side-res-head"><span>资源</span><button type="button" data-add-drawer title="添加资源">+</button></div>${S.parts.map((p) => `<div class="side-res-row" data-part="${esc(p.id)}" tabindex="0" role="button"><span>${esc(p.displayName || p.id)}</span><i>${esc(ROLE[p.kind] || p.kind)}</i></div>`).join('')}</div>` : '';
   if (S.page === 'edit' && S.open) { $('#tree').innerHTML = resList || '<div class="sg-empty">还没有资源</div>'; return; }
   if (S.page === 'edit' && !S.open) { $('#tree').innerHTML = resList || '<div class="sg-empty">还没有资源</div>'; return; }
   const lines = [];
@@ -391,7 +391,7 @@ function importCard(target = 'pack') {
     const bad = (c.issues || []).some((x) => x.severity === 'error');
     return `<label class="import-candidate ${bad ? 'bad' : ''}">
       <input type="checkbox" data-import-pick="${i}" ${on ? 'checked' : ''} />
-      <span class="import-candidate-kind">${esc(c.kind)}</span>
+      <span class="import-candidate-kind">${esc(c.kind === 'command' ? 'CLI' : (ROLE[c.kind] || c.kind))}</span>
       <span class="import-candidate-id">${esc(c.id || '?')}</span>
       <span class="import-candidate-from mono">${esc(c.from || '')}</span>
       ${c.conflict ? '<span class="import-candidate-conflict">落点已存在</span>' : ''}
@@ -486,7 +486,7 @@ function libraryCards() {
     const picked = S.libSelection.includes(key);
     return `<article class="library-card ${hit ? 'hit' : ''}${picked ? ' selected' : ''}" data-lib-open="${esc(key)}" data-lib-kind="${esc(i.kind)}" data-lib-id="${esc(i.id)}">
       <div class="library-card-top"><label class="lib-check"><input type="checkbox" data-lib-select="${esc(key)}" ${picked ? 'checked' : ''} aria-label="选择 ${esc(i.id)}" /></label><span class="library-kind">${LIB_KINDS[i.kind] || i.kind}</span><span class="library-used">${i.usedBy && i.usedBy.length ? `用于 ${i.usedBy.length} 个包` : '未使用'}</span></div>
-      <h3 class="library-name">${esc(i.id)}</h3>
+      <h3 class="library-name">${esc(i.displayName || i.id)}${i.displayName ? `<button class="pw-rename" type="button" data-rename="library:${esc(i.id)}" title="改名">改名</button>` : ''}</h3>
       <p class="library-desc">${esc(desc || '没有说明')}</p>
       <div class="library-tags">${(i.tags || []).map((tag) => `<button type="button" class="lib-tag" data-lib-tag-filter="${esc(tag)}">${esc(tag)}</button>`).join('')}<button type="button" class="lib-tag-add" data-lib-tag-edit="${esc(key)}" aria-label="编辑标签">+</button></div>
       <div class="library-card-foot">
@@ -689,7 +689,7 @@ function libraryPage() {
       <p class="tagline">这台机器上能拿到的资源。</p>
       <div class="library-add-row">
         <button class="btn btn-primary library-add" type="button" data-lib-add-open>导入资源</button>
-        <button class="btn btn-ghost library-add" type="button" data-note-open="library" title="写几句话存成 md">随手记</button>
+        <button class="btn btn-ghost library-add" type="button" data-note-open="library" title="起个名字，写点内容，存成 md">创建资源</button>
       </div>
       <div class="pvdrop-hintline">整包拖到这里可直接导入并打开</div>
       <nav class="library-filters">${filters.map(([k, label, n]) => `<button type="button" class="${S.libFilter === k ? 'on' : ''}" data-lib-filter="${k}"><span class="filter-label">${label}</span><span class="filter-count">${n}</span></button>`).join('')}</nav>
@@ -767,12 +767,12 @@ async function openPacksSheet() {
   focusSheet();
 }
 
-/* ---------- 随手记：写几句话就存成 md，进资源库或当前包 ---------- */
-const noteDraft = { target: 'library', title: '', content: '', busy: false, error: '' };
+/* ---------- 创建资源：起个名字、写点内容，存成 md，进资源库或当前包 ---------- */
+const noteDraft = { target: 'library', name: '', content: '', busy: false, error: '' };
 
 function openNoteSheet(target) {
   noteDraft.target = target === 'pack' ? 'pack' : 'library';
-  noteDraft.title = '';
+  noteDraft.name = '';
   noteDraft.content = '';
   noteDraft.error = '';
   noteDraft.busy = false;
@@ -790,10 +790,10 @@ function drawNoteSheet() {
   const panel = document.querySelector('#sheet-panel');
   if (!panel) return;
   panel.innerHTML = `<div class="packs-view">
-    <div class="packs-head"><h2>随手记</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
-    <p class="reg-setup-lede">写几句话，存成一个 md。${inPack ? '直接进当前包。' : '进资源库，之后想用再挑。'}</p>
-    <div class="field"><span>标题</span>
-      <input class="input" id="note-title" aria-label="标题" placeholder="给它起个名字（可留空）" value="${esc(d.title)}" autocomplete="off" />
+    <div class="packs-head"><h2>创建资源</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
+    <p class="reg-setup-lede">起个名字，写点内容，存成一份 md。${inPack ? '直接进当前包。' : '进资源库，之后想用再挑。'}</p>
+    <div class="field"><span>名字</span>
+      <input class="input" id="note-name" aria-label="名字" placeholder="这份资源叫什么" value="${esc(d.name)}" autocomplete="off" />
     </div>
     <div class="field"><span>内容</span>
       <textarea id="note-content" class="input note-content" aria-label="内容" placeholder="粘贴一段文章、一个链接，或者写下你想记的东西">${esc(d.content)}</textarea>
@@ -801,10 +801,10 @@ function drawNoteSheet() {
     ${d.error ? `<div class="import-error" role="alert">${esc(d.error)}</div>` : ''}
     <div class="row note-actions">
       <button class="btn btn-ghost" type="button" data-import-close>取消</button>
-      <button class="btn btn-primary" type="button" data-note-save ${d.busy ? 'disabled' : ''}>${d.busy ? '保存中…' : inPack ? '存进当前包' : '存进资源库'}</button>
+      <button class="btn btn-primary" type="button" data-note-save ${d.busy ? 'disabled' : ''}>${d.busy ? '创建中…' : inPack ? '创建进当前包' : '创建进资源库'}</button>
     </div>
   </div>`;
-  if (!d.busy) setTimeout(() => document.querySelector('#note-content')?.focus(), 30);
+  if (!d.busy) setTimeout(() => document.querySelector('#note-name')?.focus(), 80);
 }
 
 /* ---------- 导入整包：目录 / 普通文件夹 / .phub，复制进工作台包区 ---------- */
@@ -1081,11 +1081,16 @@ function registrySetupPopover(anchor) {
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-reg-setup-save>添加仓库</button></div>`, anchor);
 }
 
+function withRegistryIndex(install, visibility, registryPath) {
+  const base = String(install || '').trim();
+  if (!base || visibility !== 'private') return base;
+  const index = `${String(registryPath || '').replace(/[\\/]+$/, '')}/index.json`.replace(/\\/g, '/');
+  return `${base} --index ${/\s/.test(index) ? `"${index}"` : index}`;
+}
+
 function registryInstall(entry) {
   const base = String(entry.install || `pal install ${entry.name || ''}`).trim();
-  if (S.registry.visibility !== 'private') return base;
-  const index = `${S.registry.path || ''}/index.json`.replace(/\\/g, '/');
-  return `${base} --index ${/\s/.test(index) ? `"${index}"` : index}`;
+  return withRegistryIndex(base, S.registry.visibility, S.registry.path);
 }
 
 function registryEntries() {
@@ -1203,8 +1208,8 @@ function addResourceDrawer() {
         <button class="btn btn-primary btn-small" type="button" data-import-open>选择来源</button>
       </div>
       <div class="drawer-note-row">
-        <span class="drawer-import-hint">看到文章、链接想记下？写几句直接进包</span>
-        <button class="btn btn-ghost btn-small" type="button" data-note-open="pack">随手记</button>
+        <span class="drawer-import-hint">看到文章、链接想记下？起个名字直接进包</span>
+        <button class="btn btn-ghost btn-small" type="button" data-note-open="pack">创建资源</button>
       </div>
     </div>
     <div class="drawer-body">${sections.map(([kind, list]) => `<section class="drawer-section"><div class="drawer-label">${esc(LIB_KINDS[kind] || kind)}</div>${list.map((i) => {
@@ -1289,8 +1294,8 @@ function resourceRowHtml(part, excluded) {
   const hasIssue = (S.issues || []).some((issue) => issue.partId === part.id);
   return `<div class="pw-row${isExcluded ? ' is-excluded' : ''}${hasIssue ? ' has-error' : ''}${S.selectedPart === part.id ? ' is-selected' : ''}" data-select-part="${esc(part.id)}" tabindex="0" role="button" title="单击选中，双击打开资源">
     <div class="pw-row-main">
-      <div class="pw-row-title"><span class="pw-dot ${hasIssue ? 'is-bad' : (isExcluded ? 'is-off' : 'is-ok')}" aria-hidden="true"></span><strong>${esc(part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
-      <div class="pw-row-note">${esc(part.summary || '没有说明')}</div>
+      <div class="pw-row-title"><span class="pw-dot ${hasIssue ? 'is-bad' : (isExcluded ? 'is-off' : 'is-ok')}" aria-hidden="true"></span><strong>${esc(part.displayName || part.id)}</strong><span class="pw-kind">${esc(ROLE[part.kind] || part.kind)}</span>${part.displayName ? `<button class="pw-rename" type="button" data-rename="pack:${esc(part.id)}" title="改名">改名</button>` : ''}${isExcluded ? '<span class="pw-tag is-danger">已排除</span>' : ''}${patches.length ? `<span class="pw-tag">补丁 ${patches.length}</span>` : ''}${tune ? '<span class="pw-tag">调参</span>' : ''}</div>
+      <div class="pw-row-note">${esc(part.displayName ? part.id : (part.summary || '没有说明'))}</div>
       ${hasIssue ? `<div class="pw-row-error">${esc((S.issues.find((issue) => issue.partId === part.id) || {}).message || '')}</div>` : ''}
     </div>
   </div>`;
@@ -2041,8 +2046,16 @@ function shipRegistryKind() {
   catch { return S.pack?.visibility === 'public' ? 'public' : 'private'; }
 }
 function shipRegistryPath(kind = shipRegistryKind()) {
-  const fallback = kind === 'private' ? 'tmp/workbench-private-registry' : 'tmp/workbench-registry';
-  try { return localStorage.getItem(`packhub-ship-registry-${kind}`) || fallback; } catch { return fallback; }
+  const fallback = kind === 'private' ? 'F:/packhub-register-pri' : 'tmp/workbench-registry';
+  try {
+    const saved = localStorage.getItem(`packhub-ship-registry-${kind}`) || '';
+    // 私有仓库已从 tmp 迁到 F 盘：只迁移仍指向旧位置的值，用户自己选的目录保持不动。
+    if (kind === 'private' && saved.replace(/\\/g, '/').endsWith('tmp/workbench-private-registry')) {
+      localStorage.setItem(`packhub-ship-registry-${kind}`, fallback);
+      return fallback;
+    }
+    return saved || fallback;
+  } catch { return fallback; }
 }
 function rememberShipRegistry(kind, path) {
   try { localStorage.setItem('packhub-ship-registry-kind', kind); localStorage.setItem(`packhub-ship-registry-${kind}`, path); } catch { /* 私密模式就不记 */ }
@@ -2434,7 +2447,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
       if (!(built.status === 200 && built.data.ok)) { toast(built.data.issues?.[0]?.message || '构建失败', true); return; }
       S.dirty = false;
       const { data } = await api('/api/ship', { method: 'POST', body: JSON.stringify({ registry, registryKind }) });
-      const install = data.index && data.index.install ? ` · ${data.index.install}` : '';
+      const install = data.index && data.index.install ? ` · ${withRegistryIndex(data.index.install, registryKind, registry)}` : '';
       const recordError = data.record && data.record.error ? ` · 版本记录失败：${data.record.error}` : '';
       if (data.ok) closePopover();
       await refresh(data.ok ? `已发布 v${version}${install}${recordError}` : (data.issues?.[0]?.message || '发布失败'));
@@ -2698,6 +2711,28 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   const selectRow = event.target.closest('[data-select-part]');
   if (selectRow && !event.target.closest('button')) { S.selectedPart = selectRow.dataset.selectPart; renderCanvas(); return; }
+  const renameBtn = event.target.closest('[data-rename]');
+  if (renameBtn) {
+    const [target, id] = renameBtn.dataset.rename.split(':');
+    const part = target === 'pack' ? partOf(id) : (S.library || []).find((i) => i.kind === 'doc' && i.id === id);
+    const current = target === 'pack' ? (part?.displayName || part?.id || id) : (part?.displayName || part?.description || id);
+    openPopover(`<h3>改名</h3>
+      <div class="field"><span>名字</span><input class="input" id="rename-name" aria-label="新名字" value="${esc(current || '')}" placeholder="给它起个名字" /></div>
+      <div class="attr-hint">只改显示名，资源 id 不变。</div>
+      <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-rename-go="${esc(target)}:${esc(id)}">保存</button></div>`, renameBtn);
+    setTimeout(() => { const el = $('#rename-name'); el?.focus(); el?.select(); }, 30);
+    return;
+  }
+  const renameGo = event.target.closest('[data-rename-go]');
+  if (renameGo) {
+    const [target, id] = renameGo.dataset.renameGo.split(':');
+    const name = ($('#rename-name')?.value || '').trim();
+    if (!name) { toast('名字不能为空', true); return; }
+    const { data } = await api('/api/note/rename', { method: 'POST', body: JSON.stringify({ target, id, name }) });
+    if (!data.ok) { toast((data.issues || []).map((i) => i.message).join(' · ') || '改名失败', true); return; }
+    await refresh(`已改名为 ${name}`);
+    return;
+  }
   const resEdit = event.target.closest('[data-res-edit]');
   if (resEdit) { await openPart(resEdit.dataset.resEdit); return; }
   const resRemove = event.target.closest('[data-res-remove]');
@@ -2761,21 +2796,29 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const noteOpen = event.target.closest('[data-note-open]');
   if (noteOpen) { S.addDrawer = false; render(); openNoteSheet(noteOpen.dataset.noteOpen); return; }
   if (event.target.closest('[data-note-save]')) {
-    noteDraft.title = ($('#note-title')?.value || '').trim();
+    noteDraft.name = ($('#note-name')?.value || '').trim();
     noteDraft.content = $('#note-content')?.value || '';
-    if (!noteDraft.title && !noteDraft.content.trim()) { noteDraft.error = '写点什么再存'; drawNoteSheet(); return; }
+    if (!noteDraft.name && !noteDraft.content.trim()) { noteDraft.error = '起个名字，或写点内容'; drawNoteSheet(); return; }
     noteDraft.busy = true; noteDraft.error = ''; drawNoteSheet();
     try {
       const { data } = await api('/api/note/create', {
         method: 'POST',
-        body: JSON.stringify({ title: noteDraft.title, content: noteDraft.content, target: noteDraft.target }),
+        body: JSON.stringify({ name: noteDraft.name, content: noteDraft.content, target: noteDraft.target }),
       });
-      if (!data.ok) throw new Error((data.issues || []).map((i) => i.message).join(' · ') || '保存失败');
+      if (!data.ok) throw new Error((data.issues || []).map((i) => i.message).join(' · ') || '创建失败');
+      const createdTarget = noteDraft.target;
+      const createdId = data.id;
       closeImport();
-      await refresh(`已存进${noteDraft.target === 'pack' ? '当前包' : '资源库'}：${data.title}`);
+      await refresh(`已创建：${data.name}`);
+      if (createdTarget === 'pack' && createdId) await openPart(createdId);
+      else if (createdTarget === 'library' && createdId) {
+        S.highlightLib = `doc:${createdId}`;
+        render();
+        setTimeout(() => { S.highlightLib = ''; render(); }, 4200);
+      }
     } catch (err) {
       noteDraft.busy = false;
-      noteDraft.error = (err && err.message) || '保存失败';
+      noteDraft.error = (err && err.message) || '创建失败';
       drawNoteSheet();
     }
     return;
@@ -2878,10 +2921,10 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     }
     d.candidates = [{
       index: 0, kind: hit.kind, id: hit.id, from: hit.from,
-      issues: hit.issues, conflict: hit.conflict, source,
+      issues: hit.issues, conflict: hit.conflict, source, notes: hit.notes || [],
     }];
     d.picks = hit.issues?.some((i) => i.severity === 'error') || hit.conflict ? [] : [0];
-    d.token = ''; d.fileCount = 0; d.notes = []; d.phase = 'ready';
+    d.token = ''; d.fileCount = 0; d.notes = hit.notes || []; d.phase = 'ready';
     rerenderImportCard();
     return;
   }

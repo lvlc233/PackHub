@@ -169,3 +169,11 @@ parts:
   - id: note-a35ae2f
     kind: doc
     from: ./notes/note-a35ae2f.md
+  - id: larksuite-cli
+    kind: command
+    from: npm:@larksuite/cli@1.0.101
+    commands:
+      - name: lark-cli
+        run: scripts/run.js
+        usage: lark-cli --version 验证安装；首次使用前按上游指南完成初始化与登录，再用状态命令检查
+    summary: npm 包 @larksuite/cli@1.0.101 的 CLI 命令（lark-cli）。安装只落地命令入口，不执行全局安装脚本。

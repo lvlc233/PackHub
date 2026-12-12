@@ -57,6 +57,10 @@ pnpm workbench <pack-dir>
 - **普通资源文件夹**：新建包骨架，按 `@packhub/authoring` 的 `scanSources` 识别资源并加入；认不出资源会明确提示会生成空包。
 - **`.phub` 归档**：解包后走 authoring 现成的 `importV0` 反推作者意图，还原成可编辑包。`importV0` 不能表达的部分（如 `install.exec`、本地 MCP、旧检查类型）通过 `refused` / `differences` 显式回报，不静默丢；作者私有备注不在归档里，导入后要重写。
 
+## 安装 CLI 依赖
+
+导入来源填 `npm:包名@版本`（例如 `npm:@larksuite/cli@1.0.101`），识别卡片会按 npm 的 `bin` 生成 CLI 命令。它编译成 `tool2` 命令部件：包解到自己的 cache，入口落在 binDir，**不做全局 npm 安装**。有的 CLI 首次运行才下载平台二进制（飞书 CLI 就是这样），那一步按上游脚本在网络可用时完成；应用凭证与登录属于使用流程，不在安装里代填。
+
 ## 发布（仓库）
 
 发布面板第一件事是选仓库：**公开仓库**只收 `visibility: public`；**私有仓库**可收 `private` / `unlisted` / `internal` / `public`。选中私有仓库并发布时，工作台会在仓库根目录写 `.packhub-registry.json`（`packhub.dev/registry-policy/v0`），发布和索引门禁都读这份声明。

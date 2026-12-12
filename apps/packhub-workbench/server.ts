@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { unpackArchive, removeUnpacked } from './archive.ts';
 import { previewPackImport, importPackInto, importArchiveInto, stageDroppedPack, commitStagedPack } from './pack-import.ts';
-import { newNote } from './notes.ts';
+import { newNote, renameNoteText } from './notes.ts';
+import { inspectNpmCli } from './npm-cli.ts';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -189,7 +190,7 @@ function toRel(abs: string): string {
 }
 
 // ---------- 资源库（用户自己的资源） ----------
-interface LibraryItem { kind: string; id: string; path: string; name: string; description: string; source?: string; addedAt?: string; tags?: string[]; usedBy?: { name: string; title: string }[] }
+interface LibraryItem { kind: string; id: string; path: string; name: string; description: string; source?: string; addedAt?: string; displayName?: string; tags?: string[]; usedBy?: { name: string; title: string }[] }
 
 function describeSource(abs: string): string {
   const candidates = [join(abs, 'SKILL.md'), join(abs, 'README.md'), abs];
@@ -250,7 +251,7 @@ function normalizeTags(raw: unknown): string[] {
   const list = Array.isArray(raw) ? raw : [];
   return [...new Set(list.map((tag) => String(tag).replace(/^#/, '').trim().toLowerCase()).filter(Boolean).map((tag) => tag.slice(0, 24)))].slice(0, 12);
 }
-interface LibraryMeta { source?: string; addedAt?: string; description?: string; tags?: string[] }
+interface LibraryMeta { source?: string; addedAt?: string; description?: string; displayName?: string; tags?: string[] }
 function readLibraryMeta(): Record<string, LibraryMeta> {
   try { return JSON.parse(readFileSync(libraryMetaFile(), 'utf8')); } catch { return {}; }
 }
@@ -398,34 +399,34 @@ function backfillPackIntoLibrary(dir: string): void {
   } catch { /* 不是包就跳过 */ }
 }
 /** 随手记：把一段文字落成一个 md。library=进资源库；pack=直接进当前包并登记成 doc part。 */
-interface NoteResult { ok: boolean; id?: string; path?: string; target: string; title: string; issues: AuthorIssue[]; item?: LibraryItem }
-function createNoteResource(title: string, content: string, target: 'library' | 'pack'): NoteResult {
-  const origin = '随手记';
+interface NoteResult { ok: boolean; id?: string; path?: string; target: string; name: string; issues: AuthorIssue[]; item?: LibraryItem }
+function createNoteResource(name: string, content: string, target: 'library' | 'pack'): NoteResult {
+  const origin = '创建资源';
   const stamp = new Date().toISOString();
-  let note = newNote(title, content);
+  let note = newNote(name, content);
   // 极端情况下的撞名保护：换盐重算，绝不覆盖已有文件。
   for (let attempt = 0; attempt < 5; attempt++) {
     const taken = target === 'library'
       ? existsSync(join(LIBRARY, 'docs', note.file))
       : existsSync(join(packDir, 'notes', note.file));
     if (!taken) break;
-    note = newNote(title, content, Date.now(), Math.random().toString(36).slice(2));
+    note = newNote(name, content, Date.now(), Math.random().toString(36).slice(2));
   }
   if (target === 'library') {
     const dest = join(LIBRARY, 'docs', note.file);
-    if (existsSync(dest)) return { ok: false, target, title: note.title, issues: [libraryIssue('note-exists', '已经有一条同名随手记')] };
+    if (existsSync(dest)) return { ok: false, target, name: note.name, issues: [libraryIssue('note-exists', '已经有一条同名资源')] };
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, note.text, 'utf8');
     const meta = readLibraryMeta();
-    meta[`doc:${note.id}`] = { source: origin, addedAt: stamp, description: note.title };
+    meta[`doc:${note.id}`] = { source: origin, addedAt: stamp, description: note.name, displayName: note.name };
     writeLibraryMeta(meta);
-    const item: LibraryItem = { kind: 'doc', id: note.id, path: dest, name: note.title, description: note.title, source: origin, addedAt: stamp };
-    return { ok: true, id: note.id, path: dest, target, title: note.title, issues: [], item };
+    const item: LibraryItem = { kind: 'doc', id: note.id, path: dest, name: note.name, description: note.name, displayName: note.name, source: origin, addedAt: stamp };
+    return { ok: true, id: note.id, path: dest, target, name: note.name, issues: [], item };
   }
-  // pack：写到 notes/ 下，scanTree 会把它推导成 doc part；再同步进 pack.yaml。
+  // pack：写到 notes/ 下，scanTree 会把它推导成 doc part；再同步进 pack.yaml，并把显示名写进 summary。
   const dest = join(packDir, 'notes', note.file);
-  if (!existsSync(join(packDir, 'pack.yaml'))) return { ok: false, target, title: note.title, issues: [libraryIssue('note-nopack', '当前没有打开的包')] };
-  if (existsSync(dest)) return { ok: false, target, title: note.title, issues: [libraryIssue('note-exists', '已经有一条同名随手记')] };
+  if (!existsSync(join(packDir, 'pack.yaml'))) return { ok: false, target, name: note.name, issues: [libraryIssue('note-nopack', '当前没有打开的包')] };
+  if (existsSync(dest)) return { ok: false, target, name: note.name, issues: [libraryIssue('note-exists', '已经有一条同名资源')] };
   mkdirSync(dirname(dest), { recursive: true });
   writeFileSync(dest, note.text, 'utf8');
   const rel = toRel(dest);
@@ -433,13 +434,17 @@ function createNoteResource(title: string, content: string, target: 'library' | 
   const sync = syncDerived(derived);
   if (!sync.ok) {
     try { unlinkSync(dest); } catch { /* 已清 */ }
-    return { ok: false, target, title: note.title, issues: 'issues' in sync ? sync.issues : [libraryIssue('note-sync', sync.message)] };
+    return { ok: false, target, name: note.name, issues: 'issues' in sync ? sync.issues : [libraryIssue('note-sync', sync.message)] };
   }
+  updateIntent(packDir, (intent) => {
+    const part = intent.parts?.find((p) => p.from === `./${rel}`);
+    if (part) part.summary = note.name;
+  });
   const prov = readProv();
   if (!prov.created.includes(rel)) { prov.created.push(rel); saveProv(prov); }
   // 和包内其它资源一样回填资源库：下次打开包也会补，这里立刻补上保持一致。
   backfillPackIntoLibrary(packDir);
-  return { ok: true, id: note.id, path: rel, target, title: note.title, issues: [] };
+  return { ok: true, id: note.id, path: rel, target, name: note.name, issues: [] };
 }
 interface PackImportResult { ok: boolean; applied: string[]; issues: AuthorIssue[]; library?: LibraryItem }
 function importIntoPackViaLibrary(source: string, origin = source): PackImportResult {
@@ -783,6 +788,8 @@ function state() {
   const intent = loaded.intent;
   const parts = (intent.parts ?? []).filter((part) => part && typeof part.from === 'string').map((part) => ({
     id: part.id ?? '', kind: part.kind, from: part.from,
+    // 创建资源流程写下的短名作为显示名；其它资源仍显示 id，外观不变。
+    ...(part.summary && part.from.startsWith('./notes/') ? { displayName: part.summary } : {}),
     ...(part.role ? { role: part.role } : {}),
     ...(part.summary ? { summary: part.summary } : {}),
     files: filesFor(part.from),
@@ -1003,13 +1010,44 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { ok: true, items: scanLibrary() }); return; }
     if (url.pathname === '/api/note/create' && req.method === 'POST') {
       const input = await body(req);
-      const title = String(input.title ?? '').trim();
+      const name = String(input.name ?? input.title ?? '').trim();
       const content = String(input.content ?? '');
       const target = input.target === 'pack' ? 'pack' : 'library';
-      if (!title && !content.trim()) return fail(res, 422, 'note-empty', '标题和内容至少写一个');
-      const result = createNoteResource(title, content, target);
+      if (!name && !content.trim()) return fail(res, 422, 'note-empty', '名字和内容至少写一个');
+      const result = createNoteResource(name, content, target);
       if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
-      json(res, 200, { ok: true, id: result.id, path: result.path, target: result.target, title: result.title, item: result.item ?? null });
+      json(res, 200, { ok: true, id: result.id, path: result.path, target: result.target, name: result.name, item: result.item ?? null });
+      return;
+    }
+    if (url.pathname === '/api/note/rename' && req.method === 'POST') {
+      const input = await body(req);
+      const name = String(input.name ?? '').trim().slice(0, 120) || '未命名资料';
+      const target = input.target === 'pack' ? 'pack' : 'library';
+      const id = String(input.id ?? '');
+      if (!id || !/^[a-z][a-z0-9-]*$/.test(id)) return fail(res, 400, 'note-id', '资源 id 不合法');
+      if (target === 'library') {
+        const item = scanLibrary().find((i) => i.kind === 'doc' && i.id === id);
+        if (!item || !item.path.endsWith('.md')) return fail(res, 404, 'note-missing', '没有这条资源');
+        const text = readFileSync(item.path, 'utf8');
+        writeFileSync(item.path, renameNoteText(text, name), 'utf8');
+        const meta = readLibraryMeta();
+        const key = `doc:${id}`;
+        meta[key] = { ...(meta[key] ?? {}), description: name, displayName: name };
+        writeLibraryMeta(meta);
+        json(res, 200, { ok: true, id, name, target });
+        return;
+      }
+      const part = loadIntentFile(join(packDir, 'pack.yaml')).intent.parts?.find((p) => p.id === id);
+      if (!part || !part.from.startsWith('./')) return fail(res, 404, 'note-missing', '没有这条资源');
+      const abs = resolve(packDir, part.from.slice(2));
+      if (!existsSync(abs) || extname(abs).toLowerCase() !== '.md') return fail(res, 404, 'note-missing', '没有这个文件');
+      writeFileSync(abs, renameNoteText(readFileSync(abs, 'utf8'), name), 'utf8');
+      const result = updateIntent(packDir, (intent) => {
+        const p = intent.parts?.find((x) => x.id === id);
+        if (p) p.summary = name;
+      });
+      if (!result.ok) return json(res, 422, { ok: false, issues: result.issues });
+      json(res, 200, { ok: true, id, name, target });
       return;
     }
     if (url.pathname === '/api/library/add' && req.method === 'POST') {
@@ -1801,12 +1839,26 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/inspect' && req.method === 'POST') {
       const input = await body(req);
       const paths = Array.isArray(input.paths) ? input.paths.map(String) : [];
-      const results = paths.map((path) => {
+      const results = await Promise.all(paths.map(async (path) => {
+        if (path.startsWith('npm:')) {
+          const inspected = await inspectNpmCli(path);
+          const proposal = inspected.proposal;
+          return {
+            path,
+            kind: proposal?.kind,
+            id: proposal?.id,
+            from: proposal?.from,
+            commands: proposal?.commands,
+            notes: proposal?.notes ?? [],
+            issues: inspected.issues,
+            conflict: proposal ? (loadIntentFile(join(packDir, 'pack.yaml')).intent.parts ?? []).some((p) => p.id === proposal.id || p.from === proposal.from) : false,
+          };
+        }
         const inspected = inspectSource(packDir, path);
         const proposal = inspected.proposal;
         const conflict = proposal ? existsSync(resolve(packDir, proposal.from.slice(2))) : false;
         return { path, kind: proposal?.kind, id: proposal?.id, from: proposal?.from, notes: proposal?.notes ?? [], issues: inspected.issues, conflict };
-      });
+      }));
       json(res, 200, { ok: true, results });
       return;
     }
@@ -1815,7 +1867,37 @@ const server = createServer(async (req, res) => {
       const paths = Array.isArray(input.paths) ? input.paths.map(String) : [];
       const prov = readProv();
       const library: LibraryItem[] = [];
-      const results = paths.map((path) => {
+      const results = await Promise.all(paths.map(async (path) => {
+        if (path.startsWith('npm:')) {
+          const inspected = await inspectNpmCli(path);
+          const proposal = inspected.proposal;
+          if (!proposal) return { path, ok: false, applied: [] as string[], issues: inspected.issues };
+          const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
+          if ((loaded.intent.parts ?? []).some((p) => p.id === proposal.id || p.from === proposal.from)) {
+            return {
+              path,
+              ok: false,
+              applied: [] as string[],
+              issues: [{ code: 'remote-conflict', message: `已存在：${proposal.id}`, severity: 'error' as const }],
+            };
+          }
+          const result = updateIntent(packDir, (intent) => {
+            intent.parts = intent.parts ?? [];
+            intent.parts.push({
+              id: proposal.id,
+              kind: 'command' as never,
+              from: proposal.from,
+              commands: proposal.commands,
+              summary: proposal.summary,
+            });
+          });
+          return {
+            path,
+            ok: result.ok,
+            applied: result.ok ? [proposal.id] : [],
+            issues: [...inspected.issues, ...(result.issues ?? [])],
+          };
+        }
         const result = importIntoPackViaLibrary(path, path);
         if (result.ok) {
           for (const id of result.applied) {
@@ -1825,7 +1907,7 @@ const server = createServer(async (req, res) => {
           if (result.library) library.push(result.library);
         }
         return { path, ok: result.ok, applied: result.applied, issues: result.issues, library: result.library ? { kind: result.library.kind, id: result.library.id } : undefined };
-      });
+      }));
       saveProv(prov);
       const ok = results.every((r) => r.ok);
       json(res, ok ? 200 : 400, { ok, results, library });

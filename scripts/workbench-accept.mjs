@@ -208,6 +208,7 @@ check('首页有仓库入口', client.includes('data-home-registry'));
 check('仓库页走独立路由', client.includes("if (segments[0] === 'registry')") && client.includes("S.page === 'registry'"));
 check('仓库页显示 install、版本与证据', client.includes('function registryInstall(') && client.includes('data-reg-copy') && client.includes('这份证据说明什么'));
 check('私有仓库 install 带 index', client.includes('--index'));
+check('私有仓库发布提示也带 index', client.includes('function withRegistryIndex(') && client.includes('withRegistryIndex(data.index.install, registryKind, registry)'));
 check('仓库页可添加本地仓库', client.includes('data-reg-setup-open') && client.includes('/api/registry/register'));
 // 档案视图：围着一个当前仓库，类型是属性；配置表单不预填、不预勾；空态给发布动作。
 check('仓库页是单仓库档案视图', client.includes('function registryDossier(') && client.includes('id="registry-current"') && !client.includes('data-reg-kind'));
@@ -255,6 +256,7 @@ check('导入说明会复制不移动来源', client.includes('工作台会复�
 const serverSource = readFileSync(join(root, 'apps', 'packhub-workbench', 'server.ts'), 'utf8');
 check('启动回填包内已有资源到资源库', serverSource.includes('for (const dir of [packDir, ...readRecents()]) backfillPackIntoLibrary(dir);'));
 check('包内导入走资源库中转', (serverSource.match(/importIntoPackViaLibrary\(/g) || []).length >= 3);
+check('npm CLI 识别为命令部件', serverSource.includes("path.startsWith('npm:')") && serverSource.includes('inspectNpmCli(') && client.includes("d.notes = hit.notes || []"));
 
 server.kill();
 rmSync(work, { recursive: true, force: true });
