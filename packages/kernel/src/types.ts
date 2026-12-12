@@ -48,6 +48,11 @@ export interface ResourceSpec {
   type: ResourceType;
   source: string;
   /**
+   * 不可变上游来源（github:owner/repo/path@sha / npm:pkg@version）。
+   * 元数据，只用来检查上游更新，不参与安装与 contentHash。
+   */
+  origin?: string;
+  /**
    * 标签：作者面 parts[].kind 的原值，随资源传到消费侧。不是枚举、不决定落点，
    * 只交给宿主适配器判断「我能不能把它用成某个面」。缺省按空数组处理。
    */

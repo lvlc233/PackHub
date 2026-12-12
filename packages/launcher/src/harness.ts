@@ -119,8 +119,28 @@ function binaryOverride(id: InstanceKind): string | undefined {
   return process.env[key]?.trim() || undefined;
 }
 
+/**
+ * GUI 启动的 PAL 进程读不到用户级环境变量（PAL_<HARNESS>_BIN 常常是空的），
+ * 而某些宿主装在不进 PATH 的用户目录里。这里给出这些宿主的常见安装位置，
+ * 作为「环境变量 > PATH」之后的最后一档；命中的是真实绝对路径，交回 whichSync 验证。
+ */
+const KNOWN_BINARY_PATHS: Partial<Record<InstanceKind, string[]>> = {
+  antigravity: [
+    join(process.env.LOCALAPPDATA ?? '', 'agy', 'bin', 'agy.exe'),
+    join(process.env.LOCALAPPDATA ?? '', 'Antigravity', 'bin', 'agy.exe'),
+  ],
+};
+
 export function harnessBinary(id: InstanceKind): string | undefined {
-  return binaryOverride(id) ?? requireAdapter(id).executable;
+  const override = binaryOverride(id);
+  if (override) return override;
+  const declared = requireAdapter(id).executable;
+  // PATH 命中优先，保持原有行为；找不到再看该宿主的常见安装位置。
+  if (declared && whichSync(declared)) return declared;
+  for (const candidate of KNOWN_BINARY_PATHS[id] ?? []) {
+    if (candidate && whichSync(candidate)) return candidate;
+  }
+  return declared;
 }
 
 /** 发现一个宿主：可执行文件、版本、是否可启动。 */

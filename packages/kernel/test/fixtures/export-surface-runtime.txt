@@ -96,10 +96,13 @@ doctorPack
 download
 evaluateLicense
 extractMarker
+fetchGithubSubdir
 fetchPack
 generateKeyPair
 gitArchiveUrl
 hasInstalledPacks
+httpJson
+httpText
 inferId
 inspectCache
 inspectLicenses

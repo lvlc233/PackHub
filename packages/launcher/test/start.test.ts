@@ -908,6 +908,24 @@ describe('主动停止与看护', () => {
     expect(after.status).toBe('running');
     expect(after.pid).toBe(11111);
   });
+
+  it('停不掉时把 kill 的诊断带到报错里', async () => {
+    const created = await createInstance({ name: 'stuck-detail', harness: 'dsh', packDir: 'test/fixtures/packs/doc-review' });
+    writeInstance(runningRecord(requireInstance(created.id), 22222, 51240));
+
+    let caught: unknown;
+    try {
+      await stopInstance(created.id, {
+        kill: () => ({ ok: false, detail: 'taskkill 找不到' }),
+        isAlive: () => true,
+        timeoutMs: 150,
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(isPalError(caught) && caught.code).toBe('busy');
+    expect((caught as Error).message).toContain('taskkill 找不到');
+  });
 });
 
 describe('pid 归属判定（B12：spawnPid 唯一 kill 目标，listenPid 只作证据）', () => {

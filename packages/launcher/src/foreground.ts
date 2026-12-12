@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import type { LaunchMode } from '@packhub/kernel';
 import { PalError } from './errors.ts';
+import { harnessBinary } from './harness.ts';
 import type { HarnessAdapter } from './layout.ts';
 import type { InstanceRecord } from './records.ts';
 
@@ -76,8 +77,11 @@ export function foregroundPlan(
     ...(launch.args ?? []),
   ];
   const envName = adapter.homeEnv;
+  // 环境变量覆盖（PAL_<HARNESS>_BIN）优先：它指向本机真实可执行文件，裸命令名在 Windows 上
+  // 往往不在 PATH 里。显式写死的 mode.command 也让它盖掉，保证 health 探测与启动用同一个二进制。
+  const command = harnessBinary(record.harness) ?? mode.command ?? adapter.executable ?? record.harness;
   return {
-    command: mode.command ?? adapter.executable ?? record.harness,
+    command,
     args: argv,
     cwd,
     env: {

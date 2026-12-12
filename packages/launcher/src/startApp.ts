@@ -90,8 +90,14 @@ export function startAppInstance(idOrName: string, opts: AppStartOptions = {}): 
   const plan = spawnPlanFor(bin, []);
   const spawnFn = opts.spawn ?? (nodeSpawn as unknown as SpawnFn);
   const envName = requireAdapter(rec.harness).homeEnv;
+  // 这两个变量是 PAL 自己（Electron / Node 包装环境）用的，不能传给拉起的桌面 app：
+  // ELECTRON_RUN_AS_NODE 会让 Electron app 当纯 Node 跑、启动即退出；NODE_OPTIONS 里的
+  // --require 垫片也会污染 app。桌面 app 要一份干净环境，再叠加宿主 home 变量。
+  const baseEnv = { ...(opts.spawnEnv ?? process.env) };
+  delete baseEnv.ELECTRON_RUN_AS_NODE;
+  delete baseEnv.NODE_OPTIONS;
   const env: NodeJS.ProcessEnv = {
-    ...(opts.spawnEnv ?? process.env),
+    ...baseEnv,
     ...(envName && rec.home ? { [envName]: rec.home } : {}),
   };
 

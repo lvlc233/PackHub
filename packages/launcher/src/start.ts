@@ -13,7 +13,7 @@ import { resolveServerMode } from './launchModes.ts';
 import { readInstance, requireInstance, scanInstances, writeInstance, nowIso, type InstanceRecord } from './index.ts';
 import { mergeRecord, partitionRecord } from './records.ts';
 import { PalError } from './errors.ts';
-import { discoverHarness, requireHarnessBinary, whichSync } from './harness.ts';
+import { discoverHarness, harnessBinary, requireHarnessBinary, whichSync } from './harness.ts';
 import { appendEvent, closeLog, openLog, tailLog } from './logs.ts';
 import {
   describePortConflict,
@@ -23,7 +23,7 @@ import {
   portOwner,
 } from './port.ts';
 import { clearSecrets, splitUrl, writeSecrets } from './secrets.ts';
-import { isPidAlive, killTree, waitForExit } from './process.ts';
+import { isPidAlive, killTree, waitForExit, type KillOutcome } from './process.ts';
 import { writeDshMcpPatch } from './mcp.ts';
 import { resolveStartProfile } from './startProfile.ts';
 import { clearStopping, isStopping, markStopping } from './stopMark.ts';
@@ -316,7 +316,9 @@ async function startInstanceLocked(id: string, opts: StartOptions): Promise<Star
   }
 
   const info = requireHarnessBinary(rec.harness);
-  const command = mode.command ?? adapter.executable ?? rec.harness;
+  // 用解析后的真实路径（含 PAL_<HARNESS>_BIN 覆盖）启动，别退回裸命令名——
+  // 后者在 Windows 上常不在 PATH 里，health 探测得到、启动却「not recognized」。
+  const command = harnessBinary(rec.harness) ?? mode.command ?? adapter.executable ?? rec.harness;
   const commandPath = info.commandPath ?? whichSync(command);
   if (!commandPath) {
     throw new PalError('harness-missing', `找不到 ${command} 命令`, {
@@ -789,14 +791,16 @@ async function stopInstanceLocked(id: string, opts: StopOptions): Promise<Instan
   markStopping(rec.root, stoppingPid);
   try {
     if (target !== undefined && alive(target)) {
-      (opts.kill ?? killTree)(target);
+      const outcome = (opts.kill ?? killTree)(target) as unknown as KillOutcome | undefined;
       const gone = await waitForExit(target, {
         isAlive: alive,
         timeoutMs: opts.timeoutMs ?? STOP_TIMEOUT_MS,
       });
       if (!gone) {
-        throw new PalError('busy', `停不掉这个进程：pid ${target}`, {
+        const detail = outcome && typeof outcome === 'object' && 'detail' in outcome ? `（${outcome.detail}）` : '';
+        throw new PalError('busy', `停不掉这个进程：pid ${target}${detail}`, {
           hint: '它可能卡在 IO 上；用任务管理器结束，或等一会儿再试',
+          details: { pid: target, outcome: outcome ?? null },
         });
       }
     }

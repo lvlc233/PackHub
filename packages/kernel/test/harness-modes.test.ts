@@ -105,18 +105,29 @@ describe('七宿主的启动模式表', () => {
     expect('http://127.0.0.1:4242/'.match(web.url!)).toBeTruthy();
   });
 
-  it('workbody / hermes / antigravity：只有 tui，命令分别是 codebuddy / hermes / agy', () => {
+  it('workbody / hermes：只有 tui，命令分别是 codebuddy / hermes', () => {
     for (const [id, command] of [
       ['workbody', 'codebuddy'],
       ['hermes', 'hermes'],
-      ['antigravity', 'agy'],
     ] as const) {
       const spec = requireHarness(id);
       expect(spec.modes.map((mode) => mode.id), `${id} 只有 tui`).toEqual(['tui']);
       expect(modeOf(id, 'tui')).toMatchObject({ kind: 'foreground', command });
     }
-    // Antigravity 没有 home 段：managed home 就是工作区，tui 默认从实例根起。
+  });
+
+  it('antigravity：tui（home-root）+ app（桌面 IDE，靠 PAL_ANTIGRAVITY_APP_BIN / 候选路径）', () => {
+    expect(requireHarness('antigravity').modes.map((mode) => mode.id)).toEqual(['tui', 'app']);
+    expect(modeOf('antigravity', 'tui')).toMatchObject({ kind: 'foreground', command: 'agy' });
+    // 没有 home 段：managed home 就是工作区，tui 默认从实例根起。
     expect(modeOf('antigravity', 'tui').cwd).toBe('home-root');
+    const app = modeOf('antigravity', 'app');
+    expect(app.kind).toBe('app');
+    expect(app.app!.env).toBe('PAL_ANTIGRAVITY_APP_BIN');
+    // 候选路径含本机常见的 Windows 安装位置；不写死到某台机器。
+    expect(app.app!.candidates('/ignored').some((p) => /Antigravity\.exe$/i.test(p))).toBe(true);
+    // 反重力没有全局 home 概念：managed 实例根本身就是带 .agents/ 的工作区，IDE 打开它即可用上技能。
+    expect(app.available).toBeUndefined();
   });
 });
 

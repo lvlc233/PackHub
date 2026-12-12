@@ -216,7 +216,13 @@ describe('app 模式的可用性与启动', () => {
     const seen: Seen = {};
     const before = Date.now();
 
-    const started = startAppInstance(rec.id, { appBin: app, spawn: fakeSpawn(seen, 4545), isAlive: () => false });
+    const started = startAppInstance(rec.id, {
+      appBin: app,
+      spawn: fakeSpawn(seen, 4545),
+      isAlive: () => false,
+      // 模拟从带污染的父进程启动：这两个必须被清掉，否则桌面 Electron app 会秒退。
+      spawnEnv: { ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--require=bad.cjs', KEEP_ME: 'ok' },
+    });
 
     // 直起可执行文件、不带参数；cwd 是实例根，home 环境变量指到记录里的 home
     expect(seen.file).toBe(app);
@@ -226,6 +232,10 @@ describe('app 模式的可用性与启动', () => {
     expect(options.detached).toBe(true);
     expect(options.stdio).toBe('ignore');
     expect((options.env as NodeJS.ProcessEnv).DSH_HOME).toBe(rec.home);
+    // PAL 自己的 Electron/Node 环境变量不能传给桌面 app（会让 Electron app 当 Node 跑、秒退）。
+    expect((options.env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE).toBeUndefined();
+    expect((options.env as NodeJS.ProcessEnv).NODE_OPTIONS).toBeUndefined();
+    expect((options.env as NodeJS.ProcessEnv).KEEP_ME).toBe('ok');
 
     expect(started.status).toBe('running');
     expect(started.pid).toBe(4545);

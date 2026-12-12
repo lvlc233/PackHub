@@ -60,6 +60,23 @@ registerHarness({
       // 这份 home 就是 Antigravity 读的工作区；不写 --home-root 也会从实例根启动。
       cwd: 'home-root',
     },
+    {
+      id: 'app',
+      label: '桌面窗口（Antigravity IDE）',
+      kind: 'app',
+      // 反重力没有全局 home 概念：技能靠工作区里的 .agents/ 读。managed 实例的根就是
+      // 一份带 .agents/skills 的工作区，IDE 以它为工作目录打开，整合包的技能就在里面。
+      // 注意 IDE 自己管会话，这条只把窗口拉起来（spawn + 记 pid），不接 --dir：
+      // 要「在指定项目目录里跑」用 tui + 工作目录；要图形界面用这条，工作区是实例目录。
+      app: {
+        env: 'PAL_ANTIGRAVITY_APP_BIN',
+        candidates: () => [
+          `${process.env.LOCALAPPDATA || ''}\\Programs\\antigravity\\Antigravity.exe`,
+          `${process.env.LOCALAPPDATA || ''}\\Programs\\Antigravity\\Antigravity.exe`,
+          'C:\\Program Files\\Google\\Antigravity\\Antigravity.exe',
+        ].filter((p) => p && !p.startsWith('\\')),
+      },
+    },
   ],
   defaultMode: 'tui',
   probe: {
