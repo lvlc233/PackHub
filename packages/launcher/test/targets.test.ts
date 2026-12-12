@@ -129,7 +129,7 @@ describe('install 的 target', () => {
     const badHost = palIn(palHome, ['install', pack, '--host', 'nope']);
     expect(badHost.status).toBe(2);
     expect(badHost.out).toContain('未知宿主');
-    for (const id of ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes']) {
+    for (const id of ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes', 'antigravity']) {
       expect(badHost.out).toContain(id);
     }
     rmSync(base, { recursive: true, force: true });

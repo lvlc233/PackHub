@@ -65,4 +65,13 @@ describe('前台模式的工作目录', () => {
     const { adapter, mode } = tui();
     expect(foregroundPlan(recordOf(root), adapter, mode).cwd).toBe(join(root, 'sub'));
   });
+
+  it('antigravity 的 tui 默认在实例根启动（无 --home-root）', () => {
+    const root = home();
+    const adapter = requireAdapter('antigravity');
+    const mode = adapter.modes.find((item) => item.kind === 'foreground');
+    if (!mode) throw new Error('antigravity 没有前台模式');
+    const record = { ...recordOf(root), harness: 'antigravity' } as unknown as InstanceRecord;
+    expect(foregroundPlan(record, adapter, mode).cwd).toBe(root);
+  });
 });

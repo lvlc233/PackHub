@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * 宿主发现：六个宿主在不在 PATH 里、版本多少、命令路径在哪。
+ * 宿主发现：各宿主在不在 PATH 里、版本多少、命令路径在哪。
  *
  * 规则抄 PAL 自己的 harness.ts：PATH 里按 PATHEXT 找可执行文件；版本探测跑 `--version`，
  * 每次探测 3s 超时（CONTRACT §4 要求），超时/非零退出不影响「装没装」的结论，只记 probeError。
@@ -25,6 +25,7 @@ const HOSTS = Object.freeze([
   { id: 'opencode', label: 'opencode', executable: 'opencode', versionArgs: ['--version'], envKeys: ['PAL_OPENCODE_BIN'] },
   { id: 'workbody', label: 'WorkBuddy / CodeBuddy', executable: 'codebuddy', versionArgs: ['--version'], envKeys: ['PAL_WORKBODY_BIN'] },
   { id: 'hermes', label: 'Hermes Agent', executable: 'hermes', versionArgs: ['--version'], envKeys: ['PAL_HERMES_BIN'] },
+  { id: 'antigravity', label: 'Google Antigravity', executable: 'agy', versionArgs: ['--version'], envKeys: ['PAL_ANTIGRAVITY_BIN'] },
 ]);
 
 function binaryOverride(host) {
@@ -81,7 +82,7 @@ async function discover(host) {
   return info;
 }
 
-/** 六个宿主并发探测；整体不会抛（单项失败就是 unavailable）。 */
+/** 各宿主并发探测；整体不会抛（单项失败就是 unavailable）。 */
 async function discoverAll() {
   return Promise.all(
     HOSTS.map((host) =>

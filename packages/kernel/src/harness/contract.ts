@@ -70,6 +70,11 @@ export interface LaunchMode {
   usesProfile?: boolean;
   /** 当前 home 上能不能用：`true` = 能用，`string` = 不可用的原因 */
   available?: (ctx: LaunchAvailability) => true | string;
+  /**
+   * 前台模式默认的工作目录：`home-root` 表示从实例根启动（`pal run` 不必再写 `--home-root`）。
+   * 仍可被 `--dir` / `--home-root` / launch.json 的 `dir` 覆盖。
+   */
+  cwd?: 'home-root';
   /** `app`：可执行文件怎么找（先看环境变量，再按候选路径找） */
   app?: { env: string; candidates: (home: string) => string[] };
 }

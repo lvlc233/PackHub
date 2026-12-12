@@ -70,7 +70,7 @@ function installedRoot(name: string): string {
   return rec.root;
 }
 
-describe('默认 target：三个新宿主的 managed home 布局', () => {
+describe('默认 target：新宿主的 managed home 布局', () => {
   it('opencode：XDG 落点多一层 opencode/，MCP 写进 opencode.json', () => {
     const base = mkdtempSync(join(tmpdir(), 'pal-create-oc-'));
     const pack = makeMcpPack(base, 'pack');
@@ -104,6 +104,25 @@ describe('默认 target：三个新宿主的 managed home 布局', () => {
     );
     expect(Object.keys(config.mcpServers)).toContain('pack-search');
     expect(existsSync(join(root, 'home/codebuddy/CODEBUDDY.md'))).toBe(true);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  it('antigravity：managed home 用项目布局落在实例根，不声明 home 段', () => {
+    const base = mkdtempSync(join(tmpdir(), 'pal-create-agy-'));
+    const pack = makeMcpPack(base, 'pack');
+
+    const res = pal(['install', pack, '--host', 'antigravity', '--name', 'agy']);
+    expect(res.status, res.out).toBe(0);
+    const root = installedRoot('agy');
+    const config = readJson<{ mcpServers: Record<string, unknown> }>(
+      join(root, '.agents/mcp_config.json'),
+    );
+    expect(Object.keys(config.mcpServers)).toContain('pack-search');
+    expect(config.mcpServers['pack-search']).toMatchObject({ command: 'npx' });
+    expect(existsSync(join(root, 'AGENTS.md'))).toBe(true);
+    expect(existsSync(join(root, '.packhub/knowledge/guide.md'))).toBe(true);
+    // 没有 home 段：Antigravity 从工作区根读自定义项
+    expect(existsSync(join(root, 'home/antigravity'))).toBe(false);
     rmSync(base, { recursive: true, force: true });
   });
 
@@ -157,6 +176,22 @@ describe('--project：项目级落点按方言', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
+  it('antigravity：项目里写 .agents/mcp_config.json（mcpServers）+ AGENTS.md', () => {
+    const base = mkdtempSync(join(tmpdir(), 'pal-ins-agy-'));
+    const pack = makeMcpPack(base, 'pack');
+    const project = join(base, 'project');
+
+    const res = pal(['install', pack, '--project', project, '--host', 'antigravity']);
+    expect(res.status, res.out).toBe(0);
+    const config = readJson<{ mcpServers: Record<string, unknown> }>(
+      join(project, '.agents/mcp_config.json'),
+    );
+    expect(config.mcpServers['pack-search']).toMatchObject({ command: 'npx' });
+    expect(existsSync(join(project, 'AGENTS.md'))).toBe(true);
+    expect(existsSync(join(project, '.packhub/knowledge/guide.md'))).toBe(true);
+    rmSync(base, { recursive: true, force: true });
+  });
+
   it('hermes 没有项目级落点：--project 退 2，指向默认命名 home', () => {
     const base = mkdtempSync(join(tmpdir(), 'pal-ins-hermes-'));
     const pack = makeMcpPack(base, 'pack');
@@ -168,6 +203,53 @@ describe('--project：项目级落点按方言', () => {
     expect(res.out).toContain('默认命名 home');
     // 拒绝在建目录之前：没有半套安装
     expect(existsSync(project)).toBe(false);
+    rmSync(base, { recursive: true, force: true });
+  });
+});
+
+describe('antigravity：全局 home 与 MCP 方言', () => {
+  it('attached home = ~/.gemini/config：技能 / MCP / 指令不带 .agents 前缀', () => {
+    const base = mkdtempSync(join(tmpdir(), 'pal-attached-agy-'));
+    const pack = makeMcpPack(base, 'pack');
+    const home = join(base, 'gemini-config');
+
+    const res = pal(['install', pack, '--host', 'antigravity', '--home', home]);
+    expect(res.status, res.out).toBe(0);
+    const config = readJson<{ mcpServers: Record<string, unknown> }>(join(home, 'mcp_config.json'));
+    expect(config.mcpServers['pack-search']).toMatchObject({ command: 'npx' });
+    expect(existsSync(join(home, 'AGENTS.md'))).toBe(true);
+    expect(existsSync(join(home, '.agents'))).toBe(false);
+    expect(existsSync(join(home, '.packhub/knowledge/guide.md'))).toBe(true);
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  it('远程 MCP 用 serverUrl，不泄漏通用的 url / transport 字段', () => {
+    const base = mkdtempSync(join(tmpdir(), 'pal-agy-remote-'));
+    const dir = join(base, 'pack');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'packhub.yaml'),
+      `apiVersion: packhub.dev/v0
+kind: Pack
+metadata: { name: demo/agy-remote, version: 0.1.0 }
+requires: { packhub: ">=0.0.1 <0.1" }
+resources:
+  - id: remote-search
+    type: mcp
+    source: https://example.com/mcp
+    transport: http
+    integrity: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+`,
+      'utf8',
+    );
+    const project = join(base, 'project');
+
+    const res = pal(['install', dir, '--project', project, '--host', 'antigravity']);
+    expect(res.status, res.out).toBe(0);
+    const config = readJson<{ mcpServers: Record<string, Record<string, unknown>> }>(
+      join(project, '.agents/mcp_config.json'),
+    );
+    expect(config.mcpServers['remote-search']).toEqual({ serverUrl: 'https://example.com/mcp' });
     rmSync(base, { recursive: true, force: true });
   });
 });

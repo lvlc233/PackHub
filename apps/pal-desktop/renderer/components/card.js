@@ -60,13 +60,14 @@ button:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset
 .tile[data-size="sm"]{width:20px;height:20px}
 .tile[data-size="md"]{width:24px;height:24px}
 .tile[data-size="lg"]{width:32px;height:32px;font-size:13px}
-/* 与 styles.css 的六个宿主色相同源：字母负责读，色相负责扫。 */
+/* 与 styles.css 的宿主色相同源：字母负责读，色相负责扫。 */
 .tile[data-harness="dsh"]{--tile-h:212}
 .tile[data-harness="claude-code"]{--tile-h:22}
 .tile[data-harness="codex"]{--tile-h:168}
 .tile[data-harness="opencode"]{--tile-h:268}
 .tile[data-harness="workbody"]{--tile-h:330}
 .tile[data-harness="hermes"]{--tile-h:92}
+.tile[data-harness="antigravity"]{--tile-h:282}
 
 .chip{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:var(--r-xs,4px);
   background:var(--surface-2);color:var(--text-2);font-size:12px;line-height:1;white-space:nowrap;

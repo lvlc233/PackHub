@@ -10,6 +10,7 @@ import './codex.ts';
 import './opencode.ts';
 import './workbody.ts';
 import './hermes.ts';
+import './antigravity.ts';
 
 export * from './contract.ts';
 

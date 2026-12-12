@@ -407,7 +407,7 @@ export const planCommand = command({
   meta: { name: 'plan', description: '编译意图并按宿主算计划（不写盘）' },
   args: {
     dir: { type: 'positional', required: false, default: '.', description: 'Pack 目录' },
-    harness: { type: 'string', description: '按哪个宿主的落点算（dsh / claude-code / codex / opencode / workbody / hermes）；不写 = 平铺目录' },
+    harness: { type: 'string', description: '按哪个宿主的落点算（dsh / claude-code / codex / opencode / workbody / hermes / antigravity）；不写 = 平铺目录' },
     json: { type: 'boolean', default: false },
   },
   run({ args }) {

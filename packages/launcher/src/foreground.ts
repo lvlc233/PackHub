@@ -48,7 +48,7 @@ export interface ForegroundPlan {
  * 拼前台启动计划。
  *
  * - 命令：模式的 `command`，缺省用宿主可执行名；
- * - 工作目录：`--dir` > `--home-root`（home 根）> launch.json 的 `dir` > 当前目录；
+ * - 工作目录：`--dir` > `--home-root` > launch.json 的 `dir` > 模式的 `cwd` > 当前目录；
  * - 环境：attached home 不注入 home 环境变量（宿主本来就用它的全局位置），managed 注入。
  */
 export function foregroundPlan(
@@ -64,7 +64,9 @@ export function foregroundPlan(
       ? record.root
       : launch.dir
         ? resolve(record.root, launch.dir)
-        : process.cwd();
+        : mode.cwd === 'home-root'
+          ? record.root
+          : process.cwd();
   const argv = [
     ...(mode.args?.({
       port: 0,

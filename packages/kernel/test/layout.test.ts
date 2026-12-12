@@ -44,10 +44,10 @@ function spec(id: string, over: Partial<HarnessSpec> = {}): HarnessSpec {
  * 宿主是运行期注册表：`harness/index.ts` import 一遍各宿主模块就算注册。
  *
  * 落点不再是一张内核持有的覆盖表，而是宿主自己的回答：`spec.destination(kind, ctx)`。
- * 这里断言的是「注册表内容」与「六个宿主对每类资源给出的答案」。
+ * 这里断言的是「注册表内容」与「每个宿主对每类资源给出的答案」。
  */
 describe('宿主注册表', () => {
-  it('注册了六个宿主，id 都符合 HARNESS_ID_PATTERN', () => {
+  it('注册了七个宿主，id 都符合 HARNESS_ID_PATTERN', () => {
     // 顺序 = harness/index.ts 的 import 顺序（CLI 帮助按它列）
     expect(harnessIds()).toEqual([
       'dsh',
@@ -56,6 +56,7 @@ describe('宿主注册表', () => {
       'opencode',
       'workbody',
       'hermes',
+      'antigravity',
     ]);
     for (const id of harnessIds()) {
       expect(HARNESS_ID_PATTERN.test(id), `${id} 应该匹配 id 规则`).toBe(true);
@@ -81,7 +82,7 @@ describe('宿主注册表', () => {
     expect(node.type).toBe('string');
     expect(node.enum).toBeUndefined();
     expect(node.pattern).toBe(HARNESS_ID_PATTERN.source);
-    // 六个已注册的宿主都过这条 pattern
+    // 所有已注册的宿主都过这条 pattern
     for (const id of harnessIds()) expect(new RegExp(node.pattern!).test(id)).toBe(true);
     expect(new RegExp(node.pattern!).test('Opencode')).toBe(false);
   });
@@ -103,6 +104,7 @@ describe('落点归宿主：每个宿主回答每类资源落在哪', () => {
       opencode: { skill: '.opencode/skills', mcp: 'opencode.json', instruction: 'AGENTS.md' },
       workbody: { skill: '.codebuddy/skills', mcp: '.mcp.json', instruction: 'CODEBUDDY.md' },
       hermes: { skill: '.packhub/skills', mcp: 'config.yaml', instruction: 'AGENTS.md' },
+      antigravity: { skill: '.agents/skills', mcp: '.agents/mcp_config.json', instruction: 'AGENTS.md' },
     };
     for (const [id, expected] of Object.entries(project)) {
       const specOfId = requireHarness(id);
@@ -155,6 +157,13 @@ describe('落点归宿主：每个宿主回答每类资源落在哪', () => {
         prompt: 'home/hermes/prompts',
         mcp: 'home/hermes/config.yaml',
       },
+      // Antigravity 没有可重定向的全局目录：managed 用项目布局落在实例根，
+      // 从实例根启动 agy（`pal run --home-root`）才读得到。
+      antigravity: {
+        skill: '.agents/skills',
+        mcp: '.agents/mcp_config.json',
+        instruction: 'AGENTS.md',
+      },
     };
     for (const [id, expected] of Object.entries(home)) {
       const specOfId = requireHarness(id);
@@ -180,6 +189,10 @@ describe('落点归宿主：每个宿主回答每类资源落在哪', () => {
     expect(requireHarness('hermes').destination('mcp', ctx('attached')).path).toBe('config.yaml');
     expect(requireHarness('workbody').destination('skill', ctx('attached')).path).toBe('skills');
     expect(requireHarness('workbody').destination('mcp', ctx('attached')).path).toBe('mcp.json');
+    // antigravity：attached home = ~/.gemini/config，技能 / MCP / 指令都在这一层
+    expect(requireHarness('antigravity').destination('skill', ctx('attached')).path).toBe('skills');
+    expect(requireHarness('antigravity').destination('mcp', ctx('attached')).path).toBe('mcp_config.json');
+    expect(requireHarness('antigravity').destination('instruction', ctx('attached')).path).toBe('AGENTS.md');
 
     // claude-code：技能 / 知识 / 提示词 / 指令相对 home；MCP 是 home 旁边的 ~/.claude.json（绝对）
     const claude = requireHarness('claude-code');

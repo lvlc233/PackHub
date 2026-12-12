@@ -122,6 +122,15 @@ check('最近列表不再有它', !result.data.packs.some((p) => p.dir === packD
 result = await call('POST', '/api/packs/create', {});
 check('一键新建（不问名字）', result.status === 200 && String(result.data.name).endsWith('/untitled-1'), JSON.stringify(result.data));
 check('新建目录存在', existsSync(result.data.dir));
+const createdPack = readFileSync(join(result.data.dir, 'pack.yaml'), 'utf8');
+check('新包没有把演示句写成 about', !createdPack.includes('一句话说清') && !/^about:/m.test(createdPack));
+
+// 客户端静态约定：建议值（不是用户内容）必须显式标记，聚焦时整段选中，输入即替换。
+const client = readFileSync(join(root, 'apps', 'packhub-workbench', 'app', 'app.js'), 'utf8');
+check('新建路径标记为建议值', /id="new-path"[^>]*data-suggestion/.test(client));
+check('发布版本标记为建议值', /id="ship-version"[^>]*data-suggestion/.test(client));
+check('建议值聚焦即全选', client.includes("addEventListener('focusin'") && client.includes(".matches?.('input[data-suggestion], textarea[data-suggestion]')") && client.includes('.select()'));
+check('默认标题是建议值、用户标题是真值', client.includes('const suggestedTitle = isTitle &&') && client.includes("suggestedTitle ? 'data-suggestion' : ''"));
 
 server.kill();
 rmSync(work, { recursive: true, force: true });

@@ -10,7 +10,7 @@ import {
 } from '../src/index.ts';
 
 /**
- * 六宿主的启动模式表：cli 的 `--mode` 就选这里的 id，执行路径由 kind 决定。
+ * 各宿主的启动模式表：cli 的 `--mode` 就选这里的 id，执行路径由 kind 决定。
  * 这里锁的是「每个宿主声明了什么」，launcher 的行为测试在 packages/launcher/test。
  */
 const DEFAULTS: Record<string, string> = {
@@ -20,6 +20,7 @@ const DEFAULTS: Record<string, string> = {
   opencode: 'tui',
   workbody: 'tui',
   hermes: 'tui',
+  antigravity: 'tui',
 };
 
 function modeOf(harness: string, id: string): LaunchMode {
@@ -28,7 +29,7 @@ function modeOf(harness: string, id: string): LaunchMode {
   return mode!;
 }
 
-describe('六宿主的启动模式表', () => {
+describe('七宿主的启动模式表', () => {
   it('每个宿主都有模式表与默认模式；id 唯一、label 非空、kind 是三种之一', () => {
     for (const id of harnessIds()) {
       const spec = requireHarness(id);
@@ -104,15 +105,18 @@ describe('六宿主的启动模式表', () => {
     expect('http://127.0.0.1:4242/'.match(web.url!)).toBeTruthy();
   });
 
-  it('workbody / hermes：只有 tui，命令分别是 codebuddy / hermes', () => {
+  it('workbody / hermes / antigravity：只有 tui，命令分别是 codebuddy / hermes / agy', () => {
     for (const [id, command] of [
       ['workbody', 'codebuddy'],
       ['hermes', 'hermes'],
+      ['antigravity', 'agy'],
     ] as const) {
       const spec = requireHarness(id);
       expect(spec.modes.map((mode) => mode.id), `${id} 只有 tui`).toEqual(['tui']);
       expect(modeOf(id, 'tui')).toMatchObject({ kind: 'foreground', command });
     }
+    // Antigravity 没有 home 段：managed home 就是工作区，tui 默认从实例根起。
+    expect(modeOf('antigravity', 'tui').cwd).toBe('home-root');
   });
 });
 

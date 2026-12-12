@@ -10,7 +10,8 @@ const MARKS = {
   codex: 'CX',
   opencode: 'OC',
   workbody: 'WB',
-  hermes: 'HM'
+  hermes: 'HM',
+  antigravity: 'AG'
 };
 
 const SIZES = new Set(['sm', 'md', 'lg']);

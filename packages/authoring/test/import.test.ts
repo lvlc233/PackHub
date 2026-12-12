@@ -1,4 +1,4 @@
-// import：3 个已发布包能导入；不支持的三类显式拒绝。
+// import：3 个旧版 v0 包（从 registry 移出的 fixture）能导入；不支持的三类显式拒绝。
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +7,7 @@ import { importV0 } from '../src/import.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../../..');
-const registry = join(repo, 'registry/packs/lvlc233');
+const registry = join(repo, 'test/fixtures/v0-packs/lvlc233');
 
 describe('import v0 → 意图', () => {
   it('doc-review：检查命令映射成 {{parts.*}}', () => {

@@ -24,6 +24,14 @@ afterEach(() => {
 });
 
 describe('new / add / explain', () => {
+  it('new 创建的包不带演示 about：提示句只做占位，不写进数据', () => {
+    const dir = temp();
+    expect(newPack({ name: 'acme/blank', dir }).ok).toBe(true);
+    const text = readFileSync(join(dir, 'pack.yaml'), 'utf8');
+    expect(text).not.toContain('一句话说清');
+    expect(text).not.toMatch(/^about:/m);
+  });
+
   it('new 创建 pack.yaml，add 成功后 explain 能列出部件', () => {
     const dir = temp();
     expect(newPack({ name: 'acme/kit', dir }).ok).toBe(true);

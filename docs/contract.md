@@ -59,6 +59,7 @@ review: 格式升版、字段增删、apiVersion 变化、命令输出形状变�
 | `command` | string? | 可执行文件名；不写用 `HarnessSpec.executable` |
 | `args` | `(ctx: StartContext) => string[]`? | 参数拼法；不写 = 不带参数 |
 | `url` / `readyTimeoutMs` | RegExp? / number? | 只有 `server` 用：从启动输出里认地址、等地址超时。地址只认本机服务（`127.0.0.1` / `localhost`）；多条候选时按「端口 = 本次端口 > 带 token > 最后出现」选，一条本机地址都没有就保持 `url` 为空，不拿日志里的 registry / npm 链接兜底 |
+| `cwd` | `'home-root'`? | 前台模式默认从实例根启动；可被 `--dir` / `--home-root` / launch.json 的 `dir` 覆盖 |
 | `usesProfile` | boolean? | 这条模式读 `StartContext.profile`；不写 = 给它 `--profile` 是用法错 |
 | `available` | `(ctx: LaunchAvailability) => true \| string`? | 当前 home 上能不能用；string 是不可用原因 |
 | `app` | `{ env: string; candidates(home): string[] }`? | 只有 `app` 用：可执行文件先看环境变量，再按候选路径找 |
@@ -213,7 +214,7 @@ resources:
 ```
 
 1. `planHash` = 计划自身的哈希，用于确保版本一致性。
-2. `harness` 可选：写 `dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes` 时按该宿主的落点回答（`destination`）物化；不写就是平铺目录，计划里没有这个字段。
+2. `harness` 可选：写 `dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes` / `antigravity` 时按该宿主的落点回答（`destination`）物化；不写就是平铺目录，计划里没有这个字段。
 
 动作原语：`fetch`、`unpack`、`copy`、`write`、`delete`、`link.skill`、`link.exec`、`register.mcp`、`exec`、`instruction`、`state.dir`。
 

@@ -82,17 +82,17 @@ describe('pal cli：target 统一后的参数面', () => {
   });
 });
 
-describe('pal cli：harness 列表六项', () => {
-  const SIX = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes'];
+describe('pal cli：harness 列表七项', () => {
+  const SEVEN = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes', 'antigravity'];
 
-  it('注册表就是六个宿主（顺序稳定）', () => {
-    expect(harnessIds()).toEqual(SIX);
+  it('注册表就是七个宿主（顺序稳定）', () => {
+    expect(harnessIds()).toEqual(SEVEN);
   });
 
-  it('install / adopt 的 --host 说明列出六个宿主', () => {
+  it('install / adopt 的 --host 说明列出七个宿主', () => {
     for (const name of ['install', 'adopt']) {
       const description = String(subCommands[name]?.args?.host?.description ?? '');
-      for (const id of SIX) {
+      for (const id of SEVEN) {
         expect(description, `${name} 的 --host 应列出 ${id}`).toContain(id);
       }
     }

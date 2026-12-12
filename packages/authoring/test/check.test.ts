@@ -35,6 +35,15 @@ describe('checkPack', () => {
     expect(claude.home?.status).toBe('需启动');
   });
 
+  it('antigravity 项目与独立环境都可安装：工作区布局与读取依据对上', async () => {
+    const dir = copyFixture();
+    const result = await checkPack({ dir, hosts: ['antigravity'] });
+    expect(result.ok).toBe(true);
+    const host = result.hosts.find((h) => h.host === 'antigravity')!;
+    expect(host.project?.status).toBe('可安装');
+    expect(host.home?.status).toBe('可安装');
+  });
+
   it('坏包（本地 mcp）check 直接失败', async () => {
     const dir = copyFixture('05-mcp-missing-start');
     const result = await checkPack({ dir, hosts: ['dsh'] });

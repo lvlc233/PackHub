@@ -73,6 +73,12 @@ const READ_EVIDENCE: Record<string, Partial<Record<Target, Partial<Record<PartKi
   hermes: {
     独立环境: { instruction: 'auto', skill: 'auto', doc: 'relayed', mcp: 'auto', command: 'relayed', config: 'relayed' },
   },
+  // 项目 / managed 都按工作区读：.agents/skills、.agents/mcp_config.json、AGENTS.md
+  // 由 agy 从工作区根自动发现；managed home 的 pal run <home> 默认从实例根起。
+  antigravity: {
+    项目: { instruction: 'auto', skill: 'auto', doc: 'relayed', mcp: 'auto', command: 'relayed', config: 'relayed' },
+    独立环境: { instruction: 'auto', skill: 'auto', doc: 'relayed', mcp: 'auto', command: 'relayed', config: 'relayed' },
+  },
 };
 
 export async function checkPack(opts: CheckOptions): Promise<CheckResult> {

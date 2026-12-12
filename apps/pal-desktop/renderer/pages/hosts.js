@@ -1,4 +1,4 @@
-// 宿主页（CONTRACT §6.7）：六个宿主的状态 / 版本 / 命令 / 真实原因 / 装到这里。
+// 宿主页（CONTRACT §6.7）：各宿主的状态 / 版本 / 命令 / 真实原因 / 装到这里。
 // 契约 §5.1：export function render(ctx) → HTML 字符串。
 //
 // 读 ctx.state：hosts（[{ id, label, available, version, command, reason?, probeError? }]）、loading、errors.hosts
@@ -23,14 +23,15 @@ import {
 } from '../components/html.js';
 import { monogram } from '../components/monogram.js';
 
-// 契约 §2.1 的六个宿主短名；顺序即展示顺序。标签只有这一处来源。
+// 宿主短名；顺序即展示顺序。标签只有这一处来源。
 const HOSTS = [
   { id: 'dsh', label: 'DSH' },
   { id: 'claude-code', label: 'Claude Code' },
   { id: 'codex', label: 'Codex' },
   { id: 'opencode', label: 'OpenCode' },
   { id: 'workbody', label: 'Workbody' },
-  { id: 'hermes', label: 'Hermes' }
+  { id: 'hermes', label: 'Hermes' },
+  { id: 'antigravity', label: 'Antigravity' }
 ];
 
 function hostIndex(state) {
@@ -71,7 +72,7 @@ function cardAction(hostId, state, loading) {
       kind: 'quiet',
       size: 'sm',
       disabled: true,
-      reason: '正在探测六个宿主，等这次结束'
+      reason: '正在探测各宿主，等这次结束'
     });
   }
   if (state === 'available') {
@@ -151,7 +152,7 @@ export function render(ctx = {}) {
         action: 'refresh',
         kind: 'quiet',
         disabled: loading,
-        reason: '正在探测六个宿主，等这次结束'
+        reason: '正在探测各宿主，等这次结束'
       })}
     </div>
   </div>`;
@@ -161,7 +162,7 @@ export function render(ctx = {}) {
     ${toolbar}
     ${
       loading && known.length === 0
-        ? '<p class="loading-note" role="status" data-testid="hosts-loading-note">正在探测六个宿主…</p>'
+        ? '<p class="loading-note" role="status" data-testid="hosts-loading-note">正在探测各宿主…</p>'
         : ''
     }
     <div class="host-grid">

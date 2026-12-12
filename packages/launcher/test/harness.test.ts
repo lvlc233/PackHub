@@ -30,7 +30,7 @@ describe('宿主发现', () => {
     expect(dir.reason).toContain('dir');
   });
 
-  it('七个形态（dir + 六宿主）的顺序稳定，未知宿主给可选值', () => {
+  it('八个形态（dir + 七宿主）的顺序稳定，未知宿主给可选值', () => {
     expect(discoverAll({ probeVersion: false }).map((info) => info.id)).toEqual([
       'dir',
       'dsh',
@@ -39,6 +39,7 @@ describe('宿主发现', () => {
       'opencode',
       'workbody',
       'hermes',
+      'antigravity',
     ]);
     let caught: unknown;
     try {

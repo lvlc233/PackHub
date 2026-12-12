@@ -103,9 +103,9 @@
 
 ### 3.2 身份标记 `monogram`
 
-- 首字母：dsh→DS、claude-code→CC、codex→CX、opencode→OC、workbody→WB、hermes→HM；未知取前两字符，空→`?`。
+- 首字母：dsh→DS、claude-code→CC、codex→CX、opencode→OC、workbody→WB、hermes→HM、antigravity→AG；未知取前两字符，空→`?`。
 - 确定性、不联网、不随机；尺寸 sm=20 / md=24 / lg=32。
-- 六宿主六档低饱和 tint；同一宿主在列表、详情、宿主页颜色一致。
+- 七宿主七档低饱和 tint；同一宿主在列表、详情、宿主页颜色一致。
 
 ### 3.3 按钮（四种）
 

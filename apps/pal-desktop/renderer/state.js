@@ -34,11 +34,12 @@ export const HARNESS_LABEL = {
   codex: 'Codex',
   opencode: 'OpenCode',
   workbody: 'Workbody',
-  hermes: 'Hermes'
+  hermes: 'Hermes',
+  antigravity: 'Antigravity'
 };
 
-// CONTRACT §2.1：宿主固定这六个，顺序用于分组与表单选项。
-export const HARNESS_ORDER = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes'];
+// 宿主名单与顺序：顺序用于分组与表单选项。
+export const HARNESS_ORDER = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes', 'antigravity'];
 
 export function harnessLabel(raw) {
   const key = String(raw ?? '').trim();

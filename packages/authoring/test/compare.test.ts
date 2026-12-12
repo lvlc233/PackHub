@@ -1,4 +1,4 @@
-// compare-v0：三个已发布包在"v0 安装计划"与"导入/作者意图再编译后的计划"上一致。
+// compare-v0：三个旧版 v0 包（从 registry 移出的 fixture）在"v0 安装计划"与"导入/作者意图再编译后的计划"上一致。
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { compareV0 } from '../src/compare.ts';
 import { importV0 } from '../src/import.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const registry = join(here, '../../..', 'registry/packs/lvlc233');
+const registry = join(here, '../../..', 'test/fixtures/v0-packs/lvlc233');
 
 describe('compareV0（已发布包）', () => {
   it('doc-review：落点与接线一致', () => {

@@ -70,7 +70,7 @@ describe('宿主适配（从注册表派生）', () => {
     expect(adapterFor('dsh')?.defaultMode).toBe('web');
   });
 
-  it('实例形态 = dir + 六个宿主；未知形态没有适配器', () => {
+  it('实例形态 = dir + 七个宿主；未知形态没有适配器', () => {
     expect(instanceKinds()).toEqual([
       'dir',
       'dsh',
@@ -79,6 +79,7 @@ describe('宿主适配（从注册表派生）', () => {
       'opencode',
       'workbody',
       'hermes',
+      'antigravity',
     ]);
     expect(instanceKinds()).toEqual(['dir', ...harnessIds()]);
     for (const kind of instanceKinds()) {
@@ -91,11 +92,11 @@ describe('宿主适配（从注册表派生）', () => {
     expect(() => requireAdapter('nope' as never)).toThrow(/未知实例形态：nope/);
   });
 
-  it('六个宿主都有启动模式：dsh 默认 web（server），其余默认 tui（foreground）；dir 给能力说明', () => {
+  it('七个宿主都有启动模式：dsh 默认 web（server），其余默认 tui（foreground）；dir 给能力说明', () => {
     const dsh = requireHarness('dsh');
     expect(dsh.defaultMode).toBe('web');
     expect(dsh.modes.find((mode) => mode.id === 'web')?.kind).toBe('server');
-    for (const id of ['claude-code', 'codex', 'opencode', 'workbody', 'hermes']) {
+    for (const id of ['claude-code', 'codex', 'opencode', 'workbody', 'hermes', 'antigravity']) {
       const spec = requireHarness(id);
       expect(spec.defaultMode, `${id} 默认 tui`).toBe('tui');
       expect(spec.modes.find((mode) => mode.id === 'tui')?.kind, `${id} 的 tui 应是前台`).toBe('foreground');
@@ -122,6 +123,18 @@ describe('宿主适配（从注册表派生）', () => {
     expect(hermes.homeDir).toBe('home/hermes');
     expect(hermes.homeEnv).toBe('HERMES_HOME');
     expect(hermes.label).toBe('Hermes Agent');
+  });
+
+  it('antigravity：没有 home 段与 homeEnv，不 override HOME', () => {
+    const adapter = adapterFor('antigravity')!;
+    expect(adapter.homeDir).toBeUndefined();
+    expect(adapter.homeEnv).toBeUndefined();
+    expect(adapter.executable).toBe('agy');
+    expect(adapter.label).toBe('Google Antigravity');
+    expect(destinationContext('antigravity', { root: 'G:/tmp/pal-instance' })).toEqual({
+      root: 'G:/tmp/pal-instance',
+      scope: 'home',
+    });
   });
 });
 

@@ -84,7 +84,7 @@ npm run verify:pack
 - **数据目录**（设置页显示完整决策链）：`PACKHUB_HOME` → `location.json` 指针（默认 `%LOCALAPPDATA%\PackHub\location.json`，可用 `PACKHUB_LOCATION_FILE` 覆盖，只认绝对路径）→ 便携 `data\`（仅当 `pal.cjs` 同级存在且程序目录可写）→ 默认 `%LOCALAPPDATA%\PackHub`。
 - **core**：读数据目录里的 `core.json`，只把 `running / pid / endpoint / reason` 交给渲染进程；token 永远不进渲染进程。core.json 不存在是常态。
 - **项目扫描**：选目录后按 2 层深只读扫描 `instance.json` / `packhub.yaml` / `.packhub\state.json`，跳过 `node_modules`、`.git`、`.hg`、`.svn`、`.packhub`；展示 scan 返回的 name/version/harness/pack 与 problems。
-- **宿主**：探测六个宿主的可执行文件与 `--version`（每次 3s 超时）：dsh、claude-code、codex、opencode、workbody（可执行文件 `codebuddy`）、hermes；可用 `PAL_DSH_BIN` / `PAL_CLAUDE_BIN` / `PAL_CODEX_BIN` / `PAL_OPENCODE_BIN` / `PAL_WORKBODY_BIN` / `PAL_HERMES_BIN` 覆盖路径。不可用时展示后端 `reason` / `probeError`。
+- **宿主**：探测七个宿主的可执行文件与 `--version`（每次 3s 超时）：dsh、claude-code、codex、opencode、workbody（可执行文件 `codebuddy`）、hermes、antigravity（可执行文件 `agy`）；可用 `PAL_DSH_BIN` / `PAL_CLAUDE_BIN` / `PAL_CODEX_BIN` / `PAL_OPENCODE_BIN` / `PAL_WORKBODY_BIN` / `PAL_HERMES_BIN` / `PAL_ANTIGRAVITY_BIN` 覆盖路径。不可用时展示后端 `reason` / `probeError`。
 
 ## 六个页面
 

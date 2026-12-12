@@ -8,12 +8,12 @@
 
 ```bash
 pnpm pal health --hosts                              # 宿主装没装、什么版本、能不能起
-pnpm pal install registry/packs/lvlc233/doc-review/0.1.0 --host dsh
+pnpm pal install test/fixtures/v0-packs/lvlc233/doc-review/0.1.0 --host dsh
 pnpm pal start dsh-lvlc233-doc-review                # 起 dsh web，端口自动分配
 pnpm pal health dsh-lvlc233-doc-review               # 进程、端口、home、基线、MCP 接线
 pnpm pal update --home dsh-lvlc233-doc-review --version 0.2.0  # 换版本（本地改过要 --force）
 pnpm pal verify --home dsh-lvlc233-doc-review --accept          # 本地改动被接受
-pnpm pal install registry/packs/lvlc233/doc-review/0.1.0 --host opencode --home ~/.config/opencode
+pnpm pal install test/fixtures/v0-packs/lvlc233/doc-review/0.1.0 --host opencode --home ~/.config/opencode
 pnpm pal uninstall --home ~/.config/opencode         # attached home 卸包
 pnpm pal list --history                              # install / update 写的审计
 pnpm pal health --leftovers                          # 隔离区 / 失败现场 / 归档区里有什么（只读）

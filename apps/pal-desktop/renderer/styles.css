@@ -810,14 +810,15 @@ pal-dock {
   font-size: 13px;
 }
 
-/* 六个宿主用六个明确的色相区分（低饱和、双主题各自成立）：
-   蓝色 / 橙色 / 青色 / 紫色 / 玫红 / 橄榄。字母负责读，色相负责扫。 */
+/* 各宿主用明确的色相区分（低饱和、双主题各自成立）：
+   蓝色 / 橙色 / 青色 / 紫色 / 玫红 / 橄榄 / 靛紫。字母负责读，色相负责扫。 */
 .tile[data-harness="dsh"] { background: hsl(212 45% 90%); }
 .tile[data-harness="claude-code"] { background: hsl(22 52% 90%); }
 .tile[data-harness="codex"] { background: hsl(168 40% 89%); }
 .tile[data-harness="opencode"] { background: hsl(268 40% 92%); }
 .tile[data-harness="workbody"] { background: hsl(330 45% 92%); }
 .tile[data-harness="hermes"] { background: hsl(92 38% 89%); }
+.tile[data-harness="antigravity"] { background: hsl(282 34% 91%); }
 
 [data-theme="dark"] .tile[data-harness="dsh"] { background: hsl(212 32% 26%); }
 [data-theme="dark"] .tile[data-harness="claude-code"] { background: hsl(22 36% 26%); }
@@ -825,6 +826,7 @@ pal-dock {
 [data-theme="dark"] .tile[data-harness="opencode"] { background: hsl(268 28% 28%); }
 [data-theme="dark"] .tile[data-harness="workbody"] { background: hsl(330 30% 28%); }
 [data-theme="dark"] .tile[data-harness="hermes"] { background: hsl(92 26% 24%); }
+[data-theme="dark"] .tile[data-harness="antigravity"] { background: hsl(282 24% 27%); }
 
 /* ---------- 图标按钮 ---------- */
 .icon-btn {

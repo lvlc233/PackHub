@@ -25,9 +25,11 @@ pack:
   version: "0.1.0"
   title: 未命名整合包
   visibility: private
-about: 一句话说清这个 Pack 替使用者完成了哪些整合工作。
 parts: []
 `;
+// 不预写 about：提示句一旦写进 pack.yaml 就成了真实数据，
+// 用户得先全选删除才能写自己的；空态由工作台的 placeholder / “还没有一句话说明” 承担。
+
 
 export function newPack(opts: NewPackOptions): NewPackResult {
   const dir = resolve(opts.dir);

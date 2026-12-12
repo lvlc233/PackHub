@@ -46,7 +46,7 @@ pnpm packhub ship review-kit --to ./registry
 
 `packhub` 只碰 Pack 目录（作者面）：`new` / `add` 写意图，`check` 在目标宿主上真装一遍，`build` 出包，`ship` 发版，`import` 迁移旧 v0 包。`pal` 负责装和跑：安装类命令 `install` / `uninstall` / `verify` / `rollback` / `update` 的 target 是 home（`--home <路径|名字>`，managed 用名字、attached 用路径或名字）或项目（`--project <目录>`）；`install` 不给 target 时在 PAL 数据目录建一个 managed 命名 home（名字 `<host>-<packSlug>`），`--home` 则装进宿主的真实全局目录（attached）。attached 的默认名撞车会自动改用 `<名字>-attached`；`remove` 对 managed 删整根、对 attached 只摘记录（卸包 + 删 PAL 记录，目录与用户文件保留）；clone / backup / restore / migrate 仍只对 managed。home 侧还有 `adopt` 与起停看护，本机状态看 `list` / `ps` / `health`，审计看 `list --history`。
 
-宿主（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes`）在 kernel 的注册表里：每个宿主一个模块，加宿主 = 新模块 + `harness/index.ts` 一行 import；落点由宿主模块的 `destination` 自己回答，启动方式由同一个模块的 `modes` / `defaultMode` 声明（`kind` 决定交给 core、前台 exec 还是 detached app，`available` 回答「这份 home 上能不能用」），attached home 只对已验证全局落点的宿主开放（opencode / claude-code / codex / hermes / workbody / dsh）；hermes 没有项目级落点（不能用 `--project`，用默认命名 home 或 `--home`）；第三方宿主暂不支持（见 [docs/concepts.md](docs/concepts.md) 的 Harness 词条）。dsh 的 MCP 是 per-profile 的：attached 安装默认写进 `<home>/profiles/*/cordis.patch.yml` 里**已有**的每一个 profile；加 `--profile <名字>` 只装那一个（profile 不存在会报错、不创建），一个 profile 都没有且没指定时也报错（先启动一次 dsh 生成 profile）；装完再新建的 profile 不在安装时补，`pal health` 会枚举当前所有 profile——`all` 记录把缺条目的报成警告，单个 profile 的记录把其它 profile 显示成 scope 外「未安装」并提示 `pal update --profile <名字>`；`pal update --profile <名字>` 可以直接换安装范围（`--profile all` 回到全部），旧 profile 的本包条目摘掉、用户条目保留，不必先 uninstall。
+宿主（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes` / `antigravity`）在 kernel 的注册表里：每个宿主一个模块，加宿主 = 新模块 + `harness/index.ts` 一行 import；落点由宿主模块的 `destination` 自己回答，启动方式由同一个模块的 `modes` / `defaultMode` 声明（`kind` 决定交给 core、前台 exec 还是 detached app，`available` 回答「这份 home 上能不能用」），attached home 只对已验证全局落点的宿主开放（opencode / claude-code / codex / hermes / workbody / dsh / antigravity）；hermes 没有项目级落点（不能用 `--project`，用默认命名 home 或 `--home`）；antigravity 的项目落点是 `.agents/skills` + `.agents/mcp_config.json` + `AGENTS.md`，attached home 是 `~/.gemini/config`（同形但去掉 `.agents/` 前缀），MCP 远程条目用 `serverUrl`；它没有可重定向全局目录的环境变量，managed home 用项目布局落在实例根，`pal run <home>` 默认从实例根启动 `agy` 才读得到，不绑 HOME；第三方宿主暂不支持（见 [docs/concepts.md](docs/concepts.md) 的 Harness 词条）。dsh 的 MCP 是 per-profile 的：attached 安装默认写进 `<home>/profiles/*/cordis.patch.yml` 里**已有**的每一个 profile；加 `--profile <名字>` 只装那一个（profile 不存在会报错、不创建），一个 profile 都没有且没指定时也报错（先启动一次 dsh 生成 profile）；装完再新建的 profile 不在安装时补，`pal health` 会枚举当前所有 profile——`all` 记录把缺条目的报成警告，单个 profile 的记录把其它 profile 显示成 scope 外「未安装」并提示 `pal update --profile <名字>`；`pal update --profile <名字>` 可以直接换安装范围（`--profile all` 回到全部），旧 profile 的本包条目摘掉、用户条目保留，不必先 uninstall。
 
 ```bash
 # 默认 target：在 PAL 数据目录建 managed home，名字 <host>-<packslug>
@@ -100,6 +100,12 @@ pnpm pal remove opencode-lvlc233-team-conventions --yes
 # 项目 target：装进已有目录（dsh 在项目里只写指路块）
 pnpm pal install test/fixtures/packs/team-conventions --project tmp/demo-project --host dsh
 pnpm pal verify --project tmp/demo-project
+# antigravity：项目里落 .agents/skills、.agents/mcp_config.json、AGENTS.md
+pnpm pal install test/fixtures/packs/team-conventions --project tmp/demo-project --host antigravity
+# 全局落点：~/.gemini/config（attached，同形但去掉 .agents/ 前缀）
+pnpm pal install test/fixtures/packs/team-conventions --host antigravity --home ~/.gemini/config
+# managed home 用项目布局，agy 从实例根启动才读得到
+pnpm pal run antigravity-lvlc233-team-conventions
 
 # 其它宿主的模式：codex 有 tui / app，claude-code 有 tui；run 是 start --mode <默认前台模式> 的糖
 pnpm pal install test/fixtures/packs/team-conventions --host codex
@@ -144,7 +150,7 @@ pnpm install
 pnpm check                          # typecheck + surface 门禁 + 全部测试
 pnpm packhub new acme/demo tmp/demo-pack
 pnpm packhub check tmp/demo-pack --host claude-code
-pnpm packhub import registry/packs/lvlc233/doc-review/0.1.0 --to tmp/doc-review
+pnpm packhub import test/fixtures/v0-packs/lvlc233/doc-review/0.1.0 --to tmp/doc-review
 pnpm registry:check
 pnpm registry:verify-all:offline    # 跳过远程引用，只验本地 registry
 ```

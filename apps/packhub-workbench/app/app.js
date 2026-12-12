@@ -934,7 +934,7 @@ function resourceToolsHtml() {
   </div>`;
 }
 
-const AGENT_HOSTS = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes'];
+const AGENT_HOSTS = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes', 'antigravity'];
 
 function refsFor(partId) {
   const entry = (S.references || []).find((item) => item.part === partId);
@@ -1618,9 +1618,12 @@ function openPopover(html, anchor) { $('#popover').innerHTML = html; placePopove
 function metaPopover(kind, anchor) {
   const isTitle = kind === 'title';
   const value = isTitle ? S.pack.title || '' : S.pack.about || '';
+  // 系统生成的默认标题是建议值：聚焦就整段选中，第一次输入直接替换。
+  // 用户自己写过的标题是真实值，保持普通编辑（可以点进去改一个字）。
+  const suggestedTitle = isTitle && /^未命名整合包(?: \d+)?$/.test(value);
   openPopover(`<h3>${isTitle ? '包名' : '一句话说明'}</h3>
     <div class="field"><span>${isTitle ? '别人怎么称呼这个包' : '这个包替使用者做完了什么'}</span>
-${isTitle ? `<input class="input" id="meta-value" aria-label="元信息" value="${esc(value)}" />` : `<textarea class="input" id="meta-value" aria-label="元信息" rows="4">${esc(value)}</textarea>`}
+${isTitle ? `<input class="input" id="meta-value" aria-label="元信息" ${suggestedTitle ? 'data-suggestion' : ''} value="${esc(value)}" placeholder="别人怎么称呼这个包" />` : `<textarea class="input" id="meta-value" aria-label="元信息" rows="4" placeholder="这个包替使用者做完了什么">${esc(value)}</textarea>`}
     </div>
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-meta-go="${kind}">保存</button></div>`, anchor);
   setTimeout(() => $('#meta-value')?.focus(), 30);
@@ -1635,7 +1638,7 @@ async function shipPopover(anchor) {
   const suggested = published.includes(current) ? current.replace(/(\d+)$/, (m) => String(Number(m) + 1)) : current;
   const hint = suggested !== current ? `<div class="attr-hint">v${esc(current)} 已经发布过，这里先填 v${esc(suggested)}。</div>` : '';
   openPopover(`<h3>发布 ${esc(S.pack.title || S.pack.name)}</h3>
-    <div class="field"><span>版本</span><input class="input" id="ship-version" aria-label="版本" value="${esc(suggested)}" />${hint}</div>
+    <div class="field"><span>版本</span><input class="input" id="ship-version" aria-label="版本" data-suggestion value="${esc(suggested)}" />${hint}</div>
     <div class="field"><span>可见性</span><select class="input" id="ship-visibility" aria-label="可见性">
       ${['public', 'unlisted', 'internal', 'private'].map((v) => `<option value="${v}" ${S.pack.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}
     </select></div>
@@ -1649,7 +1652,7 @@ async function shipPopover(anchor) {
 }
 function newFilePopover(kind, anchor) {
   openPopover(`<h3>${kind === 'dir' ? '新建目录' : '新建文件'}</h3>
-    <div class="field"><span>路径（相对包目录）</span><input class="input" id="new-path" value="${kind === 'dir' ? 'resources/skills/' : 'resources/notes.md'}" /></div>
+    <div class="field"><span>路径（相对包目录）</span><input class="input" id="new-path" data-suggestion value="${kind === 'dir' ? 'resources/skills/' : 'resources/notes.md'}" placeholder="${kind === 'dir' ? 'resources/skills/' : 'resources/notes.md'}" /></div>
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-new-go data-kind="${kind}">创建</button></div>`, anchor);
   setTimeout(() => $('#new-path')?.focus(), 30);
 }
@@ -2512,6 +2515,13 @@ document.addEventListener('mouseout', (event) => {
 });
 document.addEventListener('click', () => hideTip(), true);
 document.addEventListener('scroll', () => { const tip = $('#tip'); if (tip) tip.hidden = true; }, true);
+
+// 建议值不是用户内容：聚焦即全选，第一次输入直接替换，不必先手动全选删除。
+// 只有显式标了 data-suggestion 的框才这样；已有内容 / 保存过的草稿仍按普通编辑处理。
+document.addEventListener('focusin', (event) => {
+  const el = event.target;
+  if (el && el.matches?.('input[data-suggestion], textarea[data-suggestion]')) el.select();
+});
 
 document.addEventListener('input', (event) => {
   if (S.composing || event.isComposing) return;

@@ -464,7 +464,7 @@ interface Preview {
   host: string;
 }
 
-const PREVIEW_HOSTS = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes'];
+const PREVIEW_HOSTS = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes', 'antigravity'];
 
 function frontmatterOf(text: string): { name?: string; description?: string } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);

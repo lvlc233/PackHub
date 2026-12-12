@@ -125,8 +125,8 @@ describe('Destination.base 的校验与派生', () => {
       }
     };
 
-    // 六个宿主的 project / managed
-    for (const harness of ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes']) {
+    // 全部宿主的 project / managed
+    for (const harness of ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes', 'antigravity']) {
       for (const scope of ['project', 'home'] as const) {
         const { plan } = planFor(ctx, {
           harness,
@@ -140,8 +140,8 @@ describe('Destination.base 的校验与派生', () => {
       }
     }
 
-    // 现有的三个 attached 宿主（claude-code / codex 的 attached 是新加的，会带基准）
-    for (const harness of ['opencode', 'workbody', 'hermes']) {
+    // 不用额外基准的 attached 宿主（claude-code / codex 的 attached 会带基准）
+    for (const harness of ['opencode', 'workbody', 'hermes', 'antigravity']) {
       const { plan } = planFor(ctx, {
         harness,
         scope: 'attached',

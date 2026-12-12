@@ -20,11 +20,11 @@ test('monogram：同一个宿主两次输出一致', async () => {
   assert.equal(a, b, '同一宿主两次渲染必须完全一致（不允许 Math.random/时间戳参与）');
 });
 
-test('monogram：六个宿主给出互不相同的字母组合', async () => {
+test('monogram：七个宿主给出互不相同的字母组合', async () => {
   const { monogram } = await monogramModule();
-  const hosts = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes'];
+  const hosts = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes', 'antigravity'];
   const marks = hosts.map((h) => monogram(h).replace(/<[^>]+>/g, '').trim());
-  assert.equal(new Set(marks).size, hosts.length, `六个宿主的字母组合不应重复，实际 ${marks.join('/')}`);
+  assert.equal(new Set(marks).size, hosts.length, `宿主的字母组合不应重复，实际 ${marks.join('/')}`);
   for (const mark of marks) assert.match(mark, /^[A-Z0-9?]{1,3}$/, `字母组合应是大写短标记，实际 ${mark}`);
 });
 

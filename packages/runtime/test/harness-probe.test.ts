@@ -156,6 +156,29 @@ describe('claude-code 目标（走注册表里的配方）', () => {
   });
 });
 
+describe('antigravity 目标（走注册表里的配方）', () => {
+  it('命令是 agy -p，剥掉 ANSI 后比对标记', () => {
+    const dir = project();
+    const seen: { command?: string; args?: string[] } = {};
+    const runner: Runner = (command, args) => {
+      seen.command = command;
+      seen.args = args;
+      return {
+        status: 0,
+        stdout: '\u001b[0m这个项目装了一个整合包：**测试包标题**（0.0.1）。\n',
+        stderr: '',
+      };
+    };
+    const res = probeHarness({ target: 'antigravity', projectDir: dir, runner });
+    expect(res.ok).toBe(true);
+    expect(res.answer).not.toContain('\u001b[');
+    expect(seen.command).toBe('agy');
+    expect(seen.args?.slice(0, 2)).toEqual(['-p', expect.any(String)]);
+    expect(res.command).toBe('agy -p "<prompt>"');
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
 describe('opencode 目标（走注册表里的配方）', () => {
   it('命令是 opencode run --model，默认用配方的免费档模型，剥 ANSI 后比对标记', () => {
     const dir = project();

@@ -1314,9 +1314,9 @@ function registerChecks({ add }) {
       })()`
     );
     mark('sampleHosts');
-    const EXPECTED_HOSTS = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes'];
-    if (hostsInfo.count !== 6) {
-      failures.push(`宿主页应有 6 张 host-card，实际 ${hostsInfo.count}（ids: ${hostsInfo.ids.join(', ')}）`);
+    const EXPECTED_HOSTS = ['dsh', 'claude-code', 'codex', 'opencode', 'workbody', 'hermes', 'antigravity'];
+    if (hostsInfo.count !== EXPECTED_HOSTS.length) {
+      failures.push(`宿主页应有 ${EXPECTED_HOSTS.length} 张 host-card，实际 ${hostsInfo.count}（ids: ${hostsInfo.ids.join(', ')}）`);
     } else {
       const missingHosts = EXPECTED_HOSTS.filter((id) => !hostsInfo.ids.includes(id));
       if (missingHosts.length) failures.push(`宿主页缺少卡片: ${missingHosts.join(', ')}`);
