@@ -1,0 +1,6 @@
+interface:
+  display_name: "微信公众号封面"
+  short_description: "根据文章与素材确认设计方案，生成公众号封面及整段中文提示词"
+  default_prompt: "请使用 $wechat-cover，根据我的文章和素材设计微信公众号封面，先补齐关键信息并确认方案，再生成图片。"
+policy:
+  allow_implicit_invocation: false

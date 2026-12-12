@@ -1,0 +1,6 @@
+interface:
+  display_name: "艾造公众号写作"
+  short_description: "从选题框架、实测提示词到公众号初稿与标题，按需完成文章写作"
+
+policy:
+  allow_implicit_invocation: false
