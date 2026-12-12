@@ -8,11 +8,19 @@
 2. **产品可见**：README 能一句话说清在做什么；有 demo、文档或 changelog。
 3. **小团队**：owner 是个人或 10 人以下组织；issue 里创始人亲自回。
 4. **有缺口**：issue/TODO/roadmap 里有具体没做完的事，且和你的强项对得上。
-5. **可达**：GitHub 公开邮箱、博客、X 至少有一个；owner 最近在公开场合出现。
+5. **可达**：公开邮箱、个人站、X 至少有一个；owner 最近在公开场合出现。
+
+## 三个 MCP 各管什么
+
+| MCP | 用它做什么 | 不要用它做什么 |
+|---|---|---|
+| `github`（`@fre4x/github`） | `search_repositories` 找仓库；`search_issues_and_prs` 找痛点与作者；`get_repository` / `list_issues` 补细节 | 不要 `create_issue` 去骚扰 |
+| `leads`（`openleads`） | 用域名 / 姓名 / 公司找公开工作邮箱，标注 found / pattern / guessed | 不要拿 `guessed` 当已验证；不要群发 |
+| `x`（Apify，默认未装） | 取消 `pack.yaml` 里 `x` 的注释后重新 build；用 X/Twitter Actor 搜公开推文 | 没配 `APIFY_TOKEN` 就不要绕；不要抓私密数据 |
 
 ## GitHub 查询配方
 
-把 `<90d>` 换成「今天减 90 天」的日期，例如 `2026-09-01`。一轮 4–6 条，别贪多。
+把 `<90d>` 换成「今天减 90 天」，例如 `2026-09-01`。一轮 4–6 条。
 
 ```text
 topic:ai-agent pushed:> <90d>
@@ -23,34 +31,28 @@ language:Python topic:rag pushed:> <90d> stars:10..5000
 "hiring" in:readme pushed:> <90d>
 ```
 
-用户搜索（找个人创始人，不找仓库）：
+找人不只靠仓库：
 
-```text
-type:user followers:>100 location:China
-type:user "building" agent in:bio
-```
-
-补充查询（按需，别全用）：
-
-- 顺着目标组织看 `org:<name>/repos?sort=updated`，找他们最活跃的仓库。
-- 看目标仓库的 recent issues：`repo:<owner>/<name> is:issue is:open sort:updated`，找具体痛点。
-- 看 owner 的关注/star（**手动**，一次不超过 10 个）：不是抓取，是人工顺藤摸瓜。
+- 用 `search_issues_and_prs` 搜 `is:issue is:open "looking for" agent`，从 issue 作者与回复里找人。
+- 对已选中的 login，用 `search_issues_and_prs` 加 `author:<login>` 看他最近在公开讨论里说什么。
+- 顺藤摸瓜（**手动**）：看目标关注/star 了谁，一次不超过 10 个。
 
 ## X（Twitter）的正确用法
 
-只做**手动只读搜索**，不写爬虫、不绕登录、不批量抓取。在浏览器里用这些查询，看到合适的再手动记到 `hunt/notes.md`：
+只通过 `x` MCP 的 Apify Actor，拿公开推文。查询示例：
 
 ```text
 "building" (agents OR "AI agent") (hiring OR "looking for") since:<90d>
 "we're hiring" agent since:<90d>
-"DM me" agent founder since:<90d>
 ```
 
 中文可搜：`招人 agent`、`正在做 agent`、`找合伙人`。看到抱怨具体技术问题的推文，比招聘帖更值得回——那是有痛点的信号。
 
+没配 `APIFY_TOKEN` 时，直接说「X 这条线这轮没跑」，不要用记忆补。
+
 ## 不要用
 
-- star 数当唯一标准（star 高不等于适合你）。
-- 只看 awesome-list / 教程仓库（那不是团队）。
-- 抓取用户关注列表、邮箱爆破、群发。
-- 把「最近更新」当成「还活着」——看 commit 作者与 release，不看 star。
+- star 数当唯一标准。
+- awesome-list / 教程仓库当团队。
+- 抓关注列表、邮箱爆破、群发。
+- 把「最近更新」当「还活着」——看 commit 作者与 release。

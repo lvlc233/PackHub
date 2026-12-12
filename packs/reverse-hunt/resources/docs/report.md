@@ -6,15 +6,13 @@
 hunt/
   tracker.md
   <YYYY-MM-DD>/
-    plan.json
-    raw.json
     shortlist.md
     targets.json
     outreach/
       <owner-login>.md
 ```
 
-`plan.json` 与 `raw.json` 是过程证据，保留；`shortlist.md` 与 `targets.json` 是结论；`outreach/` 是草稿。
+`shortlist.md` 与 `targets.json` 是结论；`outreach/` 是草稿；`tracker.md` 是跨轮状态。这轮用过哪些 MCP、哪些没跑（例如 X 未配置）写在 `shortlist.md` 顶部。
 
 ## shortlist.md
 
@@ -22,6 +20,7 @@ hunt/
 # 短名单 · 2026-12-10
 
 画像：profile.md（2026-12-10）
+工具：github MCP 已用 · leads MCP 已用 · x MCP 未配置
 查询：4 条 · 命中 27 个仓库 · 过线 4 个
 
 | # | 团队 | 在做什么 | 为什么是现在 | 匹配点 | 触达 | 分数 |

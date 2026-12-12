@@ -1,29 +1,46 @@
 apiVersion: packhub.dev/author/v0
 pack:
   name: lvlc233/reverse-hunt
-  version: 0.1.0
+  version: 0.2.0
   title: 反向寻访
-  description: 给定一份能力画像，从 GitHub 的活跃信号里找正在做事的小团队与创始人，按证据评分，产出短名单和第一封信。
+  description: 用现成的 GitHub / 线索 / X 三类 MCP 拼成一条寻访流程；包里只有画像、评分表、第一封信与指挥协议，不自建搜索器。
   visibility: private
   license: CC-BY-4.0
-  keywords: [hiring, startup, github, outreach, osint]
-about: 把「找值得投奔的团队」变成一条可复跑的流程：先定画像，再扫 GitHub 的活跃项目与 owner，按需求真实度、能力重叠、贡献杠杆评分，最后只给证据过得去的团队写一封具体的信。
+  keywords: [hiring, startup, github, outreach, mcp]
+about: 不自己造工具：GitHub 搜索交给现成 MCP，公开邮箱交给 OpenLeads，X 交给 Apify（可选）。这个包只负责把「画像 → 找谁 → 值不值得 → 第一封信」串起来，并且给每条判断留证据。
 
 parts:
   - id: hunt
     kind: skill
     from: ./resources/skills/reverse-hunt
-    summary: 读画像 → 定查询 → 扫 GitHub → 按评分表筛 → 产出短名单、证据与第一封信草稿；不自动发送，不猜邮箱，不抓 X。
+    summary: 指挥协议：先用 github MCP 找仓库与人，再用 leads 补公开联系方式，按评分表筛，产出短名单与第一封信；不自动发送，不猜邮箱。
+
+  - id: github
+    kind: mcp
+    from: npm:@fre4x/github@1.1.29
+    summary: GitHub 搜索（仓库 / 代码 / issue / PR / 仓库详情）。无需 key；未认证 60 次/小时。工具名以宿主暴露的为准。
+
+  - id: leads
+    kind: mcp
+    from: npm:openleads@5.6.1
+    args: ["-y", "openleads@5.6.1", "mcp"]
+    summary: 从免费公开来源找人 + 工作邮箱，并标注 found / pattern / guessed。需要 Python 3.8+；首次运行会在 ~/.openleads 建独立 venv。
+
+  # 想接 X：把下面四行取消注释后重新 build。需要 APIFY_TOKEN，没 token 这个 MCP 起不来。
+  # - id: x
+  #   kind: mcp
+  #   from: npm:@apify/actors-mcp-server@0.24.0
+  #   summary: X/Twitter 公开抓取走 Apify Actor；需要 APIFY_TOKEN。
 
   - id: profile
     kind: doc
     from: ./resources/docs/profile.md
-    summary: 求职者画像模板；没有填完就不要开始扫，缺什么问用户。
+    summary: 求职者画像模板；没有填完就不要开扫，缺什么问用户。
 
   - id: targeting
     kind: doc
     from: ./resources/docs/targeting.md
-    summary: 什么算「值得投奔」的信号、GitHub 查询配方、X 的正确用法（手动、只读）。
+    summary: 什么算值得投奔的信号、GitHub 查询配方、三类 MCP 的分工、X 的正确用法。
 
   - id: rubric
     kind: doc
@@ -40,6 +57,3 @@ parts:
     kind: doc
     from: ./resources/docs/report.md
     summary: hunt/<日期>/ 下每份产物的形状与证据规则；跟踪表怎么追加。
-
-checks:
-  - run: ["node", "{{parts.hunt.dir}}/scripts/self-test.mjs"]

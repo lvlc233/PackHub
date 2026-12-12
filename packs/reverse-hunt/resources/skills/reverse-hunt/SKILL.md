@@ -1,123 +1,118 @@
 ---
 name: reverse-hunt
-description: Use when the user wants to find startups or small teams worth joining or collaborating with, starting from their own capability profile. Scans GitHub activity, scores targets against evidence, and produces a shortlist plus first-message drafts. Never sends messages, never guesses emails, never scrapes X.
+description: Use when the user wants to find startups or small teams worth joining or collaborating with, starting from their own capability profile. Uses the pack's GitHub search MCP, OpenLeads MCP and optional Apify MCP; scores targets against evidence and writes a shortlist plus first-message drafts. Never sends messages, never guesses emails, never scrapes X by itself.
 ---
 
 # Reverse hunt
 
-把「找值得投奔的团队」做成一条可复跑的流程。产出是**短名单 + 证据 + 第一封信草稿**，不是海投名单。
+这个包不自己搜数据。搜索、找人、找公开邮箱分别交给三个现成 MCP：
 
-## 边界（先读）
+| 能力 | 用哪个 | 备注 |
+|---|---|---|
+| GitHub 仓库 / issue / PR 搜索 | `github` MCP（`@fre4x/github`） | 需要 `GITHUB_TOKEN`（或 `GITHUB_PAT`）；未配置就起不来 |
+| 从公开来源找人 + 工作邮箱 | `leads` MCP（`openleads`） | 需要 Python 3.8+；标注 found / pattern / guessed |
+| X/Twitter 公开推文 | 未默认安装 | 想接 X：取消 `pack.yaml` 里 `x` 那段的注释后重新 build，并配 `APIFY_TOKEN` |
 
-- **不自动发送**：邮件、X DM、GitHub 评论都只出草稿，由用户自己发。
-- **不猜邮箱**：只用 GitHub 公开资料里出现的邮箱/博客/X；没有就写「无公开联系方式」。
-- **不抓 X**：X 只做手动只读搜索（见 `targeting`），不写爬虫、不绕登录。
-- **不编证据**：每个「为什么是它」都要有链接；拿不到就标记「未知」。
-- **不凑数**：过线不足 3 个就直说，不拿弱目标填满。
+工具名以宿主实际暴露为准。**任何一步工具不可用，就停下来告诉用户缺哪个，不要用记忆编数据。**
+
+## 边界
+
+- **不自动发送**：邮件、X DM、GitHub 评论只出草稿。
+- **不猜邮箱**：`leads` 标了 `guessed` 的地址要原样保留标签，不能当已验证。
+- **不抓 X**：X 只通过 `x` MCP 的 Apify Actor 拿公开数据；没配 token 就不碰。
+- **不编证据**：每条判断至少一条链接；拿不到写「未知」。
 
 ## 0. 读画像
 
-读本包安装后的 `profile`（知识文档，文件名 `profile.md`）。里面还有 `<...>` 占位符，或「代表作品」为空，就先问用户，不要开扫。最少需要：
+读包里的 `profile`（`profile.md`）。还有 `<...>` 占位符或「代表作品」为空，就先问，不要开扫。最少要：目标角色、最强技能、代表作品链接、想找的阶段/地点。
 
-1. 目标角色（例如：Agent 工程 / 全栈 / FDE）
-2. 技术栈与最强的一项
-3. 代表作品（链接 + 你做了什么 + 结果）
-4. 想找的阶段/规模/地点或远程
-5. 不能接受什么
+## 0.5 确认工具在
 
-画像里如果有简历原文或链接，读它，但不要照抄成自夸。
+先列一次当前可用工具，确认这两个在：
+
+- `github` MCP 的 `search_repositories`、`get_repository`、`list_issues`
+- `leads` MCP 的 `find_leads`
+
+任何一个不在，**停下**，告诉用户缺哪个、怎么补（`GITHUB_TOKEN` 配到宿主环境或 home 的 `launch.json`；`leads` 需要 Python 3.8+ 并首次运行装 venv），不要用记忆编数据。
 
 ## 1. 定查询
 
-按 `targeting` 的配方写 `hunt/plan.json`（4–6 条查询，80% 给仓库，20% 给用户）。日期不要写死，用「今天减 90 天」算。
+按 `targeting` 的配方，把日期算成「今天减 90 天」，准备 4–6 条：
 
-```json
-{
-  "queries": [
-    { "q": "topic:ai-agent pushed:>2026-09-01", "sort": "updated", "perPage": 30 },
-    { "q": "language:TypeScript topic:llm pushed:>2026-09-01 stars:5..3000", "perPage": 30 },
-    { "q": "\"we are building\" in:readme pushed:>2026-09-01", "perPage": 20 }
-  ]
-}
+```text
+topic:ai-agent pushed:>2026-09-01
+language:TypeScript topic:llm pushed:>2026-09-01 stars:5..3000
+"we are building" in:readme pushed:>2026-09-01
 ```
 
-## 2. 扫
+## 2. 用 github MCP 扫
 
-在技能目录（本 `SKILL.md` 所在目录）执行：
+对每条查询调用 `search_repositories`（参数：`query`、可选 `limit`）。收下：
 
-```bash
-node "<技能目录>/scripts/scan.mjs" --plan hunt/plan.json --out hunt/raw.json --enrich 12
-```
+- `full_name`、`html_url`、`description`、`topics`、`language`
+- `stargazers_count`、`pushed_at`、`archived`
+- `owner.login`、`owner.type`、`owner.html_url`
 
-- 需要 `GITHUB_TOKEN`（只读公开数据即可）。没有就先停下来，让用户配一个；未认证只有 10 次搜索/分钟，不够一轮。
-- 脚本只输出公开字段：仓库、owner 的 name/blog/twitter/email（GitHub 公开的才有）。不抓关注列表、不猜邮箱。
-- 结果按最近推送排序；`authenticated: false` 时告诉用户这轮结果不完整。
+不要一次拉 100 条；每轮 20–30 条，4 条查询封顶。
 
-## 3. 粗筛（先扔掉，别评分）
+## 3. 粗筛（先扔掉）
 
-按顺序删掉：
-
-1. `archived: true`
+1. `archived`
 2. 最近推送早于 120 天
-3. star > 5000 且不是用户明确想投的大厂/明星项目
-4. README 与 issue 都看不出「在做什么产品」的
-5. owner 是纯 fork 收集号、教程仓库、awesome-list
+3. star > 5000 且用户没说要投大厂
+4. 看不出在做什么产品
+5. 纯 fork 收集号 / awesome-list / 教程仓库
 
-剩下的进评分，通常 15–30 个。
+剩下 10–20 个进评分。
 
-## 4. 评分
+## 4. 用 github MCP 补证据
 
-用 `rubric` 的六维表。每个维度 1–5 分，必须给一条证据（链接 + 一句原文/事实）。总分加权后：
+对每个候选：
 
-- **≥ 3.8**：进短名单
-- **3.2–3.8**：备选，只在用户要求时展开
-- **< 3.2**：丢弃
+- `get_repository`：拿 README 摘要、homepage、默认分支。
+- `list_issues`（最近 5–10 条）：找具体痛点、招聘信号、创始人亲自回复的痕迹。
+- 需要看人：用 `search_issues_and_prs` 加 `author:<login>`，看这个 login 在公开 issue 里的发言；或让宿主自带的 web 搜索打开 `https://github.com/<login>`（如果宿主有 web 能力）。
 
-硬淘汰不看分数：无公开联系方式且 owner 也不活跃 → 丢弃。
+## 5. 用 leads MCP 找公开联系方式
 
-## 5. 每个目标收证据
+只对短名单候选调用 `find_leads`（一句自然语言，例如「<公司名> 的创始人和技术负责人」）。输入只能是你能确认的公开身份：个人站域名、公司域名、`login` 对应的姓名。
 
-对短名单里每个目标，收集**不超过 2 条**最能说明问题的链接：
+- 只用返回里带 `found` 或 `pattern` 的地址；`guessed` 必须保留标签。
+- 找不到就写「无公开联系方式」，不要用 `login@users.noreply.github.com` 这类无效地址凑数。
+- `leads` 不可用（没装 Python / MCP 起不来）时，联系方式一栏统一写「未查（leads 不可用）」。
 
-- 他们在做什么：README 的第一段 / 最近一次 release / 最近 commit
-- 为什么是现在：最近 90 天的 commit、issue、roadmap、招聘帖
-- 痛点：一条具体 issue 或 TODO（引用原文，别转述）
-- 匹配：用户的哪个作品/技能对应他们的哪个缺口（一一对应，不写形容词）
+## 6. 可选：X
 
-## 6. 写第一封信
+这个包默认不装 X。用户明确要、并且已经把 `pack.yaml` 里 `x` 那段取消注释、配了 `APIFY_TOKEN` 之后才做：
 
-按 `outreach` 的三条原则和模板，每个目标一份草稿：`hunt/<日期>/outreach/<owner-login>.md`。
+- 用 Apify 的 X/Twitter actor 搜 `"building" (agents OR "AI agent") since:<90d>` 一类查询。
+- 只收公开推文；把「抱怨具体问题」的推文当痛点证据，不把「求关注」当信号。
+- 没装/没配就直接说「X 这条线这轮没跑」。
 
-长度 120–180 字；结构固定：
+## 7. 评分与写信
 
-1. 你最近看到的、具体到仓库/issue 的一件事
-2. 你做过的一个对应东西（链接），一句话说清它解决了什么
-3. 一个很小的请求（10 分钟看看 / 一个反馈 / 一次 15 分钟聊）
+用 `rubric` 六维表，每维给证据。**≥ 3.8** 进短名单，3.2–3.8 只做备选，< 3.2 丢弃。
 
-不要附件、不要简历 PDF、不要「求收留」。
+每封信按 `outreach`：120–180 字，具体到他们最近做的一件事，给一个你的作品链接，提一个小请求。
 
-## 7. 落盘
+## 8. 落盘
 
-按 `report` 的形状写：
+按 `report` 写：
 
 ```
 hunt/<YYYY-MM-DD>/
-  plan.json
-  raw.json
-  shortlist.md      # 人读：排名、证据、匹配、联系方式、分数
-  targets.json      # 机读：同样的内容，字段见 report
+  shortlist.md
+  targets.json
   outreach/<login>.md
-hunt/tracker.md     # 追加：日期、目标、状态（new/contacted/replied/closed）、下一动作
+hunt/tracker.md
 ```
 
-## 8. 复跑
+`shortlist.md` 里写清这轮用了哪些 MCP、哪些没跑（例如「X 未配置」）。
 
-下一轮先读 `hunt/tracker.md`：
+## 9. 复跑
 
-- `contacted` 且 14 天内没有回复的，不重复写第二封，除非有新证据。
-- `closed` 的不再出现，除非用户要求。
-- 新目标才进本轮短名单。
+先读 `tracker.md`：`contacted` 14 天内不重复，`closed` 不再出现；只有新证据才写第二封。
 
 ## 输出给用户
 
-先给一句结论（这轮找到几个过线的、分别是谁、最值得先联系谁），再给短名单表，再给每封信的路径。不要把 30 个候选全倒出来。
+一句话结论（几个过线、先联系谁），再给短名单表，再给每封信的路径。不要把候选池全倒出来。
