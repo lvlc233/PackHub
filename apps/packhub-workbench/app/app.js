@@ -39,9 +39,17 @@ const S = {
   importPath: '',
   importKind: '',
   importing: false,
+  // 统一导入卡片的状态：拖入压缩包 → 预览候选 → 勾选 → 一次导入。
+  // target: 'library' = 加进资源库；'pack' = 直接进当前包。
+  importDraft: { target: 'pack', source: '', token: '', name: '', candidates: [], picks: [], notes: [], fileCount: 0, phase: 'idle', error: '' },
   page: 'home',
   fromHome: false,
   routeReady: false,
+  // 仓库页：围绕一个当前仓库的档案视图；公开/私有是这个仓库的属性，不再是并列切换。
+  registry: { path: '', visibility: 'public', entries: [], loaded: false, error: '', policyError: '', generatedAt: '' },
+  registryConfigs: [],
+  registryQuery: '',
+  registryEntry: '',
   packs: [],
   sheetOpen: false,
   importQuery: '',
@@ -52,6 +60,7 @@ const S = {
   lastEdited: '',
   lastEditedAt: 0,
   saveFailed: false,
+  heroZip: 0,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -369,10 +378,53 @@ function libraryGroups(kindFilter, query) {
   }).join('');
 }
 
+/* 统一导入卡片：三处入口共用这一份渲染与状态，只有 target 不同。
+ * 默认态只有「拖进来」与「填来源」两个动作；识别后才渐进展开候选清单。
+ */
+function importCard(target = 'pack') {
+  const d = S.importDraft;
+  d.target = target;
+  const ready = d.phase === 'ready';
+  const busy = d.phase === 'busy';
+  const candidates = d.candidates.map((c, i) => {
+    const on = d.picks.includes(i);
+    const bad = (c.issues || []).some((x) => x.severity === 'error');
+    return `<label class="import-candidate ${bad ? 'bad' : ''}">
+      <input type="checkbox" data-import-pick="${i}" ${on ? 'checked' : ''} />
+      <span class="import-candidate-kind">${esc(c.kind)}</span>
+      <span class="import-candidate-id">${esc(c.id || '?')}</span>
+      <span class="import-candidate-from mono">${esc(c.from || '')}</span>
+      ${c.conflict ? '<span class="import-candidate-conflict">落点已存在</span>' : ''}
+      ${bad ? `<span class="import-candidate-issue">${esc(c.issues.find((x) => x.severity === 'error')?.message || '有问题')}</span>` : ''}
+    </label>`;
+  }).join('');
+  return `<div class="import-card" data-import-card="${target}">
+    <div class="import-card-head">
+      <h2>${target === 'library' ? '加进资源库' : '导入到这个包'}</h2>
+      <span class="section-note">${target === 'library' ? '拖进来，或填来源' : '先入资源库，再用进这个包'}</span>
+    </div>
+    <div class="drop-zone" data-drop="archive"><span>把文件、文件夹或压缩包拖到这里<span class="drop-sub">.zip / .rar 会先展开再让你挑</span></span></div>
+    <div class="import-source-row">
+      <input class="input" id="import-source" data-suggestion placeholder="本机路径、npm:包、github:owner/repo" value="${esc(d.source)}" />
+      <button class="btn btn-ghost btn-small" type="button" data-import-identify ${busy ? 'disabled' : ''}>识别</button>
+    </div>
+    ${d.error ? `<div class="import-error" role="alert">${esc(d.error)}</div>` : ''}
+    ${ready ? `<div class="import-candidates">
+      <div class="import-candidates-head"><span>${d.candidates.length} 个候选</span>${d.fileCount ? `<span class="section-note">展开 ${d.fileCount} 个文件</span>` : ''}</div>
+      ${candidates || '<div class="attr-hint">没有识别得出资源</div>'}
+      ${(d.notes || []).length ? `<div class="import-notes">${d.notes.map((n) => esc(n)).join(' · ')}</div>` : ''}
+      <div class="row import-card-actions">
+        <button class="btn btn-ghost" type="button" data-import-cancel>取消</button>
+        <button class="btn btn-primary" type="button" data-import-confirm ${d.picks.length ? '' : 'disabled'}>导入 ${d.picks.length || ''}</button>
+      </div>
+    </div>` : ''}
+  </div>`;
+}
+
 function importView() {
   return `<div class="import-view">
     <div class="import-head">
-      <div><h1>导入资源</h1><p class="tagline">从资源库拿，或从本机拿。选中的会落到这个包的规范位置。</p></div>
+      <div><h1>导入资源</h1><p class="tagline">从资源库拿，或从本机拿。外部资源会先入资源库，再落到这个包。</p></div>
       <button class="btn btn-ghost btn-small" type="button" data-import-close>关闭</button>
     </div>
     <div class="import-cols">
@@ -381,15 +433,23 @@ function importView() {
         <input id="import-search" class="input" type="search" placeholder="搜资源" value="${esc(S.importQuery)}" />
         <div class="lib-list">${libraryGroups(S.importKind, S.importQuery) || '<div class="attr-hint">资源库是空的，或没有匹配。</div>'}</div>
       </section>
-      <section class="import-col">
-        <div class="import-col-head"><h2>从本机</h2><span class="section-note">拖进来，或填路径</span></div>
-        <div class="drop-zone" data-drop="import"><span>把资源库里的资源拖到这里，或填下面的路径</span></div>
-        <input id="import-path" class="input" placeholder="C:\\… 或 resources/…" />
-        <div id="import-preview" class="import-preview"></div>
-        <div class="row"><button class="btn btn-ghost" type="button" data-import-check>识别</button><button class="btn btn-primary" type="button" data-import-go disabled>导入</button></div>
-      </section>
+      <section class="import-col"><div data-import-slot>${importCard('pack')}</div></section>
     </div>
   </div>`;
+}
+
+/** 只重画导入卡片，保持页面其余状态与滚动位置。 */
+function rerenderImportCard() {
+  const host = document.querySelector('[data-import-slot]');
+  if (!host) { render(); return; }
+  host.innerHTML = importCard(S.importDraft.target);
+  track('import_preview');
+}
+
+function resetImportDraft(target = 'pack') {
+  const old = S.importDraft;
+  if (old?.token) api('/api/archive/cancel', { method: 'POST', body: JSON.stringify({ token: old.token }) }).catch(() => {});
+  S.importDraft = { target, source: '', token: '', name: '', candidates: [], picks: [], notes: [], fileCount: 0, phase: 'idle', error: '' };
 }
 
 const LIB_KINDS = { skill: '技能', doc: '资料', command: '命令', config: '配置', other: '其他' };
@@ -627,7 +687,11 @@ function libraryPage() {
     <aside class="library-rail">
       <h1>资源库</h1>
       <p class="tagline">这台机器上能拿到的资源。</p>
-      <button class="btn btn-primary library-add" type="button" data-lib-add-open>导入资源</button>
+      <div class="library-add-row">
+        <button class="btn btn-primary library-add" type="button" data-lib-add-open>导入资源</button>
+        <button class="btn btn-ghost library-add" type="button" data-note-open="library" title="写几句话存成 md">随手记</button>
+      </div>
+      <div class="pvdrop-hintline">整包拖到这里可直接导入并打开</div>
       <nav class="library-filters">${filters.map(([k, label, n]) => `<button type="button" class="${S.libFilter === k ? 'on' : ''}" data-lib-filter="${k}"><span class="filter-label">${label}</span><span class="filter-count">${n}</span></button>`).join('')}</nav>
       ${tags.length ? `<div class="library-rail-head">标签</div><div class="library-tag-filters"><button type="button" class="${!S.libTag ? 'on' : ''}" data-lib-tag="">全部</button>${tags.map((tag) => `<button type="button" class="${S.libTag === tag ? 'on' : ''}" data-lib-tag="${esc(tag)}">${esc(tag)}</button>`).join('')}</div>` : ''}
       <div class="library-rail-meta">${(S.library || []).length} 个资源<br />${usedPacks} 个包在用</div>
@@ -697,10 +761,111 @@ async function openPacksSheet() {
     ${missing.length ? `<div class="packs-missing">有 ${missing.length} 个条目找不到目录<button class="pw-link" type="button" data-pack-forget-missing>清理</button></div>` : ''}
     <div class="packs-foot">
       <div class="field"><span>打开目录</span><input class="input" id="pack-dir" aria-label="包目录" placeholder="C:\\…\\my-pack" /></div>
-      <div class="row"><button class="btn btn-ghost" type="button" data-pack-open-dir>打开</button></div>
+      <div class="row"><button class="btn btn-ghost" type="button" data-pack-open-dir>打开</button><button class="btn btn-primary" type="button" data-pack-import-open>导入包…</button></div>
     </div>
   </div>`;
   focusSheet();
+}
+
+/* ---------- 随手记：写几句话就存成 md，进资源库或当前包 ---------- */
+const noteDraft = { target: 'library', title: '', content: '', busy: false, error: '' };
+
+function openNoteSheet(target) {
+  noteDraft.target = target === 'pack' ? 'pack' : 'library';
+  noteDraft.title = '';
+  noteDraft.content = '';
+  noteDraft.error = '';
+  noteDraft.busy = false;
+  S.sheetOpen = true;
+  const sheet = document.querySelector('#sheet');
+  if (!sheet) return;
+  sheet.hidden = false;
+  drawNoteSheet();
+  focusSheet();
+}
+
+function drawNoteSheet() {
+  const d = noteDraft;
+  const inPack = d.target === 'pack';
+  const panel = document.querySelector('#sheet-panel');
+  if (!panel) return;
+  panel.innerHTML = `<div class="packs-view">
+    <div class="packs-head"><h2>随手记</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
+    <p class="reg-setup-lede">写几句话，存成一个 md。${inPack ? '直接进当前包。' : '进资源库，之后想用再挑。'}</p>
+    <div class="field"><span>标题</span>
+      <input class="input" id="note-title" aria-label="标题" placeholder="给它起个名字（可留空）" value="${esc(d.title)}" autocomplete="off" />
+    </div>
+    <div class="field"><span>内容</span>
+      <textarea id="note-content" class="input note-content" aria-label="内容" placeholder="粘贴一段文章、一个链接，或者写下你想记的东西">${esc(d.content)}</textarea>
+    </div>
+    ${d.error ? `<div class="import-error" role="alert">${esc(d.error)}</div>` : ''}
+    <div class="row note-actions">
+      <button class="btn btn-ghost" type="button" data-import-close>取消</button>
+      <button class="btn btn-primary" type="button" data-note-save ${d.busy ? 'disabled' : ''}>${d.busy ? '保存中…' : inPack ? '存进当前包' : '存进资源库'}</button>
+    </div>
+  </div>`;
+  if (!d.busy) setTimeout(() => document.querySelector('#note-content')?.focus(), 30);
+}
+
+/* ---------- 导入整包：目录 / 普通文件夹 / .phub，复制进工作台包区 ---------- */
+const packImportDraft = { path: '', preview: null, busy: false, result: null, token: '', dragName: '' };
+
+function cancelPackStage() {
+  if (!packImportDraft.token) return;
+  const token = packImportDraft.token;
+  packImportDraft.token = '';
+  api('/api/packs/import/stage-cancel', { method: 'POST', body: JSON.stringify({ token }) }).catch(() => {});
+}
+
+async function openPackImportSheet() {
+  cancelPackStage();
+  packImportDraft.path = '';
+  packImportDraft.preview = null;
+  packImportDraft.result = null;
+  packImportDraft.dragName = '';
+  S.sheetOpen = true;
+  const sheet = document.querySelector('#sheet');
+  sheet.hidden = false;
+  drawPackImportSheet();
+  focusSheet();
+}
+
+function drawPackImportSheet() {
+  const d = packImportDraft;
+  const panel = document.querySelector('#sheet-panel');
+  const p = d.preview;
+  const kindLabel = p?.kind === 'author' ? '作者目录' : p?.kind === 'archive' ? '.phub 归档' : p?.kind === 'folder' ? '资源文件夹' : '';
+  panel.innerHTML = `<div class="packs-view">
+    <div class="packs-head"><h2>导入包</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
+    <p class="reg-setup-lede">把别处做好的包拖进来，或选一个路径。工作台会复制一份到自己的包区，原来的文件不动。</p>
+    <div class="drop-zone pack-sheet-drop ${d.dragName ? 'has-file' : ''}" data-pack-sheet-drop>
+      <span>${d.busy ? '正在识别…' : d.dragName ? `已放入 ${esc(d.dragName)} · 正在识别` : '把整包文件夹、.zip、.rar 或 .phub 拖到这里'}
+        <span class="drop-sub">拖进来先识别，确认后再导入 · 超大文件夹请用下面的「选位置」</span></span>
+    </div>
+    <div class="field"><span>或 · 粘贴本机路径，或选择位置</span>
+      <div class="reg-setup-pick">
+        <input class="input" id="pack-import-path" aria-label="来源路径" placeholder="粘贴本机路径，或选择位置" value="${esc(d.path)}" autocomplete="off" />
+        <button class="btn btn-ghost btn-small" type="button" data-pack-pick-dir>选目录</button>
+        <button class="btn btn-ghost btn-small" type="button" data-pack-pick-file>选 .phub</button>
+      </div>
+    </div>
+    ${d.busy ? '<div class="attr-hint">正在处理…</div>' : ''}
+    ${p ? `<div class="pack-import-preview">
+      <div class="pack-import-kind">${esc(kindLabel)}</div>
+      <div class="pack-import-name">${esc(p.name)}</div>
+      ${p.title && p.title !== p.name ? `<div class="pack-import-title">${esc(p.title)}</div>` : ''}
+      <div class="pack-import-stat">认得出 ${p.parts} 个资源 · 将复制进工作台包区</div>
+      ${p.issues.length ? `<p class="pack-import-warn">${p.issues.map(esc).join(' · ')}</p>` : ''}
+      ${p.differences.length ? `<p class="pack-import-warn">${p.differences.map(esc).join(' · ')}</p>` : ''}
+    </div>` : ''}
+    ${d.result ? `<div class="pack-import-done">已导入到 <code>${esc(d.result.dir)}</code>${d.result.differences.length ? `<p>${d.result.differences.map(esc).join(' · ')}</p>` : ''}</div>` : ''}
+    <div class="row"><button class="btn btn-ghost" type="button" data-import-close>取消</button>
+      <button class="btn btn-ghost" type="button" data-pack-import-identify ${d.busy ? 'disabled' : ''}>识别</button>
+      <button class="btn btn-primary" type="button" data-pack-import-go ${d.busy || !p || !p.ok ? 'disabled' : ''}>导入并打开</button>
+    </div>
+  </div>`;
+  const input = document.querySelector('#pack-import-path');
+  if (input) input.addEventListener('input', (e) => { d.path = e.target.value; });
 }
 
 /** 一键新建：不问名字，落在当前包旁边，名字 untitled-N，建完直接进包页。 */
@@ -754,6 +919,7 @@ function openImport() {
   focusSheet();
 }
 function closeImport() {
+  cancelPackStage();
   S.sheetOpen = false;
   const sheet = document.querySelector('#sheet');
   if (sheet) sheet.hidden = true;
@@ -762,11 +928,79 @@ function closeImport() {
 }
 function homePage() {
   const recent = (S.packs || []).filter((p) => p.exists);
+  const zip = S.heroZip || 0;
+  const glyphs = [
+    { ch: 'P', at: 0.08, x: '5.9%', tilt: '-3deg', cls: 'is-pack', path: 'M2 14C2 9.2 5.2 6 10 6H23.5C31.5 6 36.5 11 36.5 19C36.5 27 31.5 32 23.5 32H10.5V54H2V14ZM10.5 13.2V24.8H22.2C26.4 24.8 28.8 22.6 28.8 19C28.8 15.4 26.4 13.2 22.2 13.2H10.5Z' },
+    { ch: 'a', at: 0.22, x: '17.2%', tilt: '2.5deg', cls: 'is-pack', path: 'M55.5 18.5C45.5 18.5 38.5 25.8 38.5 36.5C38.5 47.2 45.5 54.5 55.5 54.5C59.8 54.5 62.8 52.8 64 50V54H71.2V19H64V23.2C62.4 20.2 59.6 18.5 55.5 18.5ZM55.8 25.4C60.6 25.4 64 29.8 64 36.5C64 43.2 60.6 47.8 55.8 47.8C50 47.8 46 43.2 46 36.5C46 29.8 50 25.4 55.8 25.4Z' },
+    { ch: 'c', at: 0.36, x: '28.8%', tilt: '-2.5deg', cls: 'is-pack', path: 'M93.5 18.5C83.5 18.5 75.5 25.8 75.5 36.5C75.5 47.2 83.5 54.5 93.5 54.5C100.2 54.5 105.6 51.4 108.4 46L101.5 42.8C100 45.8 97.2 47.6 93.5 47.6C87.4 47.6 83.2 43.2 83.2 36.5C83.2 29.8 87.4 25.4 93.5 25.4C97.2 25.4 100 27.2 101.5 30.2L108.4 27C105.6 21.6 100.2 18.5 93.5 18.5Z' },
+    { ch: 'k', at: 0.50, x: '40.6%', tilt: '3deg', cls: 'is-pack', path: 'M114 6H122V33.5L135.5 19H145.5L128.5 36.2L146 54H135.8L122 37.8V54H114V6Z' },
+    { ch: 'H', at: 0.64, x: '54.1%', tilt: '-2deg', cls: 'is-hub', path: 'M156 10C156 7.5 157.5 6 160 6H162.8V26.8H183.2V6H190V50C190 52.5 188.5 54 186 54H183.2V33.2H162.8V54H156V10Z' },
+    { ch: 'u', at: 0.77, x: '66.9%', tilt: '2.5deg', cls: 'is-hub', path: 'M199 19H205.8V39.5C205.8 44.8 209 48.2 214.4 48.2C219.6 48.2 222.2 44.8 222.2 39.4V19H229V54H222.2V49.2C220 52.6 216.6 54.5 212 54.5C203.8 54.5 199 49.2 199 40V19Z' },
+    { ch: 'b', at: 0.90, x: '79.4%', tilt: '-2.5deg', cls: 'is-hub', path: 'M238 10C238 7.5 239.5 6 242 6H244.8V23.2C247.4 19.8 251.2 18.5 255.8 18.5C264.6 18.5 270.8 25.8 270.8 36.5C270.8 47.2 264.6 54.5 255.8 54.5C251.2 54.5 247.4 53.2 244.8 49.8V54H238V10ZM254.2 25.4C248.6 25.4 244.8 29.8 244.8 36.5C244.8 43.2 248.6 47.6 254.2 47.6C259.6 47.6 263.4 43.2 263.4 36.5C263.4 29.8 259.6 25.4 254.2 25.4Z' },
+  ];
   return `<div class="home">
     <div class="home-hero">
-      <h1>Pack Studio</h1>
+      <h1 class="hero-wordmark" style="--zip:${zip}" aria-label="PackHub">
+        <div class="wordmark-stage">
+          <div class="wm-parcel-layer" aria-hidden="true">
+            <div class="wm-parcel-y">
+              <svg class="wm-parcel-spin" viewBox="0 0 18 16" fill="none">
+                <rect x="1" y="1" width="16" height="14" rx="3" fill="#b86b2b" />
+                <path d="M1 6.5H17M9 1V6.5" stroke="#f7f5f0" stroke-width="1.5" />
+              </svg>
+            </div>
+          </div>
+          <div class="wm-letters-3d" aria-hidden="true">
+            ${glyphs.map((g) => `<div class="wm-letter ${g.cls} ${zip >= g.at ? 'is-morphed' : ''}" data-at="${g.at}" style="--gx:${g.x};--tilt:${g.tilt}">
+              <svg class="wm-face wm-face-a" viewBox="0 0 320 78" fill="none"><path d="${g.path}" fill="currentColor" fill-rule="evenodd" /></svg>
+              <svg class="wm-face wm-face-b" viewBox="0 0 320 78" fill="none"><path d="${g.path}" fill="currentColor" fill-rule="evenodd" /></svg>
+            </div>`).join('')}
+          </div>
+          <svg class="wordmark-svg" viewBox="0 0 320 78" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="wmSealCopper" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#9e5a24" />
+                <stop offset="60%" stop-color="#b86b2b" />
+                <stop offset="100%" stop-color="#d48844" />
+              </linearGradient>
+            </defs>
+            <g class="wm-ports" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path class="wm-port p1" d="M281 20L294 14" />
+              <path class="wm-port p2" d="M281 30H297" />
+              <path class="wm-port p3" d="M281 40L294 46" />
+            </g>
+            <g class="wm-zipper" data-zip-track title="向右拉动拉链，让 PackHub 逐字翻牌重组">
+              <rect x="0" y="56" width="278" height="24" fill="transparent" />
+              <!-- 已拉开区域：上下两条清晰分开的布边与齿牙，中间是真正张开的空隙 -->
+              <g class="wm-zip-open">
+                <line x1="4" y1="62" x2="254" y2="62" stroke="#c97d3b" stroke-width="1.2" opacity=".45" />
+                <line x1="4" y1="72" x2="254" y2="72" stroke="#c97d3b" stroke-width="1.2" opacity=".45" />
+                <line x1="4" y1="63.2" x2="254" y2="63.2" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.4 3.6" />
+                <line x1="4" y1="70.8" x2="254" y2="70.8" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.4 3.6" stroke-dashoffset="-3" />
+              </g>
+              <!-- 未拉开区域：紧密咬合的立体交错齿牙 -->
+              <g class="wm-zip-closed">
+                <line x1="4" y1="67" x2="254" y2="67" stroke="#b86b2b" stroke-width="1" opacity=".35" />
+                <line x1="4" y1="65.6" x2="254" y2="65.6" stroke="currentColor" stroke-width="2.8" stroke-dasharray="2.4 3.6" />
+                <line x1="4" y1="68.4" x2="254" y2="68.4" stroke="currentColor" stroke-width="2.8" stroke-dasharray="2.4 3.6" stroke-dashoffset="-3" />
+              </g>
+              <!-- 梯形真拉链头 + 拉开处的 Y 字分叉引导线 + 暖铜拉片 -->
+              <g class="wm-zip-slider" data-zip-slider>
+                <path class="wm-zip-y" d="M-8 63.2C-2 63.2 0 65.4 3 65.6M-8 70.8C-2 70.8 0 68.6 3 68.4" stroke="#8c857b" stroke-width="2.2" stroke-linecap="round" fill="none" />
+                <path d="M1 63.2L12 61.8C13.6 61.6 15 62.8 15 64.4V69.6C15 71.2 13.6 72.4 12 72.2L1 70.8C0.2 70.7 0 69.8 0 68.8V65.2C0 64.2 0.2 63.3 1 63.2Z" fill="url(#wmSealCopper)" />
+                <rect x="4" y="65.4" width="6" height="3.2" rx="1.2" fill="var(--canvas)" opacity=".88" />
+                <g class="wm-zip-pull">
+                  <path d="M13 64.6H25C26.4 64.6 27.5 65.6 27.5 67C27.5 68.4 26.4 69.4 25 69.4H13V64.6Z" fill="url(#wmSealCopper)" />
+                  <circle cx="23.5" cy="67" r="1.4" fill="var(--canvas)" />
+                </g>
+              </g>
+            </g>
+          </svg>
+        </div>
+      </h1>
       <p class="tagline">把团队的规矩做成 agent 能装的包。</p>
-      <div class="home-actions"><button class="btn btn-primary" type="button" data-pack-new>新建整合包</button><button class="btn btn-ghost" type="button" data-packs>打开…</button><button class="btn btn-ghost" type="button" data-home-library>资源库</button><button class="btn btn-ghost" type="button" data-metrics>指标</button></div>
+      <div class="home-actions"><button class="btn btn-primary" type="button" data-pack-new>新建整合包</button><button class="btn btn-ghost" type="button" data-packs>打开…</button><button class="btn btn-ghost" type="button" data-pack-import-open>导入包</button><button class="btn btn-ghost" type="button" data-home-library>资源库</button><button class="btn btn-ghost" type="button" data-home-registry>仓库</button><button class="btn btn-ghost" type="button" data-metrics>指标</button></div>
+      <div class="pvdrop-hintline">也可以把别处做好的整合包直接拖到这里 · 松开即导入并打开</div>
     </div>
     <div class="home-recent">
       <div class="home-recent-head"><h2>最近</h2><span class="section-note">${recent.length} 个</span></div>
@@ -780,6 +1014,173 @@ function homePage() {
       </div>`).join('')}</div>` : '<div class="empty">还没有包。打开一个目录，或新建一个。</div>'}
     </div>
   </div>`;
+}
+
+/* ---------- 仓库：本机 registry 的只读视图 ---------- */
+async function loadRegistry() {
+  await loadRegistryConfigs();
+  const kind = shipRegistryKind();
+  const path = shipRegistryPath(kind);
+  try {
+    const { data } = await api(`/api/registry?registry=${encodeURIComponent(path)}`);
+    S.registry = {
+      path: data.path || path,
+      visibility: data.visibility || kind,
+      entries: Array.isArray(data.entries) ? data.entries : [],
+      loaded: true,
+      error: data.error || '',
+      policyError: data.policyError || '',
+      generatedAt: data.generatedAt || '',
+    };
+  } catch {
+    S.registry = { path, visibility: kind, entries: [], loaded: true, error: '读不到仓库', policyError: '', generatedAt: '' };
+  }
+}
+
+async function loadRegistryConfigs() {
+  try {
+    const { data } = await api('/api/registry/configured');
+    S.registryConfigs = Array.isArray(data.registries) ? data.registries : [];
+  } catch { S.registryConfigs = []; }
+}
+
+function registryRootOf(r) {
+  return String(r.root || String(r.url || '').replace(/\/index\.json$/, '') || '').replace(/\\/g, '/');
+}
+
+// 当前仓库的身份：来自本机共享配置；没登记过时给一个只读的临时身份，不编造名字。
+function currentWarehouse() {
+  const path = String(S.registry.path || '');
+  const root = path.replace(/\\/g, '/');
+  const hit = (S.registryConfigs || []).find((r) => registryRootOf(r) === root);
+  return {
+    path,
+    root,
+    registered: !!hit,
+    name: hit?.name || '',
+    visibility: hit?.visibility || S.registry.visibility || 'public',
+    isDefault: !!hit?.default,
+  };
+}
+
+function registrySetupPopover(anchor) {
+  // 空表单是原则：名字、位置、类型都由用户明确给出，不拿生成值或默认项冒充真实决定。
+  openPopover(`<h3>添加本地仓库</h3>
+    <p class="reg-setup-lede">选一个本机目录当仓库。工作台发布的包会放到这里，PAL 也从这个目录安装。</p>
+    <div class="field"><span>仓库名 · PAL 用这个名字安装</span><input class="input" id="reg-setup-name" aria-label="仓库名" placeholder="例如 my-packs" autocomplete="off" /></div>
+    <div class="field"><span>类型 · 决定能收哪些包</span><select class="input" id="reg-setup-kind" aria-label="仓库类型">
+      <option value="">请选择类型</option>
+      <option value="public">公开仓库 · 只收 public 包</option>
+      <option value="private">私有仓库 · 可收 private 包</option>
+    </select></div>
+    <div class="field"><span>位置 · 这个目录会存放发布版本</span>
+      <div class="reg-setup-pick"><input class="input" id="reg-setup-path" aria-label="仓库目录" placeholder="还没有选择目录" autocomplete="off" /><button class="btn btn-ghost btn-small" type="button" data-reg-pick>选择位置…</button></div>
+    </div>
+    <label class="reg-setup-default"><input type="checkbox" id="reg-setup-default" /> 设为 PAL 默认仓库</label>
+    <p class="reg-setup-hint">勾上后，PAL 不指定仓库名时默认用这个。以后可以改。</p>
+    <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-reg-setup-save>添加仓库</button></div>`, anchor);
+}
+
+function registryInstall(entry) {
+  const base = String(entry.install || `pal install ${entry.name || ''}`).trim();
+  if (S.registry.visibility !== 'private') return base;
+  const index = `${S.registry.path || ''}/index.json`.replace(/\\/g, '/');
+  return `${base} --index ${/\s/.test(index) ? `"${index}"` : index}`;
+}
+
+function registryEntries() {
+  const query = String(S.registryQuery || '').trim().toLowerCase();
+  const all = S.registry.entries || [];
+  if (!query) return all;
+  return all.filter((entry) => `${entry.name || ''} ${entry.title || ''} ${entry.description || ''} ${(entry.keywords || []).join(' ')} ${entry.install || ''}`.toLowerCase().includes(query));
+}
+
+function registryDossier() {
+  const wh = currentWarehouse();
+  const configs = S.registryConfigs || [];
+  const options = configs.map((r) => `<option value="${esc(registryRootOf(r))}" ${registryRootOf(r) === wh.root ? 'selected' : ''}>${esc(r.name)}${r.default ? ' · 默认' : ''}</option>`).join('');
+  const typeLabel = wh.visibility === 'private' ? '私有' : '公开';
+  return `<section class="reg-dossier">
+    <div class="reg-dossier-head">
+      <div class="reg-dossier-ident">
+        <div class="reg-dossier-title">
+          <h2>${esc(wh.registered ? wh.name : '未登记的仓库')}</h2>
+          <span class="reg-badge ${wh.visibility === 'private' ? 'is-private' : ''}">${typeLabel}仓库</span>
+          ${wh.isDefault ? '<span class="reg-badge is-default">PAL 默认</span>' : ''}
+        </div>
+        <div class="reg-dossier-path mono" title="${esc(wh.path)}">${esc(wh.path)}</div>
+        <p class="reg-dossier-note">${wh.registered
+          ? '已登记到本机，工作台可以在这里发布，PAL 可以按名字安装。'
+          : '这个目录还没登记到本机；登记后 PAL 才能按名字找到它。'}</p>
+      </div>
+      <div class="reg-dossier-actions">
+        <label class="reg-switch-label" for="registry-current">当前仓库</label>
+        <select id="registry-current" class="input reg-switch" aria-label="切换当前仓库">
+          ${options || '<option value="">还没有仓库</option>'}
+          ${wh.registered ? '' : `<option value="${esc(wh.root)}" selected>未登记 · ${esc(wh.root.split('/').filter(Boolean).pop() || '当前目录')}</option>`}
+        </select>
+        <button class="btn btn-ghost btn-small" type="button" data-reg-setup-open>添加仓库</button>
+      </div>
+    </div>
+  </section>`;
+}
+
+function registryRow(entry) {
+  const versions = Array.isArray(entry.versions) ? entry.versions : [];
+  return `<button type="button" class="reg-row" data-reg-open="${esc(entry.name)}">
+    <span class="reg-main"><strong class="reg-name mono">${esc(entry.name)}</strong><span class="reg-title">${esc(entry.title || '')}</span><span class="reg-desc">${esc(entry.description || '')}</span></span>
+    <span class="reg-cell"><strong>${esc(entry.latest || '')}</strong><span>${versions.length} 个版本</span></span>
+    <span class="reg-cell"><strong>${entry.trust === 'verified' ? '已验证' : '社区'}</strong><span>${esc(entry.visibility || '')}</span></span>
+    <code class="reg-install mono">${esc(registryInstall(entry))}</code>
+  </button>`;
+}
+
+function registryDetail(name) {
+  const entry = (S.registry.entries || []).find((item) => item.name === name);
+  if (!entry) return `<section class="reg-page"><div class="reg-empty"><h3>仓库里没有这个包</h3><button class="btn" type="button" data-reg-back>回仓库</button></div></section>`;
+  const versions = Array.isArray(entry.versions) ? entry.versions : [];
+  const install = registryInstall(entry);
+  const trust = entry.trust === 'verified' ? '已验证' : '社区';
+  return `<section class="reg-page reg-detail">
+    <button class="reg-back" type="button" data-reg-back>← 仓库</button>
+    <header class="reg-detail-head">
+      <div><div class="reg-name mono">${esc(entry.name)}</div><h1>${esc(entry.title || entry.name)}</h1><p class="reg-lede">${esc(entry.description || '')}</p>
+        <div class="reg-pills"><span class="reg-pill is-trust">${trust}</span><span class="reg-pill">${esc(entry.visibility || '')}</span><span class="reg-pill">${esc(entry.license || '未声明许可')}</span></div>
+      </div>
+      ${S.pack && S.pack.name === entry.name ? '<button class="btn" type="button" data-home>打开工作副本</button>' : ''}
+    </header>
+    <section class="reg-section"><div class="reg-section-head"><h2>安装</h2><span>别人只需要这一条</span></div>
+      <div class="reg-install-box"><code>${esc(install)}</code><button class="btn btn-small" type="button" data-reg-copy="${esc(install)}">复制</button></div>
+      <p class="reg-note">install 由索引生成；${S.registry.visibility === 'private' ? '私有仓库附带 --index，指向当前仓库的 index.json。' : '公开仓库不用额外指定索引。'}</p>
+    </section>
+    <section class="reg-section"><div class="reg-section-head"><h2>版本</h2><span>${versions.length} 个</span></div>
+      <div class="reg-versions">${versions.slice().reverse().map((v) => `<div class="reg-version"><strong class="mono">v${esc(v)}</strong><span>${v === entry.latest ? '最新 · ' : ''}${trust} · ${esc(entry.verifiedAt || '没有验证时间')}</span></div>`).join('') || '<div class="reg-note">这个条目还没有版本。</div>'}</div>
+    </section>
+    <section class="reg-section"><div class="reg-section-head"><h2>这份证据说明什么</h2></div>
+      <div class="reg-callout">trust 是索引判决：每个版本都有 verify.json、ok: true、contentHash 对得上。它证明发布门禁在平铺目录里装得成；不证明某个宿主上的安装结果，也不证明是谁发的。</div>
+    </section>
+  </section>`;
+}
+
+function registryPage() {
+  if (!S.registry.loaded) return '<section class="reg-page"><p class="reg-empty">正在读仓库…</p></section>';
+  if (S.registryEntry) return registryDetail(S.registryEntry);
+  const entries = registryEntries();
+  const hasEntries = (S.registry.entries || []).length > 0;
+  const status = S.registry.error || S.registry.policyError;
+  const content = hasEntries
+    ? `<div class="reg-content-head"><h3>这个仓库里的包 <span>${entries.length}</span></h3><input id="registry-search" class="input reg-search" type="search" placeholder="搜索包" aria-label="搜索仓库里的包" value="${esc(S.registryQuery)}" /></div>
+       ${entries.length ? `<div class="reg-list">${entries.map(registryRow).join('')}</div>` : '<div class="reg-empty"><h3>没有匹配的包</h3><p>换一个词，或清空搜索。</p></div>'}`
+    : `<div class="reg-empty reg-empty-first">
+         <h3>这个仓库还没有包</h3>
+         <p>${status ? esc(status) : '在工作台把一个包发布到这里，版本就会出现在这里，PAL 也能按名字安装。'}</p>
+         <button class="btn btn-primary" type="button" data-reg-publish>发布一个包到这里</button>
+       </div>`;
+  return `<section class="reg-page">
+    <header class="reg-hero"><p class="reg-eyebrow">本机仓库</p><h1>仓库</h1><p class="reg-lede">发布过的包按版本保存在这里，版本不可改。安装命令也从这里复制。</p></header>
+    ${registryDossier()}
+    ${content}
+  </section>`;
 }
 
 function addResourceDrawer() {
@@ -798,8 +1199,12 @@ function addResourceDrawer() {
     <div class="drawer-import-box">
       <div class="drawer-label">从外部导入</div>
       <div class="drawer-import-row">
-        <input class="input" id="drawer-source" placeholder="本机路径，或 npm:包 / github:owner/repo" />
-        <button class="btn btn-primary btn-small" type="button" data-drawer-import>导入</button>
+        <span class="drawer-import-hint">拖文件进来；外部资源会先入资源库，再用进这个包</span>
+        <button class="btn btn-primary btn-small" type="button" data-import-open>选择来源</button>
+      </div>
+      <div class="drawer-note-row">
+        <span class="drawer-import-hint">看到文章、链接想记下？写几句直接进包</span>
+        <button class="btn btn-ghost btn-small" type="button" data-note-open="pack">随手记</button>
       </div>
     </div>
     <div class="drawer-body">${sections.map(([kind, list]) => `<section class="drawer-section"><div class="drawer-label">${esc(LIB_KINDS[kind] || kind)}</div>${list.map((i) => {
@@ -1071,6 +1476,7 @@ function renderCanvas() {
     return;
   }
   if (S.page === 'home') { $('#canvas-body').innerHTML = homePage(); return; }
+  if (S.page === 'registry') { $('#canvas-body').innerHTML = registryPage(); return; }
   if (S.page === 'resource' && S.libItem) { $('#canvas-body').innerHTML = resourceView(); return; }
   if (S.page === 'library') {
     $('#canvas-body').innerHTML = libraryPage();
@@ -1267,8 +1673,8 @@ function renderStatus() {
       <span class="crumb-sep">/</span><span class="crumb-kind">${esc(kindLabel)}</span>
       <span class="crumb-sep">/</span><strong class="crumb-now">${esc(S.libItem.item.id)}</strong>
     </nav>`;
-  } else if (S.page === 'home' || (S.page === 'library' && S.fromHome)) {
-    main.innerHTML = '<strong id="pack-title">Pack Studio</strong>';
+  } else if (S.page === 'home' || S.page === 'registry' || (S.page === 'library' && S.fromHome)) {
+    main.innerHTML = `<strong id="pack-title">${S.page === 'registry' ? '仓库' : 'Pack Studio'}</strong>`;
   } else {
     const state = S.dirty ? '有改动未构建' : (S.built ? '已构建' : '未构建');
     main.innerHTML = `<strong id="pack-title">${esc(S.pack.title || S.pack.name)}</strong>
@@ -1291,10 +1697,10 @@ function mountResourceCode() {
 }
 
 function render() {
-  if (!S.pack && S.page !== 'home') return;
+  if (!S.pack && S.page !== 'home' && S.page !== 'registry') return;
   hideTip();
   document.body.classList.toggle('editing-mode', !!S.open);
-  document.body.classList.toggle('home-mode', (S.page === 'home' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) && !S.open);
+  document.body.classList.toggle('home-mode', (S.page === 'home' || S.page === 'registry' || ((S.page === 'library' || S.page === 'resource') && S.fromHome)) && !S.open);
   document.body.classList.toggle('resource-mode', S.page === 'resource' && !S.open);
   document.body.classList.toggle('pack-mode', S.page === 'edit' && (!S.open || S.open.type === 'part'));
   document.title = S.page === 'edit' && S.pack ? `${S.pack.title || S.pack.name} · PackHub` : 'PackHub';  const badge = document.querySelector('[data-open-count]');
@@ -1604,12 +2010,14 @@ function placePopover(anchor) {
   const el = $('#popover');
   el.hidden = false;
   el.style.visibility = 'hidden';
-  const rect = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { right: window.innerWidth - 24, top: 64 };
-  const width = 300;
+  const rect = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { right: window.innerWidth - 24, top: 64, bottom: 64 };
+  const width = el.offsetWidth || 300;
+  const height = el.offsetHeight; // 用实际高度，别拿固定值猜——表单比旧浮层高，旧写法会把它顶到屏幕外。
   let left = Math.min(rect.right - width, window.innerWidth - width - 16);
-  left = Math.max(264, left);
+  left = Math.max(8, left);
   let top = rect.bottom + 8;
-  if (top + 220 > window.innerHeight) top = Math.max(64, rect.top - 220);
+  if (top + height > window.innerHeight - 8) top = Math.min(rect.top - height - 8, window.innerHeight - height - 8);
+  top = Math.max(8, top);
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
   el.style.visibility = '';
@@ -1628,10 +2036,25 @@ ${isTitle ? `<input class="input" id="meta-value" aria-label="元信息" ${sugge
     <div class="row"><button class="btn btn-ghost" type="button" data-popover-close>取消</button><button class="btn btn-primary" type="button" data-meta-go="${kind}">保存</button></div>`, anchor);
   setTimeout(() => $('#meta-value')?.focus(), 30);
 }
+function shipRegistryKind() {
+  try { return localStorage.getItem('packhub-ship-registry-kind') || (S.pack?.visibility === 'public' ? 'public' : 'private'); }
+  catch { return S.pack?.visibility === 'public' ? 'public' : 'private'; }
+}
+function shipRegistryPath(kind = shipRegistryKind()) {
+  const fallback = kind === 'private' ? 'tmp/workbench-private-registry' : 'tmp/workbench-registry';
+  try { return localStorage.getItem(`packhub-ship-registry-${kind}`) || fallback; } catch { return fallback; }
+}
+function rememberShipRegistry(kind, path) {
+  try { localStorage.setItem('packhub-ship-registry-kind', kind); localStorage.setItem(`packhub-ship-registry-${kind}`, path); } catch { /* 私密模式就不记 */ }
+}
 async function shipPopover(anchor) {
+  const kind = shipRegistryKind();
+  const registryPath = shipRegistryPath(kind);
+  await loadRegistryConfigs();
+  const configured = S.registryConfigs || [];
   let published = [];
   try {
-    const { data } = await api('/api/versions');
+    const { data } = await api(`/api/versions?registry=${encodeURIComponent(registryPath)}`);
     published = data.registry || [];
   } catch { published = []; }
   const current = S.pack.version;
@@ -1642,7 +2065,19 @@ async function shipPopover(anchor) {
     <div class="field"><span>可见性</span><select class="input" id="ship-visibility" aria-label="可见性">
       ${['public', 'unlisted', 'internal', 'private'].map((v) => `<option value="${v}" ${S.pack.visibility === v ? 'selected' : ''}>${v}</option>`).join('')}
     </select></div>
-    <div class="field"><span>发布到（registry 目录）</span><input class="input" id="ship-registry" aria-label="发布目录" value="${esc((() => { try { return localStorage.getItem('packhub-ship-registry') || 'tmp/workbench-registry'; } catch { return 'tmp/workbench-registry'; } })())}" /></div>
+    <div class="field"><span>仓库</span><select class="input" id="ship-registry-kind" aria-label="仓库类型">
+      <option value="public" ${kind === 'public' ? 'selected' : ''}>公开仓库（只收 public）</option>
+      <option value="private" ${kind === 'private' ? 'selected' : ''}>私有仓库（可收 private）</option>
+    </select></div>
+    <div class="field"><span>已配置仓库</span><select class="input" id="ship-registry-configured" aria-label="已配置仓库">
+      <option value="">自定义目录…</option>
+      ${configured.map((r) => {
+        const root = r.root || String(r.url || '').replace(/\/index\.json$/, '');
+        return `<option value="${esc(root)}" ${root === registryPath ? 'selected' : ''}>${esc(r.name)}${r.default ? ' · 默认' : ''}${r.visibility === 'private' ? ' · 私有' : ''}</option>`;
+      }).join('')}
+    </select></div>
+    <div class="field"><span>仓库目录</span><input class="input" id="ship-registry" aria-label="仓库目录" value="${esc(registryPath)}" /></div>
+    <div class="attr-hint">私有仓库会在根目录写 .packhub-registry.json；已登记到本机配置的仓库可在 PAL 里按名字安装。</div>
     <details class="ship-more"><summary>发布信息（可选）</summary>
       <div class="field"><span>许可证</span><input class="input" id="ship-license" aria-label="许可证" value="${esc(S.pack.license ?? '')}" /></div>
       <div class="field"><span>主页</span><input class="input" id="ship-homepage" aria-label="主页" value="${esc(S.pack.homepage ?? '')}" /></div>
@@ -1700,6 +2135,48 @@ document.addEventListener('click', async (event) => {
   if (!event.target.closest('#popover')) closePopover();
   if (event.target.closest('[data-home]')) { if (S.open) await leaveEditor(); if (location.hash === '#/' || !location.hash) { S.page = 'home'; S.fromHome = false; render(); } else location.hash = '#/'; return; }
   if (event.target.closest('[data-home-library]')) { if (S.open) await leaveEditor(); if (location.hash === '#/library') { S.page = 'library'; S.fromHome = true; render(); } else location.hash = '#/library'; return; }
+  if (event.target.closest('[data-home-registry]')) { if (S.open) await leaveEditor(); if (location.hash === '#/registry') { S.page = 'registry'; await loadRegistry(); render(); } else location.hash = '#/registry'; return; }
+  const regOpen = event.target.closest('[data-reg-open]');
+  if (regOpen) { S.registryEntry = regOpen.dataset.regOpen; syncHash('push'); render(); return; }
+  if (event.target.closest('[data-reg-back]')) { S.registryEntry = ''; syncHash('push'); render(); return; }
+  const regCopy = event.target.closest('[data-reg-copy]');
+  if (regCopy) { try { await navigator.clipboard.writeText(regCopy.dataset.regCopy); toast('已复制 install'); } catch { toast('复制失败，请手动选择', true); } return; }
+  if (event.target.closest('[data-reg-publish]')) {
+    if (S.pack) { await shipPopover(event.target.closest('[data-reg-publish]')); return; }
+    toast('先打开一个整合包，再发布到这里', true); location.hash = '#/'; return;
+  }
+  const regSetupOpen = event.target.closest('[data-reg-setup-open]');
+  if (regSetupOpen) { await loadRegistryConfigs(); registrySetupPopover(regSetupOpen); return; }
+  if (event.target.closest('[data-reg-pick]')) {
+    try {
+      const { data } = await api('/api/registry/pick', { method: 'POST', body: '{}' });
+      const pathEl = $('#reg-setup-path');
+      if (pathEl) pathEl.value = data.path;
+    } catch (err) { toast((err && err.message) || '选择目录失败，请手动填路径', true); }
+    return;
+  }
+  if (event.target.closest('[data-reg-setup-save]')) {
+    const path = ($('#reg-setup-path')?.value || '').trim();
+    const name = ($('#reg-setup-name')?.value || '').trim();
+    const kindValue = $('#reg-setup-kind')?.value || '';
+    if (!path) { toast('先选择仓库目录', true); return; }
+    if (!name) { toast('给这个仓库起个名字', true); return; }
+    if (kindValue !== 'public' && kindValue !== 'private') { toast('先选仓库类型', true); return; }
+    const kind = kindValue;
+    const setDefault = !!$('#reg-setup-default')?.checked;
+    try {
+      const { data } = await api('/api/registry/register', { method: 'POST', body: JSON.stringify({ path, kind, name, setDefault }) });
+      rememberShipRegistry(data.visibility || kind, data.root || path);
+      try { localStorage.setItem('packhub-ship-registry-kind', data.visibility || kind); } catch { /* 忽略 */ }
+      closePopover();
+      await loadRegistryConfigs();
+      await loadRegistry();
+      syncHash('replace');
+      render();
+      toast(`仓库「${data.name}」已登记，PAL 可按名字安装`);
+    } catch (err) { toast((err && err.message) || '登记失败', true); }
+    return;
+  }
   if (event.target.id === 'sheet') { closeImport(); return; }
   const libRow = event.target.closest('[data-lib-kind]');
   if (libRow && libRow.dataset.inPack) { await openPart(libRow.dataset.libId || libRow.dataset.libAdd); return; }
@@ -1946,8 +2423,9 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     const license = ($('#ship-license').value || '').trim();
     const homepage = ($('#ship-homepage').value || '').trim();
     const keywords = ($('#ship-keywords').value || '').split(',').map((k) => k.trim()).filter(Boolean);
-    const registry = ($('#ship-registry').value || 'tmp/workbench-registry').trim();
-    try { localStorage.setItem('packhub-ship-registry', registry); } catch { /* 忽略 */ }
+    const registryKind = $('#ship-registry-kind')?.value === 'private' ? 'private' : 'public';
+    const registry = ($('#ship-registry').value || shipRegistryPath(registryKind)).trim();
+    rememberShipRegistry(registryKind, registry);
     if (!version) return toast('版本不能空', true);
     await runAction(btn, '发布', async () => {
       const meta = await api('/api/meta', { method: 'POST', body: JSON.stringify({ version, visibility, license, homepage, keywords }) });
@@ -1955,7 +2433,7 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
       const built = await api('/api/build', { method: 'POST', body: '{}' });
       if (!(built.status === 200 && built.data.ok)) { toast(built.data.issues?.[0]?.message || '构建失败', true); return; }
       S.dirty = false;
-      const { data } = await api('/api/ship', { method: 'POST', body: JSON.stringify({ registry }) });
+      const { data } = await api('/api/ship', { method: 'POST', body: JSON.stringify({ registry, registryKind }) });
       const install = data.index && data.index.install ? ` · ${data.index.install}` : '';
       const recordError = data.record && data.record.error ? ` · 版本记录失败：${data.record.error}` : '';
       if (data.ok) closePopover();
@@ -1966,7 +2444,61 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-new-file]')) { newFilePopover('file', event.target.closest('[data-new-file]')); return; }
   if (event.target.closest('[data-new-dir]')) { newFilePopover('dir', event.target.closest('[data-new-dir]')); return; }
   if (event.target.closest('[data-packs]')) { await openPacksSheet(); return; }
+  if (event.target.closest('[data-pack-import-open]')) { await openPackImportSheet(); return; }
   if (event.target.closest('[data-metrics]')) { openMetricsSheet(); return; }
+
+  if (event.target.closest('[data-pack-pick-dir]') || event.target.closest('[data-pack-pick-file]')) {
+    const file = !!event.target.closest('[data-pack-pick-file]');
+    try {
+      const { data } = await api('/api/packs/pick', { method: 'POST', body: JSON.stringify({ kind: file ? 'file' : 'dir' }) });
+      if (data.path) { packImportDraft.path = data.path; drawPackImportSheet(); }
+    } catch (err) { toast((err && err.message) || '选择失败，请手动填路径', true); }
+    return;
+  }
+  if (event.target.closest('[data-pack-import-identify]')) {
+    const path = ($('#pack-import-path')?.value || '').trim();
+    if (packImportDraft.token) { toast('拖入的内容已识别，直接导入即可'); return; }
+    if (!path) { toast('先填来源路径', true); return; }
+    packImportDraft.busy = true; packImportDraft.preview = null; packImportDraft.result = null;
+    drawPackImportSheet();
+    try {
+      const { data } = await api('/api/packs/import/preview', { method: 'POST', body: JSON.stringify({ path }) });
+      packImportDraft.preview = data;
+    } catch (err) { toast((err && err.message) || '识别失败', true); }
+    packImportDraft.busy = false;
+    drawPackImportSheet();
+    return;
+  }
+  if (event.target.closest('[data-pack-import-go]')) {
+    const path = ($('#pack-import-path')?.value || '').trim();
+    const token = packImportDraft.token;
+    if (!token && !path) { toast('先拖入一个包，或填来源路径', true); return; }
+    packImportDraft.busy = true;
+    drawPackImportSheet();
+    try {
+      // 拖拽暂存走 commit；路径导入走原端点。成功后统一刷新并打开。
+      const endpoint = token ? '/api/packs/import/commit' : '/api/packs/import';
+      const { data } = await api(endpoint, { method: 'POST', body: JSON.stringify(token ? { token } : { path }) });
+      if (!data.ok) {
+        const msg = Array.isArray(data.issues) ? data.issues.map((i) => i.message || i).join(' · ') : '导入失败';
+        throw new Error(msg);
+      }
+      if (token) packImportDraft.token = '';
+      packImportDraft.result = data;
+      const packs = await api('/api/packs');
+      S.packs = (packs.data && packs.data.packs) || [];
+      closeImport();
+      S.open = null;
+      S.page = 'edit';
+      S.fromHome = false;
+      await refresh();
+      render();
+      const notes = [...(data.refused || []), ...(data.differences || [])];
+      toast(`已导入 ${data.name}${notes.length ? ' · 注意：' + notes.join('、') : ''}`);
+    } catch (err) { toast((err && err.message) || '导入失败', true); }
+    packImportDraft.busy = false;
+    return;
+  }
 
   const packForgetMissing = event.target.closest('[data-pack-forget-missing]');
   if (packForgetMissing) {
@@ -2102,30 +2634,12 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     S.sheetOpen = true;
     const sheet = document.querySelector('#sheet');
     sheet.hidden = false;
+    resetImportDraft('library');
     document.querySelector('#sheet-panel').innerHTML = `<div class="packs-view">
       <div class="packs-head"><h2>添加资源</h2><button class="icon-btn" type="button" data-import-close aria-label="关闭">×</button></div>
-      <div class="field"><span>来源（一行一个）</span><textarea class="input" id="lib-add-path" rows="4" placeholder="C:\\…\\my-skill&#10;npm:left-pad@1.3.0&#10;github:owner/repo"></textarea></div>
-      <div class="attr-hint">本机文件夹 / 文件、npm:包名@版本、github:owner/repo、https 仓库地址。也可以把 GitHub 链接直接拖到资源库页。</div>
-      <div class="row"><button class="btn btn-primary" type="button" data-lib-add-go>添加</button></div>
+      <div data-import-slot>${importCard('library')}</div>
     </div>`;
-    setTimeout(() => document.querySelector('#lib-add-path')?.focus(), 30);
-    return;
-  }
-  if (event.target.closest('[data-lib-add-go]')) {
-    const raw = (document.querySelector('#lib-add-path').value || '').trim();
-    if (!raw) return toast('先填来源', true);
-    const sources = raw.split('\n').map((s) => s.trim()).filter(Boolean);
-    const added = [];
-    const failed = [];
-    for (const source of sources) {
-      const { data } = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ source }) });
-      if (data.ok) added.push({ kind: data.item.kind, id: data.item.id });
-      else failed.push(`${source}：${data.issues?.[0]?.message || '失败'}`);
-    }
-    closeImport();
-    await refresh(added.length ? `已加入 ${added.map((a) => a.id).join('、')}` : '没有加入任何资源');
-    if (failed.length) toast(failed.slice(0, 2).join('；'), true);
-    if (added.length === 1) await openLibraryItem(added[0].kind, added[0].id);
+    setTimeout(() => document.querySelector('#import-source')?.focus(), 30);
     return;
   }
   if (event.target.closest('[data-trial]')) { if (S.trial) stopTrial(); else startTrial(); return; }
@@ -2244,33 +2758,26 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   if (event.target.closest('[data-add-drawer]')) { S.addDrawer = !S.addDrawer; render(); return; }
   if (event.target.closest('[data-drawer-close]')) { S.addDrawer = false; render(); return; }
   if (event.target.closest('[data-import-open]')) { S.addDrawer = false; render(); openImport(); return; }
-  const drawerImport = event.target.closest('[data-drawer-import]');
-  if (drawerImport) {
-    const source = (document.querySelector('#drawer-source')?.value || '').trim();
-    if (!source) { toast('先填本机路径，或 npm:/github: 来源', true); return; }
-    drawerImport.disabled = true;
-    drawerImport.textContent = '导入中…';
-    const fail = (data) => {
-      drawerImport.disabled = false;
-      drawerImport.textContent = '导入';
-      toast(data?.issues?.[0]?.message || '导入失败', true);
-    };
-    const remote = normalizeSource(source);
-    let applied = '';
-    if (remote) {
-      const added = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ source }) });
-      if (!added.data.ok) return fail(added.data);
-      const item = added.data.item;
-      const imported = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind: item.kind, id: item.id }) });
-      if (!imported.data.ok) return fail(imported.data);
-      applied = imported.data.applied?.[0] || item.id;
-    } else {
-      const imported = await api('/api/import', { method: 'POST', body: JSON.stringify({ paths: [source] }) });
-      if (!imported.data.ok) return fail(imported.data);
-      applied = imported.data.results?.[0]?.applied?.[0] || '';
+  const noteOpen = event.target.closest('[data-note-open]');
+  if (noteOpen) { S.addDrawer = false; render(); openNoteSheet(noteOpen.dataset.noteOpen); return; }
+  if (event.target.closest('[data-note-save]')) {
+    noteDraft.title = ($('#note-title')?.value || '').trim();
+    noteDraft.content = $('#note-content')?.value || '';
+    if (!noteDraft.title && !noteDraft.content.trim()) { noteDraft.error = '写点什么再存'; drawNoteSheet(); return; }
+    noteDraft.busy = true; noteDraft.error = ''; drawNoteSheet();
+    try {
+      const { data } = await api('/api/note/create', {
+        method: 'POST',
+        body: JSON.stringify({ title: noteDraft.title, content: noteDraft.content, target: noteDraft.target }),
+      });
+      if (!data.ok) throw new Error((data.issues || []).map((i) => i.message).join(' · ') || '保存失败');
+      closeImport();
+      await refresh(`已存进${noteDraft.target === 'pack' ? '当前包' : '资源库'}：${data.title}`);
+    } catch (err) {
+      noteDraft.busy = false;
+      noteDraft.error = (err && err.message) || '保存失败';
+      drawNoteSheet();
     }
-    S.addDrawer = false;
-    await refresh(applied ? `已导入 ${applied}` : '已导入');
     return;
   }
   const drawerAdd = event.target.closest('[data-drawer-add]');
@@ -2355,41 +2862,88 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const importKind = event.target.closest('[data-import-kind]');
   if (importKind) { S.importKind = importKind.dataset.importKind; S.importQuery = ''; openImport(); return; }
   if (event.target.closest('[data-import-close]')) { closeImport(); return; }
-  if (event.target.closest('[data-import-check]')) {
-    const path = ($('#import-path').value || '').trim();
-    if (!path) return toast('先填本机路径');
-    const { data } = await api('/api/inspect', { method: 'POST', body: JSON.stringify({ paths: [path] }) });
-    const hit = data.results && data.results[0];
-    if (!hit) return toast('识别失败', true);
-    const kindLabel = ROLE[hit.kind] || hit.kind;
-    const issues = (hit.issues || []).filter((i) => i.severity === 'error');
-    const bad = issues.length > 0 || (S.importKind && hit.kind !== S.importKind) || hit.conflict;
-    $('#import-preview').innerHTML = `<div class="hit ${bad ? 'bad' : ''}">
-<div>${esc(kindLabel)} · ${esc(hit.id || '?')}</div>
-<div class="mono">${esc(hit.from || '')}</div>
-${hit.conflict ? '<div>落点已存在：会替换或失败</div>' : ''}
-${S.importKind && hit.kind !== S.importKind ? `<div>这是 ${esc(hit.kind)}，不是 ${esc(S.importKind)}</div>` : ''}
-${issues.map((i) => `<div>${esc(i.message)}</div>`).join('')}
-    </div>`;
-    S.importPath = path;
-    const go = document.querySelector('[data-import-go]');
-    if (go) go.disabled = bad;
+  if (event.target.closest('[data-import-identify]')) {
+    const source = ($('#import-source')?.value || '').trim();
+    if (!source) return toast('先填本机路径，或拖入压缩包');
+    const d = S.importDraft;
+    d.phase = 'busy'; d.error = ''; d.source = source;
+    rerenderImportCard();
+    const { data } = await api('/api/inspect', { method: 'POST', body: JSON.stringify({ paths: [source] }) });
+    const hit = data.results?.[0];
+    if (!hit || !hit.kind) {
+      d.phase = 'idle';
+      d.error = hit?.issues?.[0]?.message || '没认出这是什么资源；压缩包请直接拖进来';
+      rerenderImportCard();
+      return;
+    }
+    d.candidates = [{
+      index: 0, kind: hit.kind, id: hit.id, from: hit.from,
+      issues: hit.issues, conflict: hit.conflict, source,
+    }];
+    d.picks = hit.issues?.some((i) => i.severity === 'error') || hit.conflict ? [] : [0];
+    d.token = ''; d.fileCount = 0; d.notes = []; d.phase = 'ready';
+    rerenderImportCard();
     return;
   }
-  if (event.target.closest('[data-import-go]')) {
-    if (!S.importPath) return;
-    const { data } = await api('/api/import', { method: 'POST', body: JSON.stringify({ paths: [S.importPath] }) });
-    const first = data.results && data.results[0];
+  const pick = event.target.closest('[data-import-pick]');
+  if (pick) {
+    const i = Number(pick.dataset.importPick);
+    const d = S.importDraft;
+    d.picks = pick.checked ? [...new Set([...d.picks, i])] : d.picks.filter((x) => x !== i);
+    rerenderImportCard();
+    return;
+  }
+  if (event.target.closest('[data-import-cancel]')) {
+    resetImportDraft(S.importDraft.target);
+    rerenderImportCard();
+    return;
+  }
+  if (event.target.closest('[data-import-confirm]')) {
+    const d = S.importDraft;
+    if (!d.picks.length) return;
+    let data;
+    if (d.token) {
+      const res = await api('/api/archive/import', { method: 'POST', body: JSON.stringify({ token: d.token, picks: d.picks }) });
+      data = { ok: res.data.ok, issues: res.data.issues, applied: res.data.applied || [] };
+    } else if (d.target === 'library') {
+      const hit = d.candidates[d.picks[0]];
+      const added = await api('/api/library/add', { method: 'POST', body: JSON.stringify({ source: hit.source }) });
+      if (!added.data.ok) data = { ok: false, issues: added.data.issues };
+      else {
+        const item = added.data.item;
+        const imported = await api('/api/library/import', { method: 'POST', body: JSON.stringify({ kind: item.kind, id: item.id }) });
+        data = { ok: imported.data.ok, issues: imported.data.issues, applied: imported.data.applied || [] };
+      }
+    } else {
+      const paths = d.picks.map((i) => d.candidates[i].source);
+      const res = await api('/api/import', { method: 'POST', body: JSON.stringify({ paths }) });
+      data = { ok: res.data.ok, issues: res.data.results?.flatMap((r) => r.issues || []), applied: res.data.results?.flatMap((r) => r.applied || []) };
+    }
+    const token = d.token;
+    resetImportDraft(d.target);
     closeImport();
-    await refresh(data.ok ? `已导入 ${first.applied.join('、')}` : (first?.issues?.[0]?.message || '导入失败'));
-    const id = first && first.applied && first.applied[0];
-    if (data.ok && id) {
+    if (!data.ok) return toast(data.issues?.[0]?.message || '导入失败', true);
+    const notice = data.applied?.length
+      ? `${d.target === 'library' ? '已加入资源库' : '已导入'} ${data.applied.join('、')}${d.target === 'pack' ? ' · 已同步资源库' : ''}`
+      : '已导入';
+    await refresh(notice);
+    const id = data.applied?.[0];
+    if (id) {
       const part = partOf(id);
-      S.page = 'library';
-      S.fromHome = false;
-      S.highlightLib = part ? `${part.kind}:${id}` : '';
-      render();
-      setTimeout(() => { S.highlightLib = ''; render(); }, 4200);
+      if (d.target === 'library') {
+        // 加进资源库：留在库页高亮刚加入的项。保留 fromHome——从首页进入时若强行改成包模式，
+        // 会把「包侧栏 + 资源库两栏」拼成一个割裂页面。
+        S.page = 'library';
+        S.highlightLib = part ? `${part.kind}:${id}` : '';
+        render();
+        setTimeout(() => { S.highlightLib = ''; render(); }, 4200);
+      } else {
+        // 导入当前包：留在包页并选中刚导入的部件。原先一律跳资源库，从包里导入后会被甩到一个
+        // 半包半库的页面，既丢了当前包上下文，也看不到导入成果。
+        S.page = 'edit'; S.fromHome = false;
+        S.selectedPart = id;
+        render();
+      }
     }
     return;
   }
@@ -2451,21 +3005,235 @@ document.addEventListener('drop', async (event) => {
   await refresh(data.ok ? `已加入 ${data.item?.id || source}` : (data.issues?.[0]?.message || '添加失败'));
   if (!data.ok) toast(data.issues?.[0]?.message || '添加失败', true);
 });
+/* ---- 整包拖放：主页/资源库拖入 .zip/.rar/.phub 即整包导入并打开 ---- */
+function wholePackPage() {
+  // sheet（含「导入包」面板）打开时交给面板自己的拖放区处理，不触发背景整包导入
+  if (S.sheetOpen) return false;
+  return S.page === 'home' || S.page === 'library' || S.page === 'resource';
+}
+function dragHasFiles(event) {
+  return !!(event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files'));
+}
+function setDropVeil(on, busy) {
+  const veil = $('#pack-drop-veil');
+  if (!veil) return;
+  veil.classList.toggle('is-on', !!on);
+  veil.classList.toggle('is-busy', !!busy);
+}
+function setDropVeilTitle(text) {
+  const t = $('#pack-drop-veil .pvdrop-title');
+  if (t) t.textContent = text;
+}
+/** 拖入归档 → 服务端整包导入并打开。不预览、不勾选。 */
+async function dropWholePack(file) {
+  setDropVeil(true, true);
+  setDropVeilTitle('正在导入并打开…');
+  try {
+    const data = await readFileBase64(file);
+    const { data: res } = await api('/api/packs/import-drop', {
+      method: 'POST', body: JSON.stringify({ name: file.name, data }),
+    });
+    if (!res.ok) {
+      const msg = (res.issues || []).map((i) => i.message || i).join(' · ') || '导入失败';
+      throw new Error(msg);
+    }
+    const packs = await api('/api/packs');
+    S.packs = (packs.data && packs.data.packs) || [];
+    S.open = null;
+    S.page = 'edit';
+    S.fromHome = false;
+    await refresh();
+    render();
+    const notes = [...(res.notes || []), ...(res.refused || []), ...(res.differences || [])];
+    toast(`已导入并打开 ${res.name || res.title}${notes.length ? ' · ' + notes[0] : ''}`);
+    track('pack_drop_ok');
+  } catch (err) {
+    toast((err && err.message) || '导入失败', true);
+    track('pack_drop_fail');
+  } finally {
+    setDropVeil(false, false);
+    setDropVeilTitle('松开即导入并打开');
+  }
+}
 document.addEventListener('dragover', (event) => {
   const drop = event.target.closest('[data-drop]');
-  if (!drop) return;
-  event.preventDefault();
-  drop.classList.add('drop-over');
+  if (drop) {
+    event.preventDefault();
+    drop.classList.add('drop-over');
+    return;
+  }
+  // 主页/资源库等整包页面：拖文件进来就显示整包遮罩
+  if (wholePackPage() && dragHasFiles(event)) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropVeil(true, false);
+  }
 });
 document.addEventListener('dragleave', (event) => {
   const drop = event.target.closest('[data-drop]');
   if (drop && !drop.contains(event.relatedTarget)) drop.classList.remove('drop-over');
+  if (!event.relatedTarget || !document.body.contains(event.relatedTarget)) setDropVeil(false, false);
+});
+function readFileBase64(file) {
+  return new Promise((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done(String(reader.result || '').split(',')[1] || '');
+    reader.onerror = () => fail(new Error('读文件失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ---- 导入包面板：拖文件夹 / 归档 → 暂存 → 预览 ---- */
+/** 递归读 FileSystemDirectoryEntry，产出 [{path(相对), data(base64)}]。 */
+function readEntryFiles(entry, prefix, out) {
+  return new Promise((done, fail) => {
+    if (entry.isFile) {
+      entry.file((file) => {
+        readFileBase64(file).then((data) => {
+          out.push({ path: `${prefix}${entry.name}`, data });
+          done();
+        }, fail);
+      }, fail);
+      return;
+    }
+    if (entry.isDirectory) {
+      const reader = entry.createReader();
+      const children = [];
+      const readBatch = () => reader.readEntries(async (batch) => {
+        if (!batch.length) {
+          try {
+            for (const child of children) await readEntryFiles(child, `${prefix}${entry.name}/`, out);
+            done();
+          } catch (err) { fail(err); }
+          return;
+        }
+        children.push(...batch);
+        readBatch();
+      }, fail);
+      readBatch();
+      return;
+    }
+    done();
+  });
+}
+/** 把 drop 的 files/items 解析成上传载荷：文件夹读内容，单文件读 base64。 */
+async function collectDropPayload(dataTransfer) {
+  const items = Array.from(dataTransfer?.items || []);
+  const entries = items.map((it) => (typeof it.webkitGetAsEntry === 'function' ? it.webkitGetAsEntry() : null)).filter(Boolean);
+  if (!entries.length) {
+    const files = Array.from(dataTransfer?.files || []);
+    if (files.length === 1) return { name: files[0].name, data: await readFileBase64(files[0]) };
+    const out = [];
+    for (const f of files) out.push({ path: f.name, data: await readFileBase64(f) });
+    return { files: out, name: files.length > 1 ? `${files.length} 个文件` : '' };
+  }
+  if (entries.length === 1 && entries[0].isFile) {
+    const file = await new Promise((res, rej) => entries[0].file(res, rej));
+    return { name: file.name, data: await readFileBase64(file) };
+  }
+  const out = [];
+  for (const entry of entries) await readEntryFiles(entry, '', out);
+  const firstName = entries[0].name;
+  return { files: out, name: entries.length === 1 && entries[0].isDirectory ? firstName : `${entries.length} 项` };
+}
+/** 面板拖入 → stage → 填预览。 */
+async function stagePackDrop(dataTransfer) {
+  const d = packImportDraft;
+  d.busy = true; d.preview = null; d.result = null; d.dragName = '正在读取…';
+  cancelPackStage();
+  drawPackImportSheet();
+  try {
+    const payload = await collectDropPayload(dataTransfer);
+    d.dragName = payload.name || '拖入的内容';
+    drawPackImportSheet();
+    const { data: res } = await api('/api/packs/import/stage', {
+      method: 'POST', body: JSON.stringify(payload),
+    });
+    if (!res.ok && !(res.preview && res.preview.ok)) {
+      const msg = (res.issues || (res.preview && res.preview.issues) || []).map((i) => i.message || i).join(' · ') || '识别失败';
+      throw new Error(msg);
+    }
+    d.token = res.token || '';
+    d.preview = res.preview;
+    d.path = '';
+  } catch (err) {
+    d.dragName = '';
+    toast((err && err.message) || '读取失败', true);
+  } finally {
+    d.busy = false;
+    drawPackImportSheet();
+  }
+}
+document.addEventListener('dragover', (event) => {
+  const zone = event.target.closest('[data-pack-sheet-drop]');
+  if (!zone) return;
+  event.preventDefault();
+  event.stopPropagation();
+  zone.classList.add('drop-over');
+});
+document.addEventListener('dragleave', (event) => {
+  const zone = event.target.closest('[data-pack-sheet-drop]');
+  if (zone && !zone.contains(event.relatedTarget)) zone.classList.remove('drop-over');
 });
 document.addEventListener('drop', async (event) => {
+  const zone = event.target.closest('[data-pack-sheet-drop]');
+  if (!zone) return;
+  event.preventDefault();
+  event.stopPropagation();
+  zone.classList.remove('drop-over');
+  if (packImportDraft.busy) return;
+  const dt = event.dataTransfer;
+  const hasFiles = dt && (dt.files?.length || Array.from(dt.items || []).some((i) => i.kind === 'file'));
+  if (!hasFiles) return;
+  await stagePackDrop(dt);
+});
+/** 拖入压缩包：读成 base64 → 服务端解包并扫描 → 就地展开候选。 */
+async function dropArchive(file, target) {
+  const d = S.importDraft;
+  d.phase = 'busy'; d.error = ''; d.name = file.name; d.source = file.name;
+  rerenderImportCard();
+  try {
+    const data = await readFileBase64(file);
+    const { data: res } = await api('/api/archive/preview', {
+      method: 'POST',
+      body: JSON.stringify({ name: file.name, data }),
+    });
+    if (!res.ok) { d.phase = 'idle'; d.error = res.issues?.[0]?.message || '解包失败'; rerenderImportCard(); return; }
+    resetImportDraftKeepBusy(target, res);
+  } catch (err) {
+    d.phase = 'idle'; d.error = err?.message || '读文件失败'; rerenderImportCard();
+  }
+}
+function resetImportDraftKeepBusy(target, res) {
+  S.importDraft = {
+    target,
+    source: res.name || '', token: res.token, name: res.name,
+    candidates: res.candidates || [], picks: (res.candidates || []).filter((c) => !(c.issues || []).some((i) => i.severity === 'error') && !c.conflict).map((c) => c.index),
+    notes: res.notes || [], fileCount: res.fileCount || 0, phase: 'ready', error: '',
+  };
+  rerenderImportCard();
+}
+document.addEventListener('drop', async (event) => {
   const drop = event.target.closest('[data-drop]');
-  if (!drop) return;
+  const files = Array.from(event.dataTransfer?.files || []);
+  // 主页/资源库背景：拖入整包归档就整包导入并打开（落在资源导入卡片上则走下面的拆资源逻辑）
+  if (!drop && wholePackPage() && files.length) {
+    const whole = files.find((f) => /\.(zip|rar|phub)$/i.test(f.name));
+    if (whole) {
+      event.preventDefault();
+      setDropVeil(false, false);
+      await dropWholePack(whole);
+      return;
+    }
+  }
+  if (!drop) { setDropVeil(false, false); return; }
   event.preventDefault();
   drop.classList.remove('drop-over');
+  const archive = files.find((f) => /\.zip$/i.test(f.name) || /\.rar$/i.test(f.name));
+  if (archive) {
+    await dropArchive(archive, S.importDraft.target || 'pack');
+    return;
+  }
   let payload = null;
   try { payload = JSON.parse(event.dataTransfer.getData('text/plain')); } catch { payload = null; }
   if (!payload || !payload.kind || !payload.id) return;
@@ -2526,6 +3294,13 @@ document.addEventListener('focusin', (event) => {
 document.addEventListener('input', (event) => {
   if (S.composing || event.isComposing) return;
   if (event.target.id === 'resource-search') { S.resourceQuery = event.target.value; renderResourceList(); return; }
+  if (event.target.id === 'registry-search') {
+    S.registryQuery = event.target.value;
+    renderCanvas();
+    const el = document.querySelector('#registry-search');
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    return;
+  }
   if (event.target.id === 'drawer-search') { S.drawerQuery = event.target.value; render(); document.querySelector('#drawer-search')?.focus(); return; }
   if (event.target.id === 'tree-filter') { S.filter = event.target.value; renderTree(); }
   if (event.target.id === 'import-search') {
@@ -2540,10 +3315,40 @@ document.addEventListener('compositionstart', () => { S.composing = true; });
 document.addEventListener('compositionend', (event) => {
   S.composing = false;
   if (event.target.id === 'resource-search') { S.resourceQuery = event.target.value; renderResourceList(); }
+  if (event.target.id === 'registry-search') { S.registryQuery = event.target.value; renderCanvas(); document.querySelector('#registry-search')?.focus(); }
 });
 
 document.addEventListener('change', async (event) => {
   const target = event.target;
+  if (target.id === 'ship-registry-kind') {
+    const path = $('#ship-registry');
+    if (path) path.value = shipRegistryPath(target.value);
+    try { localStorage.setItem('packhub-ship-registry-kind', target.value); } catch { /* 私密模式就不记 */ }
+    return;
+  }
+  if (target.id === 'ship-registry-configured' && target.value) {
+    const hit = (S.registryConfigs || []).find((r) => (r.root || String(r.url || '').replace(/\/index\.json$/, '')) === target.value);
+    if (hit) {
+      const kind = hit.visibility === 'private' ? 'private' : 'public';
+      const kindEl = $('#ship-registry-kind');
+      if (kindEl) kindEl.value = kind;
+      const pathEl = $('#ship-registry');
+      if (pathEl) pathEl.value = target.value;
+      rememberShipRegistry(kind, target.value);
+    }
+    return;
+  }
+  if (target.id === 'registry-current' && target.value) {
+    const hit = (S.registryConfigs || []).find((r) => registryRootOf(r) === target.value);
+    const kind = hit && hit.visibility === 'private' ? 'private' : 'public';
+    rememberShipRegistry(kind, target.value);
+    try { localStorage.setItem('packhub-ship-registry-kind', kind); } catch { /* 忽略 */ }
+    S.registryEntry = '';
+    await loadRegistry();
+    syncHash('replace');
+    render();
+    return;
+  }
   if (target.id === 'resource-kind') { S.resourceKind = target.value; renderResourceList(); return; }
   if (target.id === 'agent-host') {
     S.agentHost = target.value;
@@ -2641,6 +3446,7 @@ document.addEventListener('keydown', async (event) => {
 /* ---------- URL 路由 ---------- */
 function currentRoute() {
   if (S.page === 'home') return '#/';
+  if (S.page === 'registry') return S.registryEntry ? `#/registry/${encodeURIComponent(S.registryEntry)}` : '#/registry';
   if (S.page === 'library') return '#/library';
   if (S.page === 'resource' && S.libItem) {
     const kind = encodeURIComponent(S.libItem.kind);
@@ -2665,6 +3471,17 @@ function syncHash(mode) {
 }
 async function applyRoute() {
   const segments = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((s) => decodeURIComponent(s));
+  if (segments[0] === 'registry') {
+    S.page = 'registry';
+    S.open = null;
+    S.libItem = null;
+    S.fromHome = false;
+    S.registryEntry = segments[1] || '';
+    await loadRegistryConfigs();
+    await loadRegistry();
+    render();
+    return;
+  }
   if (segments[0] === 'library' && segments[1] && segments[2]) {
     S.fromHome = true;
     S.libReturn = 'library';
@@ -2709,6 +3526,149 @@ async function applyRoute() {
 }
 window.addEventListener('hashchange', () => { applyRoute(); });
 window.addEventListener('popstate', () => { applyRoute(); });
+
+(() => {
+  let drag = null;
+  let raf = 0;
+  let cachedLetters = null;
+  function setZip(hero, z) {
+    const clamped = Math.max(0, Math.min(1, z));
+    S.heroZip = clamped;
+    hero.style.setProperty('--zip', clamped.toFixed(3));
+    const letters = cachedLetters || hero.querySelectorAll('.wm-letter[data-at]');
+    letters.forEach((el) => {
+      const at = Number(el.getAttribute('data-at') || 0);
+      const on = clamped >= at;
+      if (el.classList.contains('is-morphed') !== on) el.classList.toggle('is-morphed', on);
+    });
+  }
+  document.addEventListener('pointerdown', (e) => {
+    const track = e.target && e.target.closest ? e.target.closest('[data-zip-track]') : null;
+    if (!track) return;
+    const hero = track.closest('.hero-wordmark');
+    const svg = track.closest('svg');
+    if (!hero || !svg) return;
+    e.preventDefault();
+    const rect = svg.getBoundingClientRect();
+    const trackLeft = rect.left + (4 / 320) * rect.width;
+    const trackWidth = (250 / 320) * rect.width;
+    cachedLetters = Array.from(hero.querySelectorAll('.wm-letter[data-at]'));
+    drag = { hero, trackLeft, trackWidth, startX: e.clientX, moved: false };
+    hero.classList.add('is-dragging');
+    try { track.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (Math.abs(e.clientX - drag.startX) > 4) drag.moved = true;
+    const z = (e.clientX - drag.trackLeft) / Math.max(drag.trackWidth, 1);
+    if (raf) cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      if (drag) setZip(drag.hero, z);
+    });
+  }, { passive: true });
+  function finishDrag() {
+    if (!drag) return;
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    const { hero, moved } = drag;
+    drag = null;
+    cachedLetters = null;
+    hero.classList.remove('is-dragging');
+    if (!moved) {
+      setZip(hero, S.heroZip >= 0.5 ? 0 : 1);
+    } else if (S.heroZip >= 0.9) {
+      setZip(hero, 1);
+    } else if (S.heroZip <= 0.1) {
+      setZip(hero, 0);
+    }
+  }
+  document.addEventListener('pointerup', finishDrag);
+  document.addEventListener('pointercancel', finishDrag);
+
+  const zones = [0.118, 0.232, 0.348, 0.470, 0.610, 0.730, 0.865];
+  let touchRaf = 0;
+  let lastTouchedHero = null;
+  let lastTouchedIdx = -1;
+  function clearTouch(hero) {
+    if (!hero) return;
+    hero.querySelectorAll('.wm-letter.is-touched').forEach((el) => el.classList.remove('is-touched'));
+    lastTouchedIdx = -1;
+  }
+  const parcel = { active: false, y: 6, vy: 0, rot: 0, vrot: 0, lastHit: 0, lastTime: 0, raf: 0 };
+  function tossParcel(hero) {
+    const now = performance.now();
+    if (now - parcel.lastHit < 95) return;
+    const layer = hero.querySelector('.wm-parcel-layer');
+    const yEl = layer && layer.querySelector('.wm-parcel-y');
+    const spinEl = layer && layer.querySelector('.wm-parcel-spin');
+    if (!layer || !yEl || !spinEl) return;
+    parcel.lastHit = now;
+    if (!parcel.active) {
+      parcel.active = true;
+      parcel.y = 4;
+      parcel.vy = -245;
+      parcel.rot = -12;
+      parcel.vrot = 620;
+      parcel.lastTime = now;
+      layer.style.opacity = '1';
+      const step = (t) => {
+        const dt = Math.min(0.032, (t - parcel.lastTime) / 1000);
+        parcel.lastTime = t;
+        parcel.vy += 980 * dt;
+        parcel.y += parcel.vy * dt;
+        parcel.rot += parcel.vrot * dt;
+        const heightNorm = Math.max(0, Math.min(1, -parcel.y / 42));
+        const scale = 0.72 + heightNorm * 0.34;
+        const opacity = parcel.y > 2 && parcel.vy > 0 ? Math.max(0, 1 - (parcel.y - 2) / 10) : 1;
+        yEl.style.opacity = opacity.toFixed(3);
+        yEl.style.transform = `translate3d(0, ${parcel.y.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
+        spinEl.style.transform = `rotate(${parcel.rot.toFixed(1)}deg)`;
+        if (parcel.y >= 12 && parcel.vy > 0) {
+          parcel.active = false;
+          layer.style.opacity = '0';
+          yEl.style.opacity = '0';
+          return;
+        }
+        if (document.contains(layer)) parcel.raf = requestAnimationFrame(step);
+        else parcel.active = false;
+      };
+      parcel.raf = requestAnimationFrame(step);
+    } else {
+      // 空中接力颠球：绝不重置位置，就在当前高度施加向上的真实物理冲量
+      const ceilingGuard = parcel.y < -48 ? -120 : -215;
+      parcel.vy = Math.min(ceilingGuard, parcel.vy * 0.15 + ceilingGuard);
+      parcel.vrot = 540 + (Math.random() - 0.5) * 180;
+    }
+  }
+  document.addEventListener('pointermove', (e) => {
+    if (drag) return;
+    const stage = e.target && e.target.closest ? e.target.closest('.wordmark-stage') : null;
+    if (!stage) {
+      if (lastTouchedHero) { clearTouch(lastTouchedHero); lastTouchedHero = null; }
+      return;
+    }
+    const hero = stage.closest('.hero-wordmark');
+    if (!hero) return;
+    const rect = stage.getBoundingClientRect();
+    const rx = (e.clientX - rect.left) / Math.max(rect.width, 1);
+    const ry = (e.clientY - rect.top) / Math.max(rect.height, 1);
+    if (touchRaf) cancelAnimationFrame(touchRaf);
+    touchRaf = requestAnimationFrame(() => {
+      if (ry < 0.05 || ry > 0.74 || rx < 0 || rx > 0.865) {
+        clearTouch(hero);
+        lastTouchedHero = null;
+        return;
+      }
+      const idx = zones.findIndex((end) => rx <= end);
+      if (idx !== lastTouchedIdx) {
+        lastTouchedIdx = idx;
+        const letters = hero.querySelectorAll('.wm-letter');
+        letters.forEach((el, i) => el.classList.toggle('is-touched', i === idx));
+        if (idx === 5) tossParcel(hero);
+      }
+      lastTouchedHero = hero;
+    });
+  }, { passive: true });
+})();
 
 (async () => {
   await refresh();
