@@ -19,7 +19,7 @@ const PART_KEYS = new Set([
   'args', 'env', 'token', 'transport', 'commands',
 ]);
 /** origin 只收可锁定的远端来源；本地路径不是"上游"，没意义。 */
-const ORIGIN_PATTERN = /^(github:[^\s@]+@[0-9a-f]{7,40}|npm:@?[^\s@]+@\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$/;
+const ORIGIN_PATTERN = /^(github:[^\s@]+(?:\/[^\s@]+)*@[0-9a-f]{7,40}(?:\|branch=[A-Za-z0-9._/-]+)?|npm:@?[^\s@]+@\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$/;
 const COMMAND_KEYS = new Set(['name', 'run', 'usage', 'args', 'env']);
 const INTEGRATION_KEYS = new Set(['exclude', 'tune', 'patch']);
 const EXCLUDE_KEYS = new Set(['part', 'reason']);

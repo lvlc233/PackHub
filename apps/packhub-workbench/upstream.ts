@@ -1,4 +1,4 @@
-// 检查上游更新：读 part.origin 的不可变 pin，查上游最新版，比对后只报告、不改文件。
+// 检查与更新上游资源：origin 固定到完整 GitHub commit / npm 版本。
 // 网络访问通过 deps.json 注入，测试用假数据；默认走 runtime 的 httpJson（带代理）。
 
 import { httpJson } from '@packhub/runtime';
@@ -6,8 +6,6 @@ import { httpJson } from '@packhub/runtime';
 export interface OriginSpec {
   id: string;
   origin: string;
-  /** 作者在包内做的改动提示用；本轮只查不写 */
-  note?: string;
 }
 
 export interface UpstreamStatus {
@@ -26,12 +24,36 @@ export interface UpstreamDeps {
   token?: string;
 }
 
-const GITHUB_ORIGIN = /^github:([^\s@]+)@([0-9a-f]{7,40})$/;
 const NPM_ORIGIN = /^npm:(@?[^\s@]+)@(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$/;
+
+export function originAtCommit(origin: string, commit: string): string | undefined {
+  const spec = parseOrigin(origin);
+  if (!spec || spec.kind !== 'github' || !/^[0-9a-f]{40}$/.test(commit)) return undefined;
+  const branch = githubDefaultBranch(origin)?.branch;
+  return `github:${spec.target}@${commit}${branch && branch !== 'main' ? `|branch=${branch}` : ''}`;
+}
+
+export function githubOriginParts(origin: string): { owner: string; repo: string; subpath?: string; pin: string } | undefined {
+  const parsed = parseOrigin(origin);
+  if (!parsed || parsed.kind !== 'github') return undefined;
+  const segments = parsed.target.split('/');
+  const [owner, repo, ...path] = segments;
+  if (!owner || !repo) return undefined;
+  return { owner, repo, ...(path.length ? { subpath: path.join('/') } : {}), pin: parsed.pin };
+}
+
+export function githubDefaultBranch(origin: string): { owner: string; repo: string; branch: string } | undefined {
+  const spec = parseOrigin(origin);
+  if (!spec || spec.kind !== 'github') return undefined;
+  const [owner, repo] = spec.target.split('/');
+  if (!owner || !repo) return undefined;
+  const match = /^github:[^\s@]+@[0-9a-f]{7,40}\|branch=([^\s|]+)$/.exec(origin);
+  return { owner, repo, branch: match?.[1] ?? 'main' };
+}
 
 /** 从 origin 解析出可查的上游：github owner/repo[/subpath] + commit，或 npm 包名 + 版本。 */
 export function parseOrigin(origin: string): { kind: 'github'; target: string; pin: string } | { kind: 'npm'; target: string; pin: string } | undefined {
-  const gh = GITHUB_ORIGIN.exec(origin);
+  const gh = /^github:([^\s@]+)@([0-9a-f]{7,40})(?:\|branch=[^\s|]+)?$/.exec(origin);
   if (gh) return { kind: 'github', target: gh[1]!, pin: gh[2]! };
   const npm = NPM_ORIGIN.exec(origin);
   if (npm) return { kind: 'npm', target: npm[1]!, pin: npm[2]! };
@@ -39,6 +61,7 @@ export function parseOrigin(origin: string): { kind: 'github'; target: string; p
 }
 
 async function latestGithubCommit(
+  origin: string,
   target: string,
   json: (url: string, headers?: Record<string, string>) => Promise<unknown>,
   token?: string,
@@ -46,8 +69,9 @@ async function latestGithubCommit(
   const [owner, repo] = target.split('/');
   if (!owner || !repo) throw new Error(`origin 的 github 目标不完整：${target}`);
   const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
+  const branch = githubDefaultBranch(origin)?.branch ?? 'main';
   const raw = await json(
-    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/main`,
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(branch)}`,
     headers,
   );
   const data = (raw ?? {}) as { sha?: string; commit?: { sha?: string } };
@@ -80,7 +104,7 @@ export async function checkUpstream(origins: OriginSpec[], deps: UpstreamDeps = 
     }
     try {
       const latest = spec.kind === 'github'
-        ? await latestGithubCommit(spec.target, json, deps.token)
+        ? await latestGithubCommit(item.origin, spec.target.split('/').slice(0, 2).join('/'), json, deps.token)
         : await latestNpmVersion(spec.target, json);
       const normalizedPin = spec.pin.length >= 7 ? spec.pin.slice(0, 7) : spec.pin;
       const normalizedLatest = latest.slice(0, 7);

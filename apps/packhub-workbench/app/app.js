@@ -1342,10 +1342,10 @@ function upstreamHtml() {
     const tag = r.error ? `<span class="pw-muted">${esc(r.error)}</span>`
       : r.outdated ? `<span class="pw-up-new">有新版 ${esc(r.latest.slice(0, 7))}（锁 ${esc(r.pinned.slice(0, 7))}）</span>`
         : `<span class="pw-muted">已是最新</span>`;
-    return `<div class="pw-up-line"><code>${esc(r.id)}</code>${tag}</div>`;
+    return `<div class="pw-up-line"><code>${esc(r.id)}</code>${tag}${r.outdated && r.origin.startsWith('github:') ? `<button class="btn btn-ghost btn-small" type="button" data-upstream-preview="${esc(r.id)}">预览并更新</button>` : ''}</div>`;
   }).join('');
   const head = u.outdated ? `${u.outdated} 个资源有新版` : '都已检查';
-  return `<div class="pw-upstream"><strong>上游检查：${esc(head)}</strong>${lines}<span class="pw-muted">检查只报告；更新需在创作侧重新导入并发布新版本，使用者再点更新。</span></div>`;
+  return `<div class="pw-upstream"><strong>上游检查：${esc(head)}</strong>${lines}</div>`;
 }
 
 function resourceToolsHtml() {
@@ -2776,6 +2776,27 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     });
     return;
   }
+  const upstreamPreview = event.target.closest('[data-upstream-preview]');
+  if (upstreamPreview) {
+    const id = upstreamPreview.dataset.upstreamPreview;
+    await runAction(upstreamPreview, '预览上游', async () => {
+      const { data } = await api('/api/upstream/preview', { method: 'POST', body: JSON.stringify({ id }) });
+      if (!data.ok) return toast(data.issues?.[0]?.message || '预览失败', true);
+      const rows = (data.changes || []).map((item) => `<div class="pw-up-line"><code>${esc(item.file)}</code><span>${item.action === 'add' ? '新增' : item.action === 'remove' ? '删除' : '修改'}</span></div>`).join('') || '<span class="pw-muted">文件没有变化</span>';
+      const token = esc(data.token);
+      openPopover(`<h3>更新资源 ${esc(id)}？</h3><p class="muted">上游将固定到 ${esc(data.nextOrigin)}。确认后替换包内资源与资源库副本，并立即构建新 .phub。</p><div class="pw-up-diff">${rows}</div><div class="row"><button class="btn btn-ghost" type="button" data-popover-close data-upstream-cancel="${token}">取消</button><button class="btn btn-primary" type="button" data-upstream-apply="${token}">应用并构建</button></div>`, upstreamPreview);
+    });
+    return;
+  }
+  const upstreamApply = event.target.closest('[data-upstream-apply]');
+  if (upstreamApply) {
+    await runAction(upstreamApply, '更新并构建', async () => {
+      const { data } = await api('/api/upstream/apply', { method: 'POST', body: JSON.stringify({ token: upstreamApply.dataset.upstreamApply }) });
+      if (!data.ok) return toast(data.issues?.[0]?.message || '更新失败', true);
+      closePopover(); S.upstream = null; await refresh(`资源已更新并构建：${data.id}`);
+    });
+    return;
+  }
   if (event.target.closest('[data-insp-close]')) { S.selectedPart = ''; render(); return; }
   const inspFile = event.target.closest('[data-insp-file]');
   if (inspFile && S.selectedPart) { await openPartFile(S.selectedPart, inspFile.dataset.inspFile); return; }
@@ -3025,7 +3046,11 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   }
   const remoteRow = event.target.closest('[data-remote]');
   if (remoteRow) { await openPart(remoteRow.dataset.remote); return; }
-  if (event.target.closest('[data-popover-close]')) { closePopover(); return; }
+  if (event.target.closest('[data-popover-close]')) {
+    const cancel = event.target.closest('[data-upstream-cancel]');
+    if (cancel) await api('/api/upstream/cancel', { method: 'POST', body: JSON.stringify({ token: cancel.dataset.upstreamCancel }) });
+    closePopover(); return;
+  }
   if (event.target.closest('[data-new-go]')) {
     const path = ($('#new-path').value || '').trim();
     if (!path) return;

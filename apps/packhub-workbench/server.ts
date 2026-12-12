@@ -9,7 +9,7 @@ import { previewPackImport, importPackInto, importArchiveInto, stageDroppedPack,
 import { newNote, renameNoteText } from './notes.ts';
 import { inspectNpmCli } from './npm-cli.ts';
 import { isSkillsAddCommand, stageSkillsAdd } from './skills-add.ts';
-import { checkUpstream, type OriginSpec } from './upstream.ts';
+import { checkUpstream, githubDefaultBranch, githubOriginParts, originAtCommit, type OriginSpec } from './upstream.ts';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -34,6 +34,7 @@ import {
   type AuthorIssue,
 } from '@packhub/authoring';
 import { configPath, listRegistries, upsertRegistry } from '@packhub/runtime';
+import { fetchGithubSubdir, httpJson } from '@packhub/runtime';
 
 const ROOT = process.cwd();
 /** 工作台自己的包区：外部包导入后复制到这里，和来源解耦。 */
@@ -115,7 +116,15 @@ function packStageGet(token: string): PackStageSession | undefined {
 // 压缩包预览会话：解到临时目录后先把候选交给用户勾选，确认或超时才落盘。
 interface ArchiveSession { dir: string; files: string[]; at: number; name: string }
 const ARCHIVE_SESSIONS = new Map<string, ArchiveSession>();
+interface UpstreamSession { dir: string; files: string[]; at: number; id: string; origin: string; pin: string }
+const UPSTREAM_SESSIONS = new Map<string, UpstreamSession>();
 const ARCHIVE_TTL = 10 * 60 * 1000;
+function upstreamSweep(): void {
+  const now = Date.now();
+  for (const [token, session] of UPSTREAM_SESSIONS) {
+    if (now - session.at > ARCHIVE_TTL) { rmSync(session.dir, { recursive: true, force: true }); UPSTREAM_SESSIONS.delete(token); }
+  }
+}
 function archiveSweep(): void {
   const now = Date.now();
   for (const [token, session] of ARCHIVE_SESSIONS) {
@@ -1014,6 +1023,7 @@ function recordRelease(version: string): { commit?: string; tag?: string; error?
 
 // ---------- 服务 ----------
 const server = createServer(async (req, res) => {
+  upstreamSweep();
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   try {
     if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { ok: true, items: scanLibrary() }); return; }
@@ -2094,11 +2104,88 @@ const server = createServer(async (req, res) => {
       const loaded = loadIntentFile(join(packDir, 'pack.yaml'));
       const origins: OriginSpec[] = (loaded.intent.parts ?? [])
         .filter((p) => p.origin)
+        .filter((p) => p.origin?.startsWith('github:'))
         .map((p) => ({ id: p.id ?? p.from, origin: p.origin! }));
-      const results = await checkUpstream(origins, { token: process.env.GITHUB_TOKEN });
+        const results = await checkUpstream(origins, { token: process.env.GITHUB_TOKEN });
       const outdated = results.filter((r) => r.outdated).length;
       json(res, 200, { ok: true, results, outdated, total: results.length });
       return;
+    }
+    if (url.pathname === '/api/upstream/preview' && req.method === 'POST') {
+      const input = await body(req);
+      const id = String(input.id ?? '');
+      const part = (loadIntentFile(join(packDir, 'pack.yaml')).intent.parts ?? []).find((p) => p.id === id);
+      if (!part?.origin || !part.from.startsWith('./')) return fail(res, 422, 'upstream-resource', '该资源没有可更新的 GitHub 来源或本地目录');
+      const source = githubOriginParts(part.origin);
+      if (!source) return fail(res, 422, 'upstream-source', '目前仅支持 GitHub 子目录资源更新');
+      try {
+        const headers = { accept: 'application/vnd.github+json', 'user-agent': 'packhub-workbench', ...(process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) };
+        const branch = githubDefaultBranch(part.origin)?.branch ?? 'main';
+        const commit = await httpJson<{ sha?: string }>(`https://api.github.com/repos/${source.owner}/${source.repo}/commits/${encodeURIComponent(branch)}`, headers);
+        const sha = String(commit.sha ?? '');
+        if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('GitHub 没有返回完整 commit SHA');
+        const tree = await httpJson<{ tree?: { path: string; type: string; mode?: string; size?: number }[]; truncated?: boolean }>(`https://api.github.com/repos/${source.owner}/${source.repo}/git/trees/${sha}?recursive=1`, headers);
+        if (!Array.isArray(tree.tree) || tree.truncated) throw new Error('GitHub 目录树不完整，不能安全更新');
+        let subpath = source.subpath;
+        if (!subpath) {
+          const skill = tree.tree.find((entry) => entry.type === 'blob' && /(?:^|\/)SKILL\.md$/i.test(entry.path));
+          subpath = skill?.path.replace(/\/SKILL\.md$/i, '');
+        }
+        if (!subpath) throw new Error('来源里找不到技能目录');
+        const prefix = `${subpath}/`;
+        const blobs = tree.tree.filter((entry) => entry.type === 'blob' && entry.mode !== '120000' && entry.path.startsWith(prefix));
+        if (!blobs.length || blobs.length > 200 || blobs.reduce((sum, entry) => sum + (entry.size ?? 0), 0) > 20 * 1024 * 1024) throw new Error('资源文件数或体积超出安全上限');
+        const staged = await fetchGithubSubdir(`github:${source.owner}/${source.repo}/${subpath}@${sha}`, subpath, { maxBytes: 20 * 1024 * 1024 });
+        const localRoot = resolve(packDir, part.from.slice(2));
+        if (localRoot !== packDir && !localRoot.startsWith(packDir + sep)) throw new Error('资源路径越出了当前整合包目录');
+        const readTree = (root: string): Map<string, string> => {
+          const out = new Map<string, string>();
+          const walk = (dir: string): void => { for (const entry of readdirSync(dir, { withFileTypes: true })) { const abs = join(dir, entry.name); if (entry.isDirectory()) walk(abs); else if (entry.isFile()) out.set(relative(root, abs).split(sep).join('/'), readFileSync(abs).toString('base64')); } };
+          walk(root); return out;
+        };
+        const before = readTree(localRoot); const after = readTree(staged.dir);
+        const changes = [...new Set([...before.keys(), ...after.keys()])].sort().flatMap((file) => before.get(file) === after.get(file) ? [] : [{ file, action: !before.has(file) ? 'add' : !after.has(file) ? 'remove' : 'change' }]);
+        const token = `up-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        UPSTREAM_SESSIONS.set(token, { ...staged, at: Date.now(), id, origin: part.origin, pin: sha });
+        json(res, 200, { ok: true, token, id, origin: part.origin, nextOrigin: originAtCommit(part.origin, sha), changes });
+      } catch (err) { fail(res, 422, 'upstream-preview', (err as Error).message); }
+      return;
+    }
+    if (url.pathname === '/api/upstream/apply' && req.method === 'POST') {
+      const input = await body(req); const token = String(input.token ?? ''); const session = UPSTREAM_SESSIONS.get(token);
+      if (!session || Date.now() - session.at > ARCHIVE_TTL) { if (session) rmSync(session.dir, { recursive: true, force: true }); UPSTREAM_SESSIONS.delete(token); return fail(res, 410, 'upstream-expired', '预览已过期，请重新检查上游'); }
+      const loaded = loadIntentFile(join(packDir, 'pack.yaml')); const part = (loaded.intent.parts ?? []).find((p) => p.id === session.id);
+      if (!part || part.origin !== session.origin) { rmSync(session.dir, { recursive: true, force: true }); UPSTREAM_SESSIONS.delete(token); return fail(res, 409, 'upstream-stale', '资源来源已变化，请重新预览'); }
+      if (part.kind !== 'skill') return fail(res, 422, 'upstream-kind', '当前只支持更新 GitHub skill 资源');
+      if (part.from !== `./resources/skills/${part.id}`) return fail(res, 422, 'upstream-layout', '此资源使用自定义路径，当前更新流程不支持安全替换');
+      const dest = resolve(packDir, part.from.slice(2)); const library = scanLibrary().find((item) => item.kind === part.kind && item.id === part.id);
+      if (dest !== packDir && !dest.startsWith(packDir + sep)) return fail(res, 422, 'upstream-path', '资源路径越出了当前整合包目录');
+      if (!existsSync(dest)) return fail(res, 404, 'upstream-missing', '包内资源目录不存在，不能安全替换');
+      if (library && resolve(library.path) === dest) return fail(res, 409, 'upstream-library-alias', '资源库路径与包内路径相同，不能安全替换');
+      const manifestBackup = readFileSync(join(packDir, 'pack.yaml'));
+      const metadataBackup = readLibraryMeta();
+      const libBackup = library ? mkdtempSync(join(tmpdir(), 'packhub-up-old-')) : undefined; const packBackup = mkdtempSync(join(tmpdir(), 'packhub-up-pack-'));
+      if (library && libBackup) cpSync(library.path, join(libBackup, 'resource'), { recursive: true }); cpSync(dest, join(packBackup, 'resource'), { recursive: true });
+      try {
+        rmSync(dest, { recursive: true, force: true }); cpSync(session.dir, dest, { recursive: true });
+        if (library) { rmSync(library.path, { recursive: true, force: true }); cpSync(session.dir, library.path, { recursive: true }); }
+        const updated = updateIntent(packDir, (intent) => { const target = intent.parts?.find((p) => p.id === session.id); if (target) target.origin = originAtCommit(session.origin, session.pin); });
+        if (!updated.ok) throw new Error(updated.issues[0]?.message ?? '更新清单失败');
+        const built = await build({ dir: packDir }); if (!built.ok) throw new Error(built.issues[0]?.message ?? '构建失败');
+        json(res, 200, { ok: true, id: session.id, origin: originAtCommit(session.origin, session.pin), artifact: built.artifact, changes: input.changes ?? [] });
+      } catch (err) {
+        rmSync(dest, { recursive: true, force: true }); cpSync(join(packBackup, 'resource'), dest, { recursive: true });
+        if (library && libBackup) { rmSync(library.path, { recursive: true, force: true }); cpSync(join(libBackup, 'resource'), library.path, { recursive: true }); }
+        writeFileSync(join(packDir, 'pack.yaml'), manifestBackup);
+        writeLibraryMeta(metadataBackup);
+        throw err;
+      } finally { rmSync(packBackup, { recursive: true, force: true }); if (libBackup) rmSync(libBackup, { recursive: true, force: true }); rmSync(session.dir, { recursive: true, force: true }); UPSTREAM_SESSIONS.delete(token); }
+      return;
+    }
+    if (url.pathname === '/api/upstream/cancel' && req.method === 'POST') {
+      const input = await body(req); const token = String(input.token ?? ''); const session = UPSTREAM_SESSIONS.get(token);
+      if (session) rmSync(session.dir, { recursive: true, force: true });
+      UPSTREAM_SESSIONS.delete(token); json(res, 200, { ok: true }); return;
     }
     if (url.pathname === '/api/ship' && req.method === 'POST') {
       const input = await body(req);

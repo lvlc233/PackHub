@@ -190,12 +190,13 @@ export async function stageSkillsAdd(raw: string, deps: SkillsAddDeps = {}): Pro
   } catch (err) {
     throw new Error(`取回技能文件失败：${(err as Error).message}`);
   }
+  const source = `github:${spec.owner}/${spec.repo}/${subpath}@${sha}${spec.branch === 'main' ? '' : `|branch=${spec.branch.replace(/[^A-Za-z0-9._/-]/g, '-')}`}`;
   return {
     dir: staged.dir,
     files: staged.files,
-    name: pinnedSource,
+    name: source,
     sha,
-    spec,
+    spec: { ...spec, skill: subpath },
     notes: [
       `已从 skills add 命令规范化：${pinnedSource}`,
       `锁定到 commit ${sha.slice(0, 12)}；不是跟着 main 漂的分支`,

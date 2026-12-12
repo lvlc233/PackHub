@@ -220,7 +220,7 @@
         "origin": {
           "type": "string",
           "description": "不可变上游来源，只用于发现更新；不参与安装与 contentHash",
-          "pattern": "^(?:github:[^\\s@]+@[0-9a-f]{7,40}|npm:@?[^\\s@]+@\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?)$"
+          "pattern": "^(?:github:[^\\s@]+(?:/[^\\s@]+)*@[0-9a-f]{7,40}(?:\\|branch=[A-Za-z0-9._/-]+)?|npm:@?[^\\s@]+@\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?)$"
         },
         "tags": {
           "type": "array",

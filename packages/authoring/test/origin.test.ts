@@ -1,6 +1,6 @@
 // origin：上游来源随资源进清单，只用于发现更新；不参与安装与 contentHash。
 
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -32,6 +32,15 @@ describe('origin 校验', () => {
     const loaded = parseIntent(packWithOrigin(`github:ditingdapeng/ThinkingLearning/chinese-pos-expression-audit@${SHA}`), 'pack.yaml');
     expect(loaded.issues.errors).toEqual([]);
     expect(loaded.intent.parts[0]!.origin).toBe(`github:ditingdapeng/ThinkingLearning/chinese-pos-expression-audit@${SHA}`);
+  });
+
+  it('schema 与 author parser 接受带子目录的 GitHub pin', () => {
+    const origin = `github:owner/repo/skills/demo@${SHA}`;
+    expect(parseIntent(packWithOrigin(origin), 'pack.yaml').issues.errors).toEqual([]);
+    const schema = JSON.parse(readFileSync(new URL('../../../schema/packhub.v0.schema.json', import.meta.url), 'utf8')) as { definitions?: Record<string, { properties?: Record<string, { pattern?: string }> }> };
+    const pattern = schema.definitions?.resource?.properties?.origin?.pattern;
+    expect(pattern).toBeTruthy();
+    expect(new RegExp(pattern!).test(origin)).toBe(true);
   });
 
   it('接受锁定到具体版本的 npm 来源', () => {
