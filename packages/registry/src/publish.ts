@@ -12,6 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { LOCK_FILE, MANIFEST_FILE, loadPack } from '@packhub/kernel';
 import { lockPack, packArchive, vendoredEntries } from '@packhub/runtime';
 import { runPack, type VerifyReport } from '@packhub/runner';
+import { REGISTRY_POLICY_FILE, readRegistryPolicy, registryAccepts } from './policy.ts';
 
 export interface PublishOptions {
   registry: string;
@@ -105,10 +106,12 @@ export async function publishPack(packDir: string, opts: PublishOptions): Promis
   if (!name.includes('/') || !scope) throw new PublishError('name', `包名必须是 scope/name：${name}`);
 
   const visibility = ctx.manifest.metadata.visibility ?? 'private';
-  if (visibility !== 'public' && opts.allowNonPublic !== true) {
+  const policy = readRegistryPolicy(registryRoot);
+  if (!policy.ok) throw new PublishError('manifest', policy.errors.join('; '));
+  if (!registryAccepts(policy.policy, visibility) && opts.allowNonPublic !== true) {
     throw new PublishError(
       'visibility',
-      `visibility=${visibility}；公共 registry 只收 public。要发 unlisted/internal 加 --allow-non-public`,
+      `visibility=${visibility}；公开仓库只收 public。要发非 public，请用私有仓库（仓库根放 ${REGISTRY_POLICY_FILE} 并写 visibility: private），或显式加 --allow-non-public`,
     );
   }
   const versionDir = join(registryRoot, 'packs', scope, name.split('/')[1]!, version);

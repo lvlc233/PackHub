@@ -353,7 +353,7 @@ dsh attached 的 profile 不进 state：它是安装参数，记在 PAL 的 `ins
 
 ## 5 Index（`packhub.dev/index/v0`）
 
-registry 的索引，`search` / `install` / `update` 只读它。
+registry 的索引，`search` / `install` / `update` 只读它。仓库根目录的 `.packhub-registry.json`（`packhub.dev/registry-policy/v0`）声明仓库类型：没有这份文件按公开仓库处理，只收 `visibility: public`；写了 `visibility: private` 才是私有仓库，可收 `public` / `unlisted` / `internal` / `private`。索引条目的 `visibility` 取最新版本的清单。私有仓库通常靠路径或 URL 权限控制访问，`pal install` 用 `--index` 指到它的 `index.json`。
 
 ```jsonc
 {
@@ -366,6 +366,7 @@ registry 的索引，`search` / `install` / `update` 只读它。
       "description": "…",
       "latest": "0.0.1",
       "versions": ["0.0.1"],
+      "visibility": "public",
       "trust": "verified",
       "verifiedAt": "2026-11-03T…",
       "signers": [],
@@ -386,6 +387,8 @@ registry 的索引，`search` / `install` / `update` 只读它。
 - `community`：其余；有报告但对不上会给 warning，按 community 处理。
 
 清单派生的展示字段（`title` / `description` / `license` / `homepage` / `authors` / `keywords`）取 `latest` 那个版本的清单；`signers` 只收该版本 `verify.json` 里 `ok: true` 的 key；清单没写的字段写 `null` 或空数组，读方不用猜。索引没有 `targets` 字段。
+
+仓库是本机独立对象，登记在 `$PACKHUB_HOME/config.json`（默认 `~/.packhub/config.json`）的 `registries`：`{ name, url, mode?, root?, visibility? }`，`defaultRegistry` 指向其中一个 `name`。本地模式 `mode: local` 时 `root` 是仓库目录、`url` 是它下面的 `index.json`；远端模式当前只留字段不实现。工作台在用户显式选择仓库时写入这份配置，PAL 与其它读端只读它，工作台不驱动 PAL。
 
 不变量：
 

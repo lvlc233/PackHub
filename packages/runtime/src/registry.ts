@@ -13,6 +13,8 @@ export interface IndexEntry {
   latest: string;
   versions: string[];
   trust?: 'verified' | 'community';
+  /** 包自身可见性；私有仓库里可能是 unlisted / internal / private */
+  visibility?: string;
   keywords?: string[];
   resourceCount?: number;
   install?: string;

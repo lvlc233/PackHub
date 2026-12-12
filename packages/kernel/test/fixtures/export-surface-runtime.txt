@@ -108,6 +108,7 @@ installFromSource
 installPack
 isSafeArchiveEntry
 keyIdFromPem
+listRegistries
 listTokens
 loadCatalog
 loadLock
@@ -164,6 +165,7 @@ trustPath
 trustedKeyIds
 unpackArchive
 updatePack
+upsertRegistry
 vendoredEntries
 verifyAt
 verifyInstalled

@@ -179,3 +179,5 @@ home 的宿主形态用 `--host` 选：`install` 只接受宿主名（`dsh` / `c
 
 包版本发布后不可变，改动要发新版本。读端是只读接口，写端是发布流程。
 
+仓库分公开与私有：根目录没有 `.packhub-registry.json` 就是公开仓库，只收 `visibility: public`；写了 `{"apiVersion":"packhub.dev/registry-policy/v0","visibility":"private"}` 才是私有仓库，可以收 private 包。私有不是靠隐藏索引字段实现的——它依赖仓库目录或 URL 本身的访问控制，安装时用 `pal install --index <仓库>/index.json` 指过去。
+

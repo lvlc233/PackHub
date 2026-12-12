@@ -196,6 +196,8 @@ export {
   defaultRegistryIndex,
   resolveRegistry,
   registryIndexes,
+  listRegistries,
+  upsertRegistry,
   type PackhubConfig,
   type RegistryEntry,
 } from './config.ts';

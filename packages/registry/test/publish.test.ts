@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { packArchive } from '@packhub/runtime';
-import { buildIndex, publishPack, writeIndex } from '../src/index.ts';
+import { buildIndex, publishPack, writeIndex, writeRegistryPolicy } from '../src/index.ts';
 import { readHeadFile, type GitProbe } from '../src/build.ts';
 import { PublishError, isPublishPrecondition } from '../src/publish.ts';
 
@@ -176,6 +176,24 @@ describe('publish', () => {
     const reg = registry();
     await expect(publishPack(pack, { registry: reg })).rejects.toThrow(/visibility=private/);
     expect(existsSync(join(reg, 'packs/demo/published/0.1.0'))).toBe(false);
+    rmSync(pack, { recursive: true, force: true });
+    rmSync(reg, { recursive: true, force: true });
+  });
+
+  it('private 的包可以进私有仓库并写进索引', async () => {
+    const pack = makePack({ visibility: 'private' });
+    const reg = registry();
+    writeRegistryPolicy(reg, 'private');
+    const res = await publishPack(pack, { registry: reg });
+    expect(existsSync(join(res.dir, 'packhub.yaml'))).toBe(true);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(writeIndex(reg).ok).toBe(true);
+    warn.mockRestore();
+    const index = JSON.parse(readFileSync(join(reg, 'index.json'), 'utf8')) as {
+      packs: { visibility: string; install: string }[];
+    };
+    expect(index.packs[0]!.visibility).toBe('private');
+    expect(index.packs[0]!.install).toBe('pal install demo/published');
     rmSync(pack, { recursive: true, force: true });
     rmSync(reg, { recursive: true, force: true });
   });

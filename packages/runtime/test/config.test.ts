@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configPath, defaultRegistryIndex } from '../src/index.ts';
+import { configPath, defaultRegistryIndex, listRegistries, upsertRegistry } from '../src/index.ts';
 
 const dirs: string[] = [];
 function home(): string {
@@ -48,5 +48,33 @@ describe('默认 registry 配置', () => {
     home();
     writeFileSync(configPath(), '{not json', 'utf8');
     expect(defaultRegistryIndex()).toBeUndefined();
+  });
+
+  it('显式登记仓库保留其它字段，只在要求时改默认仓库', () => {
+    home();
+    writeFileSync(
+      configPath(),
+      JSON.stringify({
+        apiVersion: 'packhub.dev/config/v0',
+        registries: [{ name: 'corp', url: 'https://corp/index.json' }],
+        defaultRegistry: 'corp',
+        extra: { keep: true },
+      }),
+      'utf8',
+    );
+    upsertRegistry({ name: 'local', url: 'D:/repo/index.json', mode: 'local', root: 'D:/repo' });
+    let raw = JSON.parse(readFileSync(configPath(), 'utf8'));
+    expect(raw.defaultRegistry).toBe('corp');
+    expect(raw.apiVersion).toBe('packhub.dev/config/v0');
+    expect(raw.extra).toEqual({ keep: true });
+    expect(raw.registries).toHaveLength(2);
+    expect(raw.registries.find((r: { name: string }) => r.name === 'local')).toMatchObject({ mode: 'local', root: 'D:/repo' });
+
+    upsertRegistry({ name: 'local', url: 'D:/repo/index.json', mode: 'local', root: 'D:/repo' }, { setDefault: true });
+    raw = JSON.parse(readFileSync(configPath(), 'utf8'));
+    expect(raw.registries).toHaveLength(2);
+    expect(raw.defaultRegistry).toBe('local');
+    expect(defaultRegistryIndex()).toBe('D:/repo/index.json');
+    expect(listRegistries().find((r) => r.name === 'local')?.default).toBe(true);
   });
 });

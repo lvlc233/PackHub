@@ -15,9 +15,11 @@ import {
   type ResourceCatalog,
 } from '@packhub/kernel';
 import { SIGNATURE_FILE, readArchiveFilesSync } from '@packhub/runtime';
+import { REGISTRY_POLICY_FILE, readRegistryPolicy, registryAccepts } from './policy.ts';
 
 export interface IndexEntry {
   version: string;
+  visibility: string;
   manifest: unknown;
   trust: 'verified' | 'community';
   verifiedAt: string | null;
@@ -37,6 +39,8 @@ export interface IndexPack {
   keywords: string[];
   resourceCount: number;
   install: string;
+  /** 包自身可见性；私有仓库里可能是 unlisted / internal / private */
+  visibility: string;
   /** 清单里的展示元数据；没有就是 null / 空数组，读方不用猜 */
   license: string | null;
   homepage: string | null;
@@ -263,8 +267,8 @@ export interface BuildIndexOptions {
 
 /**
  * 扫描 registry/packs，校验并生成索引。
- * 门禁：schema、锁与内容（contentHash）一致、visibility=public、已发布版本不可变、
- * verify 报告绑定同一份内容才算 verified。
+ * 门禁：schema、锁与内容（contentHash）一致、仓库可见性策略、已发布版本不可变、
+ * verify 报告绑定同一份内容才算 verified。公开仓库只收 public；私有仓库收全部可见性。
  */
 export function buildIndex(registryRoot: string, opts: BuildIndexOptions = {}): BuildResult {
   const packsDir = join(registryRoot, 'packs');
@@ -272,6 +276,9 @@ export function buildIndex(registryRoot: string, opts: BuildIndexOptions = {}): 
   const warnings: string[] = [];
   const packs: IndexPack[] = [];
   const git = opts.git ?? createGitProbe(registryRoot);
+  const policyResult = readRegistryPolicy(registryRoot);
+  errors.push(...policyResult.errors);
+  const policy = policyResult.policy;
 
   /**
    * 取不到 HEAD 里的那份文件时，不可变性核对等于没做：本地允许（未提交的新版本、非 git 目录），
@@ -355,9 +362,9 @@ export function buildIndex(registryRoot: string, opts: BuildIndexOptions = {}): 
         if (!ctx.manifest) continue;
 
         const visibility = ctx.manifest.metadata.visibility ?? 'private';
-        if (visibility !== 'public') {
+        if (!registryAccepts(policy, visibility)) {
           errors.push(
-            `${packName}@${version}: visibility=${visibility}，公共 registry 只收 visibility: public`,
+            `${packName}@${version}: visibility=${visibility}，公开仓库只收 visibility: public；要发非 public，请用私有仓库（仓库根放 ${REGISTRY_POLICY_FILE} 并写 visibility: private）`,
           );
         }
 
@@ -412,6 +419,7 @@ export function buildIndex(registryRoot: string, opts: BuildIndexOptions = {}): 
 
         entries.push({
           version,
+          visibility,
           manifest: ctx.manifest,
           trust,
           verifiedAt,
@@ -446,6 +454,7 @@ export function buildIndex(registryRoot: string, opts: BuildIndexOptions = {}): 
         description: meta.description ?? '',
         latest: lead.version,
         versions: sorted.map((e) => e.version),
+        visibility: lead.visibility,
         trust: allVerified ? 'verified' : 'community',
         verifiedAt: lead.verifiedAt,
         signers: lead.signers,

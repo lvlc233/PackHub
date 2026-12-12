@@ -1,17 +1,29 @@
 // ship：把 build/v0 发进 registry；过期产物拒绝；回执给齐 5 个字段。
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadPack } from '@packhub/kernel';
-import { isPublishPrecondition, publishPack, writeIndex } from '@packhub/registry';
+import {
+  REGISTRY_POLICY_API_VERSION,
+  REGISTRY_POLICY_FILE,
+  isPublishPrecondition,
+  publishPack,
+  readRegistryPolicy,
+  registryAccepts,
+  writeIndex,
+  writeRegistryPolicy,
+  type RegistryVisibility,
+} from '@packhub/registry';
 import { hashText } from './build.ts';
 import type { AuthorIssue } from './errors.ts';
 
 export interface ShipOptions {
   dir: string;
   registry: string;
+  /** 工作台显式选择仓库类型时，写入仓库自身策略；不传就按仓库已有声明。 */
+  registryVisibility?: RegistryVisibility;
   dryRun?: boolean;
-  /** PR 模式：写到别处，不碰索引（非 public 包只能走这条） */
+  /** PR 模式：写到别处，不碰索引（公开仓库发非 public 时的退路） */
   out?: string;
 }
 
@@ -46,20 +58,33 @@ export async function shipPack(opts: ShipOptions): Promise<ShipResult> {
 
   const packed = loadPack(join(dir, 'build', 'v0'));
   const visibility = packed.manifest?.metadata.visibility ?? 'private';
-  if (visibility !== 'public' && !opts.out) {
+  const registry = resolve(opts.registry);
+  let policy = readRegistryPolicy(registry);
+  if (opts.registryVisibility === 'private') {
+    if (opts.dryRun) {
+      policy = { ok: true, policy: { apiVersion: REGISTRY_POLICY_API_VERSION, visibility: 'private' }, errors: [] };
+    } else {
+      mkdirSync(registry, { recursive: true });
+      writeRegistryPolicy(registry, 'private');
+      policy = readRegistryPolicy(registry);
+    }
+  }
+  if (!policy.ok) {
+    return { ok: false, issues: policy.errors.map((message) => issue('registry-policy', message)) };
+  }
+  if (!registryAccepts(policy.policy, visibility) && !opts.out) {
     return {
       ok: false,
       usage: true,
       issues: [
         issue(
           'visibility',
-          `visibility=${visibility}；公共索引只收 public。改成 public，或用 ship --out <目录> 走 PR 模式（不写索引）`,
+          `visibility=${visibility}；公开仓库只收 public。改成 public，改发到私有仓库（仓库根放 ${REGISTRY_POLICY_FILE} 并写 visibility: private），或用 ship --out <目录> 走 PR 模式（不写索引）`,
         ),
       ],
     };
   }
 
-  const registry = resolve(opts.registry);
   const indexExisted = existsSync(join(registry, 'index.json'));
   let published;
   try {
