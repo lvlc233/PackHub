@@ -704,15 +704,17 @@ async function loadSettingsData() {
       return normalizeError(error);
     }
   };
-  const [dataHomeError, coreError, appInfoError] = await Promise.all([
+  const [dataHomeError, coreError, appInfoError, updateError] = await Promise.all([
     load('dataHome', 'dataHome'),
     load('core', 'core'),
-    load('appInfo', 'appInfo')
+    load('appInfo', 'appInfo'),
+    load('appUpdate', 'appUpdateStatus')
   ]);
   const failed = [
     ['数据目录', dataHomeError],
     ['core 状态', coreError],
-    ['版本信息', appInfoError]
+    ['版本信息', appInfoError],
+    ['更新状态', updateError]
   ].filter(([, error]) => error);
   state.errors.settings = failed.length
     ? {
@@ -722,6 +724,15 @@ async function loadSettingsData() {
       }
     : null;
   state.loading = false;
+
+  // 更新器重启后主进程会带回来一次结果；只在设置页可见时提示一次，然后清掉。
+  const u = state.appUpdate;
+  if (u && u.lastResult && !state.updateNoticeShown) {
+    state.updateNoticeShown = true;
+    if (u.lastResult.ok) toast(`更新完成 · ${Number(u.lastResult.files) || 0} 个文件已更新`, 'success');
+    else toast(`更新未完成：${shortText(String(u.lastResult.error || '未知原因'))}`, 'error');
+  }
+
   if (state.page === 'settings') await renderStage();
 }
 
@@ -1079,6 +1090,56 @@ async function confirmUpdate() {
   } finally {
     await loadInstances({ silent: true });
     if (state.modal === modal) repaintSheet();
+  }
+}
+
+/** 自更新：确认后投递任务，应用随即退出，更新器替换完会自动重开。 */
+function requestAppUpdate() {
+  const u = state.appUpdate;
+  if (!u || !u.available) {
+    toast('当前没有可用的更新', 'info');
+    return;
+  }
+  const count = (u.changed?.length || 0) + (u.missing?.length || 0);
+  openModal({
+    title: '退出并更新',
+    kind: 'confirm',
+    testid: 'app-update-confirm',
+    body: `<p>将用本机仓库里的 PAL 代码替换当前版本（${fmt.esc(String(count))} 处），然后自动重新打开。</p>
+      <p class="muted">数据目录、整合包和设置不会改动。更新期间窗口会关闭。</p>`,
+    footer: `<button type="button" class="btn btn--quiet" data-action="close-modal">取消</button>
+      <button type="button" class="btn btn--primary" data-action="confirm-app-update" data-testid="confirm-app-update">退出并更新</button>`,
+  });
+}
+
+async function confirmAppUpdate() {
+  if (!pal || typeof pal.appUpdateApply !== 'function') {
+    toast('主进程不支持自动更新', 'error');
+    return;
+  }
+  try {
+    const result = await pal.appUpdateApply();
+    if (result && result.reason === 'already-current') {
+      closeModal({ restoreFocus: false });
+      toast('已经是最新版本', 'info');
+      await loadSettingsData();
+      return;
+    }
+    // 投递成功：主进程会退出；界面停在「正在退出」直到窗口消失。
+    const modal = state.modal;
+    if (modal) {
+      modal.body = '<p>更新已开始，PAL 即将退出并在完成后自动重新打开。</p>';
+      modal.footer = '';
+      renderModal();
+    }
+  } catch (error) {
+    const normalized = normalizeError(error);
+    toast(`无法开始更新：${shortText(normalized.message)}`, 'error');
+    if (state.modal) {
+      state.modal.body = `<p>${fmt.esc(normalized.message)}</p>${normalized.hint ? `<p class="muted">${fmt.esc(normalized.hint)}</p>` : ''}`;
+      state.modal.footer = '<button type="button" class="btn btn--quiet" data-action="close-modal">关闭</button>';
+      renderModal();
+    }
   }
 }
 
@@ -1452,6 +1513,15 @@ async function handleAction(element, event) {
       return;
     case 'confirm-remove':
       await confirmRemove();
+      return;
+    case 'check-update':
+      await loadSettingsData();
+      return;
+    case 'request-app-update':
+      requestAppUpdate();
+      return;
+    case 'confirm-app-update':
+      await confirmAppUpdate();
       return;
     case 'cancel-confirm':
       cancelConfirm();

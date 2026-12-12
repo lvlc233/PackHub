@@ -19,6 +19,8 @@ const PAL_METHODS = [
   'health',
   'hosts',
   'packs',
+  'registries',
+  'registryPacks',
   'pickDirectory',
   'pickFile',
   'scanProject',
@@ -42,6 +44,24 @@ test('main.js：单实例锁、窗口打开策略、安全 webPreferences', () =
   assert.match(src, /contextIsolation\s*:\s*true/, 'contextIsolation 必须为 true');
   assert.match(src, /nodeIntegration\s*:\s*false/, 'nodeIntegration 必须为 false');
   assert.match(src, /sandbox\s*:\s*true/, 'sandbox 必须为 true');
+});
+
+test('自更新：主进程 / preload / 更新器 / 设置页四方接线齐全', () => {
+  const main = readRepoFile('main.js');
+  const pre = readRepoFile('preload.js');
+  const settings = readRepoFile('renderer/pages/settings.js');
+  const appjs = readRepoFile('renderer/app.js');
+  for (const name of ['appUpdateStatus', 'appUpdateApply', 'selfUpdate']) {
+    assert.ok(main.includes(name), `main.js 缺少自更新接线 ${name}`);
+  }
+  for (const name of ['appUpdateStatus', 'appUpdateApply']) {
+    assert.match(pre, new RegExp(`\\b${name}\\s*:`), `preload 缺少 ${name}`);
+    assert.ok(appjs.includes(`'${name === 'appUpdateStatus' ? 'check-update' : 'confirm-app-update'}'`), `app.js 缺少 ${name} 对应动作`);
+  }
+  assert.ok(settings.includes('退出并更新'), '设置页缺少「退出并更新」入口');
+  assert.ok(exists('updater.js'), '缺少独立更新器 updater.js');
+  assert.ok(exists('services/selfUpdate.js'), '缺少自更新检测模块');
+  assert.match(readRepoFile('pack.ps1'), /updater\.js/, 'pack.ps1 未把更新器打进产物');
 });
 
 test('preload：新方法逐个出现在 §5 表里，且仍只暴露 window.pal（v3）', () => {

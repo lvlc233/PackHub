@@ -19,11 +19,11 @@ import { alertBlock, button, kvRows, pageHead, resolveEsc, statusPill } from './
 
 /* ---------- 模块级状态（路由切换不重置） ---------- */
 
-const DEFAULT_DRAFT = { target: 'managed', sourceKind: 'local', source: '', dir: '', host: '', name: '' };
+const DEFAULT_DRAFT = { target: 'managed', sourceKind: 'local', source: '', dir: '', host: '', name: '', registry: '' };
 
 const TARGETS = ['managed', 'attached', 'project'];
 const SOURCE_KINDS = ['local', 'phub', 'registry'];
-const FORM_FIELDS = ['target', 'sourceKind', 'source', 'dir', 'host', 'name'];
+const FORM_FIELDS = ['target', 'sourceKind', 'source', 'dir', 'host', 'name', 'registry'];
 const TARGET_LABEL = { managed: 'PAL 数据目录', attached: '指定目录', project: '项目目录' };
 
 // installPick(kind) 的入口名：app.js 传 data-kind，缺省（'directory'/'dir'）按来源目录处理。
@@ -46,6 +46,8 @@ let dataHomeCache = null;
 let hostsInflight = null;
 let registryCache = [];
 let registriesInflight = null;
+let registryPackCache = [];
+let registryPacksInflight = null;
 let bound = false;
 
 /* ---------- 转义 / 上下文工具 ---------- */
@@ -156,13 +158,14 @@ function pickTitle(kind) {
 }
 
 function sourcePlaceholder() {
-  if (draft.sourceKind === 'registry') return 'lvlc233/doc-review';
-  if (draft.sourceKind === 'phub') return 'D:\\packs\\doc-review.phub';
-  return 'D:\\packs\\doc-review';
+  // 占位文案只提示格式，不写成看起来像真实包的例子（避免被当成已填的真实值）。
+  if (draft.sourceKind === 'registry') return '先在上方选仓库，再选里面的包';
+  if (draft.sourceKind === 'phub') return '选择 .phub 文件…';
+  return '选择整合包目录…';
 }
 
 function sourceHint() {
-  if (draft.sourceKind === 'registry') return 'registry 名，由 registry 解析整合包。';
+  if (draft.sourceKind === 'registry') return '从已配置仓库里选一个包；仓库没登记时先到设置里添加。';
   if (draft.sourceKind === 'phub') return '选一个 .phub 整合包文件。';
   return '选一个含 packhub.yaml 的整合包目录。';
 }
@@ -290,8 +293,10 @@ function whatHappensCard(ctx) {
   let whatValue;
   let whatHint;
   if (draft.sourceKind === 'registry') {
-    whatValue = draft.source.trim() ? esc(draft.source.trim()) : '还没填 registry 名';
-    whatHint = 'registry 名';
+    whatValue = draft.source.trim()
+      ? `${esc(draft.source.trim())}${draft.registry ? `<br><span class="muted">来自 ${esc(draft.registry)}</span>` : ''}`
+      : '还没选包';
+    whatHint = '仓库里的包';
   } else if (draft.sourceKind === 'phub') {
     whatValue = draft.source.trim() ? esc(baseName(draft.source)) : '还没选文件';
     whatHint = '.phub 整合包文件';
@@ -431,11 +436,37 @@ async function ensureRegistries(ctx) {
   return registriesInflight;
 }
 
+/** 选中的仓库变了：拉这个仓库的包列表，清掉已选包。 */
+async function ensureRegistryPacks(ctx, name) {
+  const pal = palOf(ctx);
+  const registry = String(name || '').trim();
+  if (!pal || typeof pal.registryPacks !== 'function' || !registry) {
+    registryPackCache = [];
+    return;
+  }
+  if (registryPacksInflight) return registryPacksInflight;
+  registryPacksInflight = (async () => {
+    try {
+      const list = await pal.registryPacks(registry);
+      registryPackCache = Array.isArray(list) ? list : [];
+    } catch {
+      registryPackCache = [];
+    }
+    registryPacksInflight = null;
+    if (lastCtx) {
+      mirror(lastCtx);
+      syncDom(lastCtx);
+    }
+  })();
+  return registryPacksInflight;
+}
+
 export function renderInstall(ctx) {
   lastCtx = ctx || lastCtx;
   bind();
   mirror(ctx || lastCtx);
   void ensureRegistries(ctx);
+  if (draft.sourceKind === 'registry' && draft.registry) void ensureRegistryPacks(ctx, draft.registry);
   return `<section class="page" data-page="install">${installInner(ctx)}</section>`;
 }
 
@@ -490,12 +521,19 @@ function installInner(ctx) {
           </div>
           ${draft.sourceKind === 'registry' ? `<div class="field">
             <label class="field-label" for="install-registry-pick">已配置仓库</label>
-            <select id="install-registry-pick" class="input" data-field="registryPick" data-testid="install-registry">
+            <select id="install-registry-pick" class="input" data-field="registry" data-testid="install-registry">
               <option value="">选择仓库…</option>
-              ${registryCache.map((r) => `<option value="${esc(r.name)}" ${draft.source === r.name ? 'selected' : ''}>${esc(r.name)}${r.default ? ' · 默认' : ''}${r.visibility === 'private' ? ' · 私有' : ''}</option>`).join('')}
+              ${registryCache.map((r) => `<option value="${esc(r.name)}" ${draft.registry === r.name ? 'selected' : ''}>${esc(r.name)}${r.default ? ' · 默认' : ''}${r.visibility === 'private' ? ' · 私有' : ''}</option>`).join('')}
             </select>
-          </div>` : ''}
+          </div>
           <div class="field">
+            <label class="field-label" for="install-registry-pack">仓库里的包</label>
+            <select id="install-registry-pack" class="input" data-field="source" data-testid="install-registry-pack">
+              <option value="">${draft.registry ? (registryPackCache.length ? '选择包…' : '这个仓库里没有包') : '先选仓库'}</option>
+              ${registryPackCache.map((p) => `<option value="${esc(p.name)}" ${draft.source === p.name ? 'selected' : ''}>${esc(p.title)}${p.latest ? ` · ${esc(p.latest)}` : ''}${p.visibility === 'private' ? ' · 私有' : ''}</option>`).join('')}
+            </select>
+            <p class="field-hint">选中的包从「${esc(draft.registry || '—')}」解析，安装时自动带上这个仓库的索引。</p>
+          </div>` : `<div class="field">
             <label class="field-label" for="install-source">来源位置</label>
             <div class="input-row">
               <input id="install-source" class="input" type="text" data-field="source" data-testid="install-source"
@@ -515,7 +553,7 @@ function installInner(ctx) {
               </div>
             </div>
             <p class="field-hint" id="install-source-hint">${esc(sourceHint())}</p>
-          </div>
+          </div>`}
         </div>
 
         <div class="field">
@@ -630,7 +668,9 @@ export async function submitInstall(ctx) {
   }
   if (!draft.source.trim()) {
     const message =
-      draft.sourceKind === 'registry' ? '先填 registry 名' : draft.sourceKind === 'phub' ? '先选 .phub 文件' : '先选整合包目录';
+      draft.sourceKind === 'registry'
+      ? (!draft.registry ? '先选一个仓库' : !draft.source ? '先选仓库里的包' : '')
+      : draft.sourceKind === 'phub' ? '先选 .phub 文件' : '先选整合包目录';
     toast(current, message, 'error');
     focusField('source');
     return;
@@ -712,6 +752,10 @@ function buildInstallOptions() {
   if (name) options.name = name;
   const dir = draft.dir.trim();
   if (draft.target !== 'managed' && dir) options.dir = dir;
+  if (draft.sourceKind === 'registry') {
+    const reg = registryCache.find((r) => r && r.name === draft.registry);
+    if (reg && typeof reg.url === 'string' && reg.url) options.index = reg.url;
+  }
   return options;
 }
 
@@ -721,6 +765,7 @@ function commandPreview(source, options) {
   if (options.name) parts.push('--name', quote(options.name));
   if (options.target === 'attached' && options.dir) parts.push('--home', quote(options.dir));
   if (options.target === 'project' && options.dir) parts.push('--project', quote(options.dir));
+  if (options.index) parts.push('--index', quote(options.index));
   return parts.join(' ');
 }
 
@@ -893,6 +938,7 @@ export function resetInstall() {
   Object.assign(flow, { status: 'idle', output: '', error: null, receipt: null, startedAt: 0 });
   draft.source = '';
   draft.name = '';
+  // 仓库保留（连着装第二个通常同一来源），但已选的包要清掉，避免误装上一个。
   mirror(lastCtx);
   syncDom(lastCtx || {});
 }
@@ -978,6 +1024,20 @@ function syncDom(ctx) {
   setFieldValue(root, 'source', draft.source);
   setFieldValue(root, 'dir', draft.dir);
   setFieldValue(root, 'name', draft.name);
+  setFieldValue(root, 'registry', draft.registry);
+  // registry 来源的包下拉要随加载结果重建；文本来源的 source 输入框仍由 setFieldValue 维护。
+  if (draft.sourceKind === 'registry') {
+    const packSel = root.querySelector('select[data-field="source"][data-testid="install-registry-pack"]');
+    if (packSel) {
+      const sig = `${draft.registry}|${registryPackCache.map((p) => p.name).join(',')}`;
+      if (packSel.dataset.packSig !== sig) {
+        packSel.innerHTML = `<option value="">${draft.registry ? (registryPackCache.length ? '选择包…' : '这个仓库里没有包') : '先选仓库'}</option>` +
+          registryPackCache.map((p) => `<option value="${esc(p.name)}">${esc(p.title)}${p.latest ? ` · ${esc(p.latest)}` : ''}${p.visibility === 'private' ? ' · 私有' : ''}</option>`).join('');
+        packSel.dataset.packSig = sig;
+      }
+      packSel.value = draft.source;
+    }
+  }
 
   const select = root.querySelector('select[data-field="host"]');
   if (select) {
@@ -1099,11 +1159,12 @@ function onFormEvent(event) {
   if (!root) return;
   const field = target.closest('[data-field]');
   if (!field) return;
-  if (field.dataset.field === 'registryPick') {
-    const sourceInput = root.querySelector('[data-field="source"]');
-    if (sourceInput) sourceInput.value = target.value;
-    draft.source = target.value;
+  if (field.dataset.field === 'registry') {
+    draft.registry = target.value;
+    draft.source = ''; // 换仓库后旧包失效，必须重选
+    registryPackCache = [];
     mirror(lastCtx || {});
+    void ensureRegistryPacks(lastCtx || {}, draft.registry);
     syncDom(lastCtx || {});
     return;
   }

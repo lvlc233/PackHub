@@ -96,6 +96,65 @@ function dataSection(esc, dataHome, loading) {
   return `${rows}${actions}`;
 }
 
+/**
+ * 自更新区块（本地源码重建）：状态由主进程扫描给出，不做前端猜版本。
+ * 文案只说人话：不搬 resources / hash / 白名单这些机制词。
+ */
+function updateSection(esc, updateState, loading) {
+  const u = updateState && typeof updateState === 'object' ? updateState : null;
+  const last = u && u.lastResult && typeof u.lastResult === 'object' ? u.lastResult : null;
+  const rows = [];
+
+  if (last) {
+    rows.push({
+      label: '上次更新',
+      value: last.ok
+        ? statusPill(`完成 · ${Number(last.files) || 0} 个文件`, 'ok')
+        : statusPill('未完成', 'bad', last.error ? String(last.error) : ''),
+      hint: last.ok ? '已更新到本机最新代码' : esc(String(last.error || '请重试')),
+    });
+  }
+
+  let status;
+  if (!u) {
+    status = loading
+      ? statusPill('检查中…', 'idle')
+      : statusPill('未检查', 'idle');
+  } else if (!u.sourceRoot) {
+    status = statusPill('未找到本机源码', 'idle', 'PAL 从打包目录运行，旁边没有源码时无法自动更新');
+  } else if (u.error) {
+    status = statusPill('检查失败', 'bad', String(u.error));
+  } else if (u.available) {
+    const count = (u.changed?.length || 0) + (u.missing?.length || 0);
+    status = statusPill(`有更新 · ${count} 处`, 'accent');
+  } else {
+    status = statusPill('已是最新', 'ok');
+  }
+  rows.push({ label: '更新状态', value: status });
+
+  if (u && u.sourceVersion) {
+    rows.push({ label: '本机版本', value: `<code class="mono">${esc(String(u.sourceVersion))}</code>`, mono: true });
+  }
+
+  const ready = Boolean(u && u.available && u.updaterReady);
+  const actions = `<div class="section-actions">
+    ${button({ label: btnLabel('refresh', '检查更新'), action: 'check-update', kind: 'quiet', disabled: loading })}
+    ${button({
+      label: btnLabel('restart', '退出并更新'),
+      action: 'request-app-update',
+      kind: 'primary',
+      disabled: !ready,
+      reason: u && u.available && !u.updaterReady ? '更新器缺失，请重新安装 PAL' : ready ? '' : '当前没有可用的更新',
+      testid: 'app-update-apply',
+    })}
+  </div>`;
+  const note = u && u.available
+    ? '<p class="muted">更新会用本机仓库里的 PAL 代码替换当前版本，然后自动重新打开。你的数据、整合包和设置不受影响。</p>'
+    : '';
+
+  return section('settings-update', '更新', `${kvRows(rows)}${note}${actions}`);
+}
+
 function aboutSection(esc, appInfo) {
   return kvRows([
     {
@@ -202,6 +261,7 @@ export function render(ctx = {}) {
     <div class="settings-stack">
       ${section('settings-appearance', '外观', themeSection(theme))}
       ${section('settings-data', '数据与日志', dataSection(esc, dataHome, loading))}
+      ${updateSection(esc, state.appUpdate, loading)}
       ${section('settings-about', '关于', aboutSection(esc, appInfo))}
       <details class="section">
         <summary class="section-title">诊断</summary>

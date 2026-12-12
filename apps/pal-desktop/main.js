@@ -24,6 +24,8 @@ const dataHome = require('./services/dataHome');
 const core = require('./services/core');
 const scan = require('./services/scan');
 const logs = require('./services/logs');
+const selfUpdate = require('./services/selfUpdate');
+const registryPacks = require('./services/registryPacks');
 
 const APP_ID = 'dev.pal.desktop';
 const APP_TITLE = 'PAL';
@@ -409,6 +411,14 @@ function core_() {
   };
 }
 
+/** 上次自更新的结果：启动时消费一次（更新器写好后重启，这次启动读走并删掉）。 */
+let lastSelfUpdateResult = null;
+try {
+  lastSelfUpdateResult = selfUpdate.takeResult(app.getPath('userData'));
+} catch {
+  lastSelfUpdateResult = null;
+}
+
 async function appInfo() {
   const palVersion = await pal.version();
   return {
@@ -416,6 +426,28 @@ async function appInfo() {
     electron: process.versions.electron,
     ...(palVersion ? { palVersion } : {}),
   };
+}
+
+/** 自更新状态：源码对比 + 上次结果，设置页一次拿到。 */
+function appUpdateStatus() {
+  const scanResult = selfUpdate.scanChanges(__dirname);
+  return {
+    ...scanResult,
+    updaterReady: fs.existsSync(path.join(path.dirname(__dirname), 'updater.js')),
+    lastResult: lastSelfUpdateResult,
+  };
+}
+
+/**
+ * 投递自更新：写任务、拉起独立更新器后退出本进程。
+ * 延迟一点退出，先把 IPC 成功响应送回渲染进程，避免用户点了没反馈。
+ */
+async function appUpdateApply() {
+  const started = selfUpdate.applyUpdate(__dirname, process.execPath, process.pid, app.getPath('userData'));
+  if (started.started) {
+    setTimeout(() => app.exit(0), 300);
+  }
+  return started;
 }
 
 /**
@@ -529,12 +561,15 @@ const METHOD_TABLE = Object.freeze({
   hosts: hosts_,
   packs,
   registries: registries_,
+  registryPacks: (name) => registryPacks.listPacks(name),
   pickDirectory,
   pickFile,
   scanProject,
   dataHome: dataHome_,
   core: core_,
   appInfo,
+  appUpdateStatus,
+  appUpdateApply,
   uiPrefs,
   openPath,
   openExternal: (url) => openExternal(url, 'ipc'),

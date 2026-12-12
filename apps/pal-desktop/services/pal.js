@@ -265,6 +265,7 @@ function buildPalArgs(command, input = {}) {
         ...(target === 'project' ? ['--project', dir] : []),
         ...optionValue(opts, 'root', '--root'),
         ...optionValue(opts, 'profile', '--profile'),
+        ...optionValue(opts, 'index', '--index'),
       ];
     }
     case 'health':

@@ -84,6 +84,10 @@ foreach ($file in 'main.js', 'preload.js', 'package.json') {
   if (-not (Test-Path $src)) { throw "缺少运行时文件：$file" }
   Copy-Item $src (Join-Path $app $file) -Force
 }
+# 自更新器放在 resources 根（不在 app 白名单里）：替换 app 内容时它自己不会被覆盖。
+$updaterSrc = Join-Path $root 'updater.js'
+if (-not (Test-Path $updaterSrc)) { throw "缺少自更新器：updater.js" }
+Copy-Item $updaterSrc (Join-Path (Split-Path $app -Parent) 'updater.js') -Force
 foreach ($dir in 'renderer', 'services') {
   $src = Join-Path $root $dir
   if (Test-Path $src) { Invoke-Robocopy $src (Join-Path $app $dir) }

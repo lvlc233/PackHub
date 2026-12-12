@@ -23,6 +23,15 @@ npm run pack
 
 体积口径：`dist\PAL-win32-x64\` 整目录约 368 MiB = `PAL.exe` 约 235 MiB + `locales` 约 48 MiB（55 个语言包，未裁剪）+ `resources` 约 0.4 MiB + 其余 Electron 运行时文件。
 
+## 自更新（退出并更新）
+
+设置页「更新」区块显示当前状态：`已是最新` 或 `有更新 · N 处`。有更新时点「退出并更新」，PAL 会用**本机仓库源码**替换当前运行时代码，然后自动重新打开；数据目录、整合包和设置都不动。
+
+- 新版本只来自本机 `apps\pal-desktop` 源码（上溯定位，可用 `PAL_SOURCE_ROOT` 覆盖），不是网络；没有线上更新源。换机器 / 拷走 dist 且旁边没有源码时会显示「未找到本机源码」，此时用 `npm run pack` 重新打包。
+- 检测按内容 hash 比对白名单（`main.js`、`preload.js`、`package.json`、`renderer\**`、`services\**`），不看时间戳。
+- 替换由独立更新器 `updater.js`（放在 `resources` 根）在主进程退出后完成：先备份、原子落盘、失败回滚、写结果标记、重启。用 `ELECTRON_RUN_AS_NODE=1 PAL.exe updater.js` 运行，不依赖系统装 node。
+- 重启后设置页会提示上次更新结果。手动验证：`node --test test/unit/self-update.test.mjs`。
+
 `pack.ps1` 做的事（全程离线、可重复）：
 
 1. 需要时用 `build\make-icon.ps1`（System.Drawing + GDI+）重新生成 `build\icon.ico`（16/32/48/256）和 `build\icon.png`（512，窗口图标）。

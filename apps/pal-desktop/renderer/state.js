@@ -298,6 +298,9 @@ export function createState() {
     dataHome: null,
     core: null,
     appInfo: null,
+    // 自更新（本地源码重建）：由 pal.appUpdateStatus() 填充，含 lastResult。
+    appUpdate: null,
+    updateNoticeShown: false,
     filter: '',
     view: 'list',
     group: 'none',

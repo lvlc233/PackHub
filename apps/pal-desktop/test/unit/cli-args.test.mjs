@@ -61,6 +61,20 @@ test('install：source + 必填 --host + 可选 --name', async () => {
   assert.ok(hasPair(named, '--name', 'team-c'), '可选 name 应作为 --name 传入');
 });
 
+test('install：registry 来源带 --index（私有仓库解析必需）', async () => {
+  const { buildPalArgs } = await palApi();
+  const indexRef = 'F:/packhub-register-pri/index.json';
+  const args = buildPalArgs('install', {
+    source: 'lvlc233/untitled-1',
+    host: 'antigravity',
+    index: indexRef,
+  });
+  assert.ok(hasPair(args, '--index', indexRef), '仓库安装必须把索引透传给 pal install');
+  assert.ok(hasPair(args, '--host', 'antigravity'), '宿主仍要正确传入');
+  const plain = buildPalArgs('install', { source: 'G:\\packs\\team-conventions', host: 'dsh' });
+  assert.ok(!plain.includes('--index'), '本地来源不应凭空多出 --index');
+});
+
 test('health：实例名 + --json', async () => {
   const { buildPalArgs } = await palApi();
   const args = buildPalArgs('health', { name: 'demo' });

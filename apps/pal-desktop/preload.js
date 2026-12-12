@@ -47,6 +47,7 @@ const pal = {
   hosts: () => call('hosts'),
   packs: () => call('packs'),
   registries: () => call('registries'),
+  registryPacks: (name) => call('registryPacks', name),
   logTail: (name, lines) => call('logTail', name, lines),
 
   /* 目录、文件与扫描 */
@@ -58,6 +59,8 @@ const pal = {
   /* 环境 */
   core: () => call('core'),
   appInfo: () => call('appInfo'),
+  appUpdateStatus: () => call('appUpdateStatus'),
+  appUpdateApply: () => call('appUpdateApply'),
 
   /* 外观（主进程 nativeTheme + 系统强调色；渲染进程据此决定最终主题） */
   uiPrefs: () => call('uiPrefs'),
