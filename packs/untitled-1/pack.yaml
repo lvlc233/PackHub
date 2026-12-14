@@ -1,7 +1,7 @@
 apiVersion: packhub.dev/author/v0
 pack:
   name: lvlc233/untitled-1
-  version: 0.1.2
+  version: 0.1.3
   title: 公众号运营
   visibility: private
 adjust:
@@ -186,3 +186,8 @@ parts:
   - id: chinese-pos-expression-audit
     kind: skill
     from: ./resources/skills/chinese-pos-expression-audit
+    origin: github:ditingdapeng/ThinkingLearning/chinese-pos-expression-audit@344e1265eb8e49525a91340dd59dd67fccfc031c
+  - id: md2wechat
+    kind: skill
+    from: ./resources/skills/md2wechat
+    origin: github:geekjourneyx/md2wechat-skill/skills/md2wechat@f5d29d5b2cd664ab2e08b4b1d7d85ed225215ddf
