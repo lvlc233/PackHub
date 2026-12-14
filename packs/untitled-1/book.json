@@ -47,7 +47,7 @@
       "id": "publish",
       "title": "排版发布",
       "purpose": "把 Markdown 变成可发布稿，并留下发布链接",
-      "next": "用 md2wechat 排版，发布后把链接记到 published/links.md",
+      "next": "把定稿排版成公众号文章，发布后把链接记到 published/links.md",
       "track": "main",
       "evidence": [{ "path": "published/links.md", "minBytes": 20 }]
     },

@@ -187,13 +187,6 @@ parts:
     kind: skill
     from: ./resources/skills/chinese-pos-expression-audit
     origin: github:ditingdapeng/ThinkingLearning/chinese-pos-expression-audit@344e1265eb8e49525a91340dd59dd67fccfc031c
-  - id: md2wechat
-    kind: skill
-    from: ./resources/skills/md2wechat
-    origin: github:geekjourneyx/md2wechat-skill/skills/md2wechat@f5d29d5b2cd664ab2e08b4b1d7d85ed225215ddf
   - id: book
     kind: config
     from: ./book.json
-  - id: tool-deps
-    kind: config
-    from: ./tools.json
