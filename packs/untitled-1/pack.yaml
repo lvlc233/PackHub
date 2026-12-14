@@ -191,3 +191,6 @@ parts:
     kind: skill
     from: ./resources/skills/md2wechat
     origin: github:geekjourneyx/md2wechat-skill/skills/md2wechat@f5d29d5b2cd664ab2e08b4b1d7d85ed225215ddf
+  - id: book
+    kind: config
+    from: ./book.json

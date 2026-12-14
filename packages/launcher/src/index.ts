@@ -33,6 +33,41 @@ export type { RemoveOptions, RemoveResult } from './remove.ts';
 export { rebaselineInstance, updateInstance } from './update.ts';
 export type { UpdateInstanceResult } from './update.ts';
 
+// 任务书：纯逻辑与渲染契约都在这里，harness 插件将来只读 BookView。
+export {
+  BOOK_API_VERSION,
+  BOOK_STATE_API_VERSION,
+  BOOK_PART_NAME,
+  BOOK_STATE_FILE,
+  BOOK_HTML_FILE,
+  advance as advanceBook,
+  bookView,
+  checkEvidence,
+  currentStage,
+  emptyState,
+  findBookFile,
+  parseBook,
+  parseState,
+  readBook,
+  readState,
+  renderHtml,
+  renderText,
+  statePath,
+  writeHtml,
+  writeState,
+} from './book.ts';
+export type {
+  Book,
+  BookEvent,
+  BookEvidence,
+  BookStage,
+  BookState,
+  BookView,
+  EvidenceFailure,
+  AdvanceResult,
+  StageStatus,
+} from './book.ts';
+
 export { cloneInstance, migrateInstance, renameInstance } from './migrate.ts';
 export type { MigrateOptions, MigrateResult } from './migrate.ts';
 

@@ -1,0 +1,63 @@
+{
+  "apiVersion": "packhub.dev/book/v0",
+  "title": "公众号写作",
+  "about": "从选题到发布复盘，把一篇稿子走完；主线跑完以后，下一轮体验建议开新会话。",
+  "stages": [
+    {
+      "id": "topic",
+      "title": "选题",
+      "purpose": "定下写什么、写给谁，后面每一步都按它对齐",
+      "next": "把主题、读者和手上的素材写进 hunt/topic.md",
+      "track": "main",
+      "evidence": [{ "path": "hunt/topic.md", "minBytes": 20 }]
+    },
+    {
+      "id": "framework",
+      "title": "定框架",
+      "purpose": "先把文章骨架和暂定标题定下来，避免写初稿时反复推倒",
+      "next": "让写手 skill 按主题出框架，正文存到 drafts/framework.md",
+      "track": "main",
+      "evidence": [{ "path": "drafts/framework.md", "minBytes": 40 }]
+    },
+    {
+      "id": "draft",
+      "title": "写初稿",
+      "purpose": "把框架变成一篇完整文章，素材和实测记录都对得上",
+      "next": "按框架写完整初稿，存到 drafts/draft.md",
+      "track": "main",
+      "evidence": [{ "path": "drafts/draft.md", "minBytes": 100 }]
+    },
+    {
+      "id": "title",
+      "title": "取标题",
+      "purpose": "标题要有内容支撑，不靠夸大和情绪词硬撑",
+      "next": "让写手 skill 给几个标题方向，连同理由写进 drafts/titles.md",
+      "track": "main",
+      "evidence": [{ "path": "drafts/titles.md", "minBytes": 20 }]
+    },
+    {
+      "id": "cover",
+      "title": "做封面",
+      "purpose": "封面和标题、正文是同一篇稿子的三个面",
+      "next": "用封面 skill 出图，保存到 assets/cover.png",
+      "track": "main",
+      "evidence": [{ "path": "assets/cover.png", "minBytes": 1024 }]
+    },
+    {
+      "id": "publish",
+      "title": "排版发布",
+      "purpose": "把 Markdown 变成可发布稿，并留下发布链接",
+      "next": "用 md2wechat 排版，发布后把链接记到 published/links.md",
+      "track": "main",
+      "evidence": [{ "path": "published/links.md", "minBytes": 20 }]
+    },
+    {
+      "id": "review",
+      "title": "数据复盘",
+      "purpose": "回头看这一轮哪一步值得复用；想做新体验就开新会话，别把旧上下文带进去",
+      "next": "把阅读、转发、留言和下一步想法写进 review/retro.md",
+      "track": "side",
+      "evidence": [{ "path": "review/retro.md", "minBytes": 20 }]
+    }
+  ]
+}

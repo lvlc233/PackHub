@@ -67,6 +67,7 @@ const HELP_GROUPS: { title: string; names: string[] }[] = [
     names: ['adopt', 'list', 'show', 'run', 'start', 'stop', 'restart', 'ps', 'health', 'logs', 'use', 'current', 'remove', 'config'],
   },
   { title: '搬运', names: ['clone', 'migrate', 'export', 'import', 'backup', 'restore'] },
+  { title: '任务书', names: ['book'] },
 ];
 
 /** 一条命令的一行描述；meta 可能是函数 / Promise，按 citty 的规则先求值。 */

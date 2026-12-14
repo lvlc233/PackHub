@@ -8,6 +8,7 @@ import { run } from './commands/run.ts';
 import { backup, clone, exportCmd, importCmd, migrate, restore } from './commands/carry.ts';
 import { config, current, use } from './commands/other.ts';
 import { install, rollback, uninstall, update, verify } from './commands/dir.ts';
+import { book } from './commands/book.ts';
 
 export const main = defineCommand({
   // 版本号只认 package.json 一份，别在这里手写第二份。
@@ -43,5 +44,6 @@ export const main = defineCommand({
     import: importCmd,
     backup,
     restore,
+    book,
   },
 });
