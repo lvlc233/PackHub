@@ -119,12 +119,28 @@ export function parseSkillsAdd(raw: string): SkillsAddSpec | undefined {
   return { owner, repo, skill, branch };
 }
 
-/** 仓库树里找 --skill 指的那个目录：先根，再按路径深度取最浅的一个。 */
+/**
+ * 仓库树里找 --skill 指的那个目录。
+ * 同名目录可能不止一个（如 md2wechat 既是 CLI 源码目录 cmd/md2wechat，
+ * 又是技能目录 skills/md2wechat）。优先选直接含 SKILL.md 的那个，
+ * 再按路径深度取最浅；否则会选中有源码却没 SKILL.md 的目录。
+ */
 export function selectSkillDir(tree: TreeNode[], skill: string): string | undefined {
   const dirs = tree.filter(
     (entry) => entry.type === 'tree' && (entry.path === skill || entry.path.endsWith(`/${skill}`)),
   );
-  dirs.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
+  const withSkillMd = new Set(
+    tree
+      .filter((entry) => entry.type === 'blob' && entry.path.endsWith('/SKILL.md'))
+      .map((entry) => entry.path.slice(0, -'/SKILL.md'.length)),
+  );
+  const rank = (path: string) => (withSkillMd.has(path) ? 0 : 1);
+  dirs.sort(
+    (a, b) =>
+      rank(a.path) - rank(b.path) ||
+      a.path.split('/').length - b.path.split('/').length ||
+      a.path.localeCompare(b.path),
+  );
   return dirs[0]?.path;
 }
 

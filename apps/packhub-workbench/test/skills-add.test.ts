@@ -45,6 +45,19 @@ describe('取回技能目录', () => {
     expect(selectSkillDir(tree, 'chinese-pos-expression-audit')).toBe('chinese-pos-expression-audit');
   });
 
+  it('同名目录里优先含 SKILL.md 的那个（md2wechat：cmd/ 是源码，skills/ 才是技能）', () => {
+    const tree = [
+      { path: 'cmd/md2wechat', type: 'tree' as const },
+      { path: 'cmd/md2wechat/main.go', type: 'blob' as const },
+      { path: 'platforms/openclaw/md2wechat', type: 'tree' as const },
+      { path: 'platforms/openclaw/md2wechat/SKILL.md', type: 'blob' as const },
+      { path: 'skills/md2wechat', type: 'tree' as const },
+      { path: 'skills/md2wechat/SKILL.md', type: 'blob' as const },
+    ];
+    // 两个含 SKILL.md 的候选里，skills/md2wechat 更浅
+    expect(selectSkillDir(tree, 'md2wechat')).toBe('skills/md2wechat');
+  });
+
   it('锁到 commit，只取目标目录的文件，并留下不可变来源', async () => {
     const sha = SHA;
     const tree = [

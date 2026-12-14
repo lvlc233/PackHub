@@ -114,7 +114,7 @@ function packStageGet(token: string): PackStageSession | undefined {
 }
 
 // 压缩包预览会话：解到临时目录后先把候选交给用户勾选，确认或超时才落盘。
-interface ArchiveSession { dir: string; files: string[]; at: number; name: string }
+interface ArchiveSession { dir: string; files: string[]; at: number; name: string; origin?: string }
 const ARCHIVE_SESSIONS = new Map<string, ArchiveSession>();
 interface UpstreamSession { dir: string; files: string[]; at: number; id: string; origin: string; pin: string }
 const UPSTREAM_SESSIONS = new Map<string, UpstreamSession>();
@@ -1827,7 +1827,10 @@ const server = createServer(async (req, res) => {
       const library: LibraryItem[] = [];
       try {
         for (const proposal of picked) {
-          const result = importIntoPackViaLibrary(proposal.source ?? proposal.from, `压缩包：${session.name}`);
+          // skills add 的 session.origin 是可锁定的 GitHub 来源，原样透传让它写进 part.origin；
+          // 普通压缩包没有 origin，保留「压缩包：…」备注（不匹配 lockableOrigin，不会当来源）。
+          const origin = lockableOrigin(session.origin ?? '') ? session.origin! : `压缩包：${session.name}`;
+          const result = importIntoPackViaLibrary(proposal.source ?? proposal.from, origin);
           if (result.ok) {
             applied.push(...result.applied);
             if (result.library) library.push(result.library);
@@ -1881,7 +1884,7 @@ const server = createServer(async (req, res) => {
         return fail(res, 422, 'skills-add-empty', '这条命令指向的内容里没有识别得出资源');
       }
       const token = `arc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      ARCHIVE_SESSIONS.set(token, { dir: staged.dir, files: staged.files, at: Date.now(), name: staged.name });
+      ARCHIVE_SESSIONS.set(token, { dir: staged.dir, files: staged.files, at: Date.now(), name: staged.name, origin: staged.name });
       json(res, 200, {
         ok: true,
         token,
