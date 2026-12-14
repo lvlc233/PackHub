@@ -369,9 +369,9 @@ export async function startCore(options: StartCoreOptions = {}): Promise<PalCore
           while (!controller.signal.aborted) {
             try {
               const stats = await tick();
-              if (stats.restarted > 0 || stats.broken > 0) {
+              if (stats.restarted > 0 || stats.broken > 0 || stats.stopped > 0) {
                 log(
-                  `看护：检查 ${stats.checked} 条，重起 ${stats.restarted}，标 broken ${stats.broken}，跳过 ${stats.skipped}`,
+                  `看护：检查 ${stats.checked} 条，重起 ${stats.restarted}，标 broken ${stats.broken}，关窗收尾 ${stats.stopped}，跳过 ${stats.skipped}`,
                 );
               }
             } catch (err) {

@@ -32,7 +32,7 @@ function record(id: string, status: InstanceRecord['status'] = 'running'): Insta
   return { id, name: id, status } as unknown as InstanceRecord;
 }
 
-const emptyStats: WatchStats = { checked: 0, restarted: 0, broken: 0, skipped: 0 };
+const emptyStats: WatchStats = { checked: 0, restarted: 0, broken: 0, stopped: 0, skipped: 0 };
 
 async function call(core: PalCore, op: string, params: Record<string, unknown> = {}) {
   const res = await fetch(new URL('rpc', core.url), {

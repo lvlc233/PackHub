@@ -15,12 +15,15 @@ import { nowIso } from './time.ts';
  * 对「记录说 running、pid 其实已经死了」的实例：
  *  - restart='on-failure'、还有重起预算、且上次启动的模式是 server → startInstance 重起，
  *    并补写 lastExit.restarts+1；
- *  - 否则 → 写 broken、清掉 pid/port/url。
+ *  - 模式明确是 app / 前台（用户自己开关的窗口、终端）→ 进程消失就是正常关窗，写 stopped
+ *    清运行态，**不算故障**；这类 pid 本来就没人按退出事件看护，只能靠轮询收尾。
+ *  - 其余（server 模式、或不知道上次怎么起的）→ 写 broken、清掉 pid/port/url。
  *
- * 只重起 server 模式：记录里的 `launchMode` 指向 app / 前台模式时，进程死了只标 broken
- * （`watch-exit` 的 reason 记 `not-restartable`），不交给 startInstance——它走 resolveServerMode，
- * 会把窗口 / 终端实例按宿主的第一条 server 模式起成一份新服务。`launchMode` 缺失、宿主没注册、
- * 或宿主没有这条 id 时不知道上次是怎么起的，仍按原来的 server 重起路径走。
+ * 只重起 server 模式：记录里的 `launchMode` 指向 app / 前台模式时，进程死了不交给
+ * startInstance——它走 resolveServerMode，会把窗口 / 终端实例按宿主的第一条 server 模式
+ * 起成一份新服务。这类退出是用户主动关的，落 stopped 而不是 broken（`watch-exit` 的 reason
+ * 记 `app-exited`）。`launchMode` 缺失、宿主没注册、或宿主没有这条 id 时不知道上次是怎么起的，
+ * 仍按原来的 server 重起 / broken 路径走。
  *
  * 重起时 startInstance 报 already-running（别人已经把这份实例起来了）不是失败：按 skipped 返回、
  * 不写记录。那边刚写好的 running 记录会被 broken 盖掉，下一轮还会再起一次。
@@ -35,8 +38,10 @@ export interface WatchStats {
   checked: number;
   /** 成功调用 startInstance 重起的数 */
   restarted: number;
-  /** 写成 broken 的数（预算用完、restart=never、重起失败、非 server 模式死了） */
+  /** 写成 broken 的数（server 预算用完、restart=never、重起失败） */
   broken: number;
+  /** app / 前台模式正常关窗、收尾成 stopped 的数 */
+  stopped: number;
   /** 不需要动或动不了的数（活着、已停、安装中、无 pid、锁被占、已有监督者、已被别人重起等） */
   skipped: number;
 }
@@ -50,7 +55,7 @@ export interface WatchOptions {
   log?: (line: string) => void;
 }
 
-type Outcome = 'restarted' | 'broken' | 'skipped';
+type Outcome = 'restarted' | 'broken' | 'stopped' | 'skipped';
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -60,8 +65,8 @@ function emptyExit(): NonNullable<InstanceRecord['lastExit']> {
   return { code: null, signal: null, at: nowIso(), restarts: 0 };
 }
 
-/** `watch-exit` 的原因：不能再重起、预算用完、本来就不重起。 */
-type WatchExitReason = 'not-restartable' | 'restart-budget-exhausted' | 'restart-never';
+/** `watch-exit` 的原因：正常关窗、预算用完、本来就不重起。 */
+type WatchExitReason = 'app-exited' | 'restart-budget-exhausted' | 'restart-never';
 
 /**
  * `launchMode` 指向的那条模式。缺失、宿主不在注册表里、或宿主没有这条 id 时返回 undefined：
@@ -85,6 +90,30 @@ function restartable(rec: InstanceRecord): boolean {
  * 「死了且不该 / 不能再重起」的唯一出口：写 broken、清运行态三件（pid / port / url）、
  * 追加一条 `watch-exit`。不递增 `lastExit.restarts`——没有真的重起过，预算不算用掉。
  */
+/**
+ * 「进程正常消失」的收尾：写 stopped、清运行态三件（pid / port / url），追加一条 watch-exit。
+ * 用于 app / 前台模式——用户关掉窗口 / 终端就是结束使用，不是实例故障。
+ * lastExit 保留原样：轮询本来就看不到退出码，不要伪造一个。
+ */
+function markStopped(root: string, current: InstanceRecord, restarts: number): void {
+  const next: InstanceRecord = {
+    ...current,
+    status: 'stopped',
+    lastExit: current.lastExit ?? emptyExit(),
+  };
+  delete next.pid;
+  delete next.port;
+  delete next.url;
+  writeInstance(next);
+  appendEvent(root, {
+    event: 'watch-exit',
+    id: current.id,
+    pid: current.pid,
+    restarts,
+    reason: 'app-exited',
+  });
+}
+
 function markBroken(
   root: string,
   current: InstanceRecord,
@@ -138,13 +167,13 @@ async function reapDead(
     const maxRestarts = current.maxRestarts ?? 3;
     if (current.restart === 'on-failure' && restarts < maxRestarts) {
       // app / 前台实例死了不能交给 startInstance：它按 server 模式起，会把窗口或终端实例
-      // 换成一份新的 web 服务。直接标 broken，事件里说清是「不可重起」而不是预算用完。
+      // 换成一份新的 web 服务。这类退出是用户关窗，落 stopped，不消耗重起预算、也不算故障。
       if (!restartable(current)) {
-        markBroken(rec.root, current, restarts, 'not-restartable');
+        markStopped(rec.root, current, restarts);
         log(
-          `看护：${current.name} 上次按 ${current.launchMode ?? '(未记录)'} 模式起的（不是 server），死了不重起，已标 broken`,
+          `看护：${current.name} 上次按 ${current.launchMode ?? '(未记录)'} 模式起的（不是 server），进程已退出，记为已停止`,
         );
-        return 'broken';
+        return 'stopped';
       }
       const id = current.id;
       const oldPid = current.pid;
@@ -195,6 +224,15 @@ async function reapDead(
       return 'restarted';
     }
 
+    // 走到这里有两种：restart=never，或 server 模式的重起预算用完。
+    // app / 前台模式两种都一样——进程消失就是关窗，不是故障。
+    if (!restartable(current)) {
+      markStopped(rec.root, current, restarts);
+      log(
+        `看护：${current.name} 上次按 ${current.launchMode ?? '(未记录)'} 模式起的（不是 server），进程已退出，记为已停止`,
+      );
+      return 'stopped';
+    }
     markBroken(
       rec.root,
       current,
@@ -210,7 +248,7 @@ export async function watchOnce(opts: WatchOptions = {}): Promise<WatchStats> {
   const isAlive = opts.isAlive ?? isPidAlive;
   const start = opts.start ?? ((id: string) => startInstance(id));
   const log = opts.log ?? ((line: string) => console.error(line));
-  const stats: WatchStats = { checked: 0, restarted: 0, broken: 0, skipped: 0 };
+  const stats: WatchStats = { checked: 0, restarted: 0, broken: 0, stopped: 0, skipped: 0 };
 
   for (const rec of scanInstances().records) {
     stats.checked += 1;

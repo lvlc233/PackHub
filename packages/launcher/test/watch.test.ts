@@ -91,7 +91,7 @@ describe('pal watch：headless 看护', () => {
     expect(rec.pid).toBe(4242);
     expect(rec.lastExit?.restarts).toBe(2);
     expect(eventsOf(id).some((event) => event.event === 'watch-restart')).toBe(true);
-    expect(stats).toEqual({ checked: 1, restarted: 1, broken: 0, skipped: 0 });
+    expect(stats).toEqual({ checked: 1, restarted: 1, broken: 0, stopped: 0, skipped: 0 });
   });
 
   it('restarts 已到 max → 写 broken，start 不调用', async () => {
@@ -116,7 +116,7 @@ describe('pal watch：headless 看护', () => {
     expect(rec.url).toBeUndefined();
     expect(rec.lastExit?.restarts).toBe(3);
     expect(eventsOf(id).some((event) => event.event === 'watch-exit')).toBe(true);
-    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 1, skipped: 0 });
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 1, stopped: 0, skipped: 0 });
   });
 
   it("restart='never' 的死 pid → 直接标 broken", async () => {
@@ -137,7 +137,7 @@ describe('pal watch：headless 看护', () => {
     expect(rec.pid).toBeUndefined();
     expect(rec.port).toBeUndefined();
     expect(rec.url).toBeUndefined();
-    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 1, skipped: 0 });
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 1, stopped: 0, skipped: 0 });
   });
 
   it('活着的 running 与 stopped / installing 记录完全不动（内容与 mtime 不变）', async () => {
@@ -163,7 +163,7 @@ describe('pal watch：headless 看护', () => {
       expect(readFileSync(file, 'utf8')).toBe(before[index]!.text);
       expect(statSync(file).mtimeMs).toBe(before[index]!.mtime);
     });
-    expect(stats).toEqual({ checked: 3, restarted: 0, broken: 0, skipped: 3 });
+    expect(stats).toEqual({ checked: 3, restarted: 0, broken: 0, stopped: 0, skipped: 3 });
   });
 
   it('已经被 core 按退出事件看护的 pid，轮询不再碰（一个实例只有一个监督者）', async () => {
@@ -181,7 +181,7 @@ describe('pal watch：headless 看护', () => {
     const stats = await watchOnce({ isAlive: () => false, start });
 
     expect(start).not.toHaveBeenCalled();
-    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, skipped: 1 });
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, stopped: 0, skipped: 1 });
   });
 
   it('正在被 stop 的实例（有停止标记）不重起，也不改记录', async () => {
@@ -204,12 +204,12 @@ describe('pal watch：headless 看护', () => {
 
     expect(start).not.toHaveBeenCalled();
     expect(readRecordFile(id).pid).toBe(43210);
-    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, skipped: 1 });
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, stopped: 0, skipped: 1 });
   });
 });
 
 describe('pal watch：只重起 server 模式', () => {
-  it("launchMode='app' 的死 pid → 不调 start，标 broken，reason=not-restartable，不消耗重起预算", async () => {
+  it("launchMode='app' 的死 pid → 不调 start，记为已停止，reason=app-exited，不消耗重起预算", async () => {
     const id = '20260101000000-4a4a4a4a4a4a';
     writeRecord(id, {
       launchMode: 'app',
@@ -227,11 +227,13 @@ describe('pal watch：只重起 server 模式', () => {
 
     expect(start).not.toHaveBeenCalled();
     const rec = readRecordFile(id);
-    expect(rec.status).toBe('broken');
+    expect(rec.status).toBe('stopped');
     expect(rec.pid).toBeUndefined();
+    expect(rec.port).toBeUndefined();
+    expect(rec.url).toBeUndefined();
     expect(rec.lastExit?.restarts ?? 0).toBe(0);
-    expect(eventsOf(id).find((event) => event.event === 'watch-exit')?.reason).toBe('not-restartable');
-    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 1, skipped: 0 });
+    expect(eventsOf(id).find((event) => event.event === 'watch-exit')?.reason).toBe('app-exited');
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, stopped: 1, skipped: 0 });
   });
 
   it("launchMode='tui'（前台模式）的死 pid 同样不重起", async () => {
@@ -255,10 +257,10 @@ describe('pal watch：只重起 server 模式', () => {
 
     expect(start).not.toHaveBeenCalled();
     const rec = readRecordFile(id);
-    expect(rec.status).toBe('broken');
+    expect(rec.status).toBe('stopped');
     expect(rec.port).toBeUndefined();
-    expect(eventsOf(id).find((event) => event.event === 'watch-exit')?.reason).toBe('not-restartable');
-    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 1, skipped: 0 });
+    expect(eventsOf(id).find((event) => event.event === 'watch-exit')?.reason).toBe('app-exited');
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, stopped: 1, skipped: 0 });
   });
 
   it("launchMode='web'（server）维持原重起行为", async () => {
@@ -287,7 +289,7 @@ describe('pal watch：只重起 server 模式', () => {
     expect(rec.launchMode).toBe('web');
     expect(rec.lastExit?.restarts).toBe(1);
     expect(eventsOf(id).some((event) => event.event === 'watch-restart')).toBe(true);
-    expect(stats).toEqual({ checked: 1, restarted: 1, broken: 0, skipped: 0 });
+    expect(stats).toEqual({ checked: 1, restarted: 1, broken: 0, stopped: 0, skipped: 0 });
   });
 
   it('launchMode 未知（宿主没有这条 id）→ 维持现状，照旧尝试 server 重起', async () => {
@@ -310,7 +312,7 @@ describe('pal watch：只重起 server 模式', () => {
 
     expect(start).toHaveBeenCalledTimes(1);
     expect(readRecordFile(id).status).toBe('running');
-    expect(stats).toEqual({ checked: 1, restarted: 1, broken: 0, skipped: 0 });
+    expect(stats).toEqual({ checked: 1, restarted: 1, broken: 0, stopped: 0, skipped: 0 });
   });
 
   it('重起时 start 抛 already-running（别人已经起了）→ 计 skipped，记录与事件都不改', async () => {
@@ -334,7 +336,7 @@ describe('pal watch：只重起 server 模式', () => {
       log: () => {},
     });
 
-    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, skipped: 1 });
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, stopped: 0, skipped: 1 });
     const rec = readRecordFile(id);
     expect(rec.status).toBe('running');
     expect(rec.pid).toBe(DEAD_PID);
