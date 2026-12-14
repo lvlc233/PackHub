@@ -1,0 +1,11 @@
+apiVersion: packhub.dev/author/v0
+pack:
+  name: lvlc233/untitled-3
+  version: 0.1.0
+  title: 运营风格包-校验
+  visibility: private
+parts:
+  - id: note-6abeb58
+    kind: doc
+    from: ./notes/note-6abeb58.md
+    summary: 终稿的标准化内容检测与替换规则
