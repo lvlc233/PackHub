@@ -140,6 +140,9 @@ importers:
       citty:
         specifier: ^0.1.6
         version: 0.1.6
+      yaml:
+        specifier: ^2.6.1
+        version: 2.9.1
 
   packages/registry:
     dependencies:

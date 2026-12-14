@@ -68,6 +68,26 @@ export type {
   StageStatus,
 } from './book.ts';
 
+// 工具依赖与个人配置：包只声明需要什么，值只写工具原生路径。
+export {
+  TOOL_MANIFEST_NAME,
+  TOOL_STATE_API_VERSION,
+  expandHome,
+  findToolFile,
+  inspectTool,
+  readToolManifest,
+  renderToolStatus,
+  writeConfigValues,
+} from './tool.ts';
+export type {
+  ToolDecl,
+  ToolField,
+  ToolManifest,
+  ToolStatus,
+  FieldStatus,
+  FieldState,
+} from './tool.ts';
+
 export { cloneInstance, migrateInstance, renameInstance } from './migrate.ts';
 export type { MigrateOptions, MigrateResult } from './migrate.ts';
 

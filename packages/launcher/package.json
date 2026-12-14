@@ -10,6 +10,7 @@
   "dependencies": {
     "@packhub/kernel": "workspace:*",
     "@packhub/runtime": "workspace:*",
-    "citty": "^0.1.6"
+    "citty": "^0.1.6",
+    "yaml": "^2.6.1"
   }
 }

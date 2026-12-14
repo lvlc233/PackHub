@@ -9,6 +9,7 @@ import { backup, clone, exportCmd, importCmd, migrate, restore } from './command
 import { config, current, use } from './commands/other.ts';
 import { install, rollback, uninstall, update, verify } from './commands/dir.ts';
 import { book } from './commands/book.ts';
+import { tool } from './commands/tool.ts';
 
 export const main = defineCommand({
   // 版本号只认 package.json 一份，别在这里手写第二份。
@@ -45,5 +46,6 @@ export const main = defineCommand({
     backup,
     restore,
     book,
+    tool,
   },
 });

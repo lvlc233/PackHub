@@ -194,3 +194,6 @@ parts:
   - id: book
     kind: config
     from: ./book.json
+  - id: tool-deps
+    kind: config
+    from: ./tools.json
