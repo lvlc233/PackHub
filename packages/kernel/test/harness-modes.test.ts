@@ -55,7 +55,7 @@ describe('七宿主的启动模式表', () => {
     }
   });
 
-  it('dsh：web 是 server（usesProfile，--profile web 缺省），app 是桌面窗口且只对 attached 开放', () => {
+  it('dsh：web 是 server（usesProfile，--profile web 缺省），app 是桌面窗口且 attached / managed 都能用', () => {
     const web = modeOf('dsh', 'web');
     expect(web).toMatchObject({ kind: 'server', usesProfile: true });
     expect(web.args!({ port: 51_234, root: '/tmp/x' })).toEqual(['--profile', 'web', '--no-open', '--port', '51234']);
@@ -65,12 +65,8 @@ describe('七宿主的启动模式表', () => {
     expect(app.usesProfile).toBeUndefined();
     expect(app.url).toBeUndefined();
     expect(app.app!.env).toBe('PAL_DSH_APP_BIN');
-    expect(app.available!({ attached: true })).toBe(true);
-    const reason = app.available!({ attached: false });
-    expect(typeof reason).toBe('string');
-    expect(reason).toContain('只支持 attached dsh');
-    // managed 的现有文案仍在：不确认 DSH_HOME 就不开放 app
-    expect(reason).toContain('managed 的 app 启动要先确认它能用 DSH_HOME 指到实例');
+    // 不按 attached 收窄：窗口的 home 由 launcher 用 DSH_HOME 指到记录里的实例
+    expect(app.available).toBeUndefined();
   });
 
   it('claude-code：只有 tui（前台 claude，不带参数）', () => {

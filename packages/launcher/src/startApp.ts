@@ -2,7 +2,9 @@
 //
 // app 自己管自己的状态，也不监听端口：PAL 只负责 spawn + 记录 pid（spawnPid），
 // 不等 URL、不进 core 看护。可执行文件由模式声明（`LaunchMode.app`：先看环境变量，再按候选路径），
-// 解析的通用部分在 apps.ts；能不能用（例如 dsh 只对 attached 开放）由 `mode.available` 回答。
+// 解析的通用部分在 apps.ts；能不能用（例如 codex 的 app 只有环境变量一条路）由 `mode.available` 回答。
+// 窗口读哪个 home：spawn 时把宿主的 home 环境变量（dsh 是 DSH_HOME）指到记录里的 home，
+// 所以 attached 与 managed 实例用的是同一套启动方式。
 import { spawn as nodeSpawn } from 'node:child_process';
 import type { LaunchMode } from '@packhub/kernel';
 import { resolveAppBin } from './apps.ts';
@@ -14,6 +16,26 @@ import { appendEvent } from './logs.ts';
 import { isPidAlive } from './process.ts';
 import { spawnPlanFor, type SpawnFn } from './start.ts';
 import { nowIso } from './time.ts';
+
+/**
+ * 不传给桌面 app 的继承变量：
+ *
+ * - `ELECTRON_RUN_AS_NODE` 会让 Electron app 当纯 Node 跑、启动即退出；`NODE_OPTIONS` 里的
+ *   `--require` 垫片也会污染它。桌面 app 要一份干净环境。
+ * - `DSH_*` 的会话事实（profile、profile 目录、会话 id、web 地址、shell 标记）描述的是「PAL 自己
+ *   正在哪个 home 的哪个 profile 里跑」。被拉起的 app 的身份由记录的 home（`homeEnv` 指过去）
+ *   和它自己生成的 profile 决定；带着父进程这一组会让两者对不上——例如从 dsh 的 web 会话里
+ *   `pal start --mode app`，窗口会拿着 `DSH_PROFILE_DIR` 指回父进程的 home。
+ */
+const APP_ENV_DENY: readonly string[] = [
+  'ELECTRON_RUN_AS_NODE',
+  'NODE_OPTIONS',
+  'DSH_PROFILE',
+  'DSH_PROFILE_DIR',
+  'DSH_SESSION_ID',
+  'DSH_WEB_URL',
+  'DSH_SHELL',
+];
 
 export interface AppStartOptions {
   /** 直接指定 app 可执行文件；不写就按模式声明的环境变量 / 候选路径解析。 */
@@ -90,12 +112,10 @@ export function startAppInstance(idOrName: string, opts: AppStartOptions = {}): 
   const plan = spawnPlanFor(bin, []);
   const spawnFn = opts.spawn ?? (nodeSpawn as unknown as SpawnFn);
   const envName = requireAdapter(rec.harness).homeEnv;
-  // 这两个变量是 PAL 自己（Electron / Node 包装环境）用的，不能传给拉起的桌面 app：
-  // ELECTRON_RUN_AS_NODE 会让 Electron app 当纯 Node 跑、启动即退出；NODE_OPTIONS 里的
-  // --require 垫片也会污染 app。桌面 app 要一份干净环境，再叠加宿主 home 变量。
+  // 桌面 app 要一份干净环境：见 APP_ENV_DENY（PAL 自己的 Electron/Node 垫片 + 父进程的 DSH_*
+  // 会话事实），再叠加宿主 home 变量。
   const baseEnv = { ...(opts.spawnEnv ?? process.env) };
-  delete baseEnv.ELECTRON_RUN_AS_NODE;
-  delete baseEnv.NODE_OPTIONS;
+  for (const name of APP_ENV_DENY) delete baseEnv[name];
   const env: NodeJS.ProcessEnv = {
     ...baseEnv,
     ...(envName && rec.home ? { [envName]: rec.home } : {}),

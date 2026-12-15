@@ -80,9 +80,10 @@ pnpm pal install test/fixtures/packs/team-conventions --host dsh --home ~/.dsh
 pnpm pal install test/fixtures/packs/team-conventions --host dsh --home ~/.dsh --profile desktop
 pnpm pal start dsh-lvlc233-team-conventions              # 用 desktop
 pnpm pal start dsh-lvlc233-team-conventions --profile web
-# dsh 桌面 app（Electron 窗口）而不是 web 页面：--mode app；只对 attached dsh（managed 退 2），
+# dsh 桌面 app（Electron 窗口）而不是 web 页面：--mode app；attached 与 managed 都能用
+# （窗口按 DSH_HOME 读记录里的 home，managed 的 profiles/desktop 由 app 第一次启动生成），
 # app 自己管 desktop profile，不接受 --profile / --port / --restart / --dir；
-# 不分配端口、不等 URL、不打开浏览器，记录里只有 pid
+# 不分配端口、不等 URL、不打开浏览器，记录里只有 pid；app 自身单实例，同一时间只有一个窗口
 pnpm pal start dsh-lvlc233-team-conventions --mode app
 # app 可执行文件不在常见安装位置时，用 PAL_DSH_APP_BIN 指过去（下面按 PowerShell 写）
 $env:PAL_DSH_APP_BIN = 'C:\path\to\DeepSeek Harness.exe'

@@ -290,11 +290,11 @@ registerHarness({
       id: 'app',
       label: '桌面窗口（Electron app）',
       kind: 'app',
-      // app 自己管 desktop profile，也认不了 --patch：只 spawn 窗口，不接 MCP 层
-      available: (ctx) =>
-        ctx.attached
-          ? true
-          : '只支持 attached dsh；managed 的 app 启动要先确认它能用 DSH_HOME 指到实例（目前用 --home 的 attached dsh，或先 pal start 起 web）',
+      // 桌面 app 的 home 只认 DSH_HOME：launcher 在 spawn 时把它指到实例的 home 段，
+      // 所以 attached 与 managed 都能起（managed 的 profiles/desktop 由 app 自己第一次启动生成）。
+      // app 自己管 desktop profile，也认不了 --patch：只 spawn 窗口，不接 MCP 层。
+      // 它自己的限制在 app 那边：单实例（Electron userData 锁，与 DSH_HOME 无关），同一时间只有
+      // 一个窗口，第二份 spawn 起来就被已有窗口收走、自己退出。
       app: {
         env: DSH_APP_ENV,
         // home 未用：dsh 的 app 不在实例 home 里，按 Windows 常见安装位置找

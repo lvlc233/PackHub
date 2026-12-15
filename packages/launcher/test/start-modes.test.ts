@@ -131,7 +131,7 @@ function fakeTui(dir: string, name: string, file: string, exitCode: number): str
 }
 
 describe('pal start --list-modes', () => {
-  it('人读：id / kind / 可用性 / 默认；managed 的 app 报不可用原因', () => {
+  it('人读：id / kind / 可用性 / 默认；attached 与 managed 的 dsh 都能用 app', () => {
     const palHome = tmp('pal-modes-list-');
     const base = tmp('pal-modes-list-base-');
     const attached = dshHome(base, ['web', 'desktop']);
@@ -148,13 +148,14 @@ describe('pal start --list-modes', () => {
     expect(attachedOut.out).toContain('桌面窗口（Electron app）');
     expect(attachedOut.out).not.toContain('不可用');
 
-    // managed dsh：app 模式不可用，原因直接打出来
+    // managed dsh：同样两条都能用（窗口的 home 由 DSH_HOME 指到实例）
     const managedHome = tmp('pal-modes-list-managed-');
     const managedBase = tmp('pal-modes-list-managed-base-');
     expect(palIn(managedHome, ['install', packCopy(managedBase), '--host', 'dsh']).status).toBe(0);
     const managedOut = palIn(managedHome, ['start', DSH_NAME, '--list-modes']);
     expect(managedOut.status, managedOut.out).toBe(0);
-    expect(managedOut.out).toContain('不可用：只支持 attached dsh');
+    expect(managedOut.out).toContain('桌面窗口（Electron app）');
+    expect(managedOut.out).not.toContain('不可用');
   });
 
   it('--json：同一份事实的结构，带 default 与 reason', () => {

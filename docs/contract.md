@@ -94,9 +94,11 @@ dsh 的 web 模式 argv 形状固定为 `--profile <名字> [--patch <文件>] -
 |---|---|---|---|
 | `server` | core（等 URL、按 `--restart` 看护） | `pid` / `spawnPid` / `listenPid` / `port` / `url` / `launchMode` / `launchProfile`（模式有 profile 时） | 用系统浏览器打开 `url`（`--no-open` 关） |
 | `foreground` | 当前终端（stdio 继承、退出码透传） | 不写运行记录（进程退出即结束） | 无 |
-| `app` | PAL 只 spawn + 记 pid | `pid` / `spawnPid` / `launchMode`（**没有** `port` / `url` / `listenPid`） | 无（窗口由 app 自己开） |
+| `app` | PAL 只 spawn + 记 pid（spawn 时把宿主 home 环境变量指到记录里的 home） | `pid` / `spawnPid` / `launchMode`（**没有** `port` / `url` / `listenPid`） | 无（窗口由 app 自己开） |
 
 `app` 模式没有 URL：`pal ps` 的 port / url 为空、`pal logs` 没有启动输出、`pal health` 只看进程在不在。`pal restart` 只走 `server` 模式（记录里的 `launchMode` 是 server 时回到那一条，是 app / 前台模式时退回默认 server 模式），不会把 app 重起成网页。
+
+`app` 的 home 走环境变量：spawn 时把宿主的 home 变量（dsh 是 `DSH_HOME`）指到记录里的 home，attached 与 managed 实例用的是同一条启动方式，窗口读的就是这个实例的 home（技能、`AGENTS.md`、profile）。代价在 app 自己的状态上：dsh 的 `profiles/desktop` 由窗口第一次启动时生成、PAL 不写它；窗口认不了 `--patch` 那层 MCP 接线，要 MCP 用 server 模式。父进程的 `DSH_*` 会话事实（`DSH_PROFILE` / `DSH_PROFILE_DIR` / `DSH_SESSION_ID` / `DSH_WEB_URL` / `DSH_SHELL`）与 `ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS` 都不传给窗口。宿主 app 自身是单实例的（dsh 的 Electron 锁在 userData，与 home 无关）：已经开着一个窗口时再 `pal start --mode app`，新进程把焦点交回已有窗口后自己退出，记录里的 pid 随即变成死的——同一时间只开一个窗口，换实例先 `pal stop`。
 
 轮询看护只重起 `server` 模式：记录里的 `launchMode` 指向 `app` / `foreground` 时，进程死了只写 `broken`（清 pid / port / url），并追加 `watch-exit` 事件（`reason: 'not-restartable'`）；`launchMode` 没记或宿主没有这条模式时按 `server` 处理。
 

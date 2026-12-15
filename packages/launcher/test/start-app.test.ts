@@ -193,21 +193,36 @@ describe('app 可执行文件解析（通用）', () => {
 });
 
 describe('app 模式的可用性与启动', () => {
-  it('managed dsh：可用性判断给出原因（沿用既有文案），直接调也退 2', async () => {
+  it('managed dsh 也能起 app：DSH_HOME 指到实例 home，父进程的 DSH_* 会话事实被清掉', async () => {
     const rec = await createInstance({ name: 'app-managed', harness: 'dsh', packDir: FIXTURE });
-    const mode = appMode('dsh');
-    const reason = mode.available!({ attached: false });
-    expect(typeof reason).toBe('string');
-    expect(reason).toContain('managed 的 app 启动要先确认它能用 DSH_HOME 指到实例');
+    const app = join(tmp, 'bin', DSH_APP_NAME);
+    const seen: Seen = {};
+    const started = startAppInstance(rec.id, {
+      appBin: app,
+      spawn: fakeSpawn(seen, 4646),
+      isAlive: () => false,
+      // 模拟「PAL 自己就在 dsh 的 web 会话里跑」：这一组描述的是父进程的 home / profile，不能带进窗口
+      spawnEnv: {
+        DSH_PROFILE: 'web',
+        DSH_PROFILE_DIR: join(tmp, 'parent', 'profiles', 'web'),
+        DSH_SESSION_ID: 'session-parent',
+        DSH_WEB_URL: 'http://127.0.0.1:1',
+        DSH_SHELL: '1',
+        KEEP_ME: 'ok',
+      },
+    });
 
-    let caught: unknown;
-    try {
-      startAppInstance(rec.id, { appBin: join(tmp, 'x', DSH_APP_NAME), isAlive: () => false });
-    } catch (err) {
-      caught = err;
+    expect(seen.file).toBe(app);
+    const env = seen.options!.env as NodeJS.ProcessEnv;
+    expect(env.DSH_HOME).toBe(rec.home);
+    for (const name of ['DSH_PROFILE', 'DSH_PROFILE_DIR', 'DSH_SESSION_ID', 'DSH_WEB_URL', 'DSH_SHELL']) {
+      expect(env[name], `${name} 不该传给窗口`).toBeUndefined();
     }
-    expect(codeOf(caught)?.code).toBe('invalid-input');
-    expect(codeOf(caught)?.message).toContain('app 模式不可用');
+    expect(env.KEEP_ME).toBe('ok');
+    expect(started.status).toBe('running');
+    expect(started.pid).toBe(4646);
+    expect(started.launchMode).toBe('app');
+    expect(requireInstance(rec.id).launchMode).toBe('app');
   });
 
   it('成功启动：pid=spawnPid、status/startedAt/launchMode 落盘，没有 port/url/listenPid', async () => {
@@ -497,17 +512,39 @@ describe('pal start --mode app（CLI）', () => {
   );
 
   it(
-    'managed dsh / 非 dsh / 与 --profile 同给：都退 2，不 spawn；旧 --app 退 2 并提示 --mode app',
+    'managed dsh：也能起窗口（DSH_HOME 指到实例 home），pid 落盘后可 stop',
     () => {
-      // managed dsh
-      const managedHome = tmpDir('pal-app-cli-managed-');
-      const managedBase = tmpDir('pal-app-cli-managed-base-');
-      expect(palIn(managedHome, ['install', packCopy(managedBase), '--host', 'dsh']).status).toBe(0);
-      const managed = palIn(managedHome, ['start', NAME, '--mode', 'app']);
-      expect(managed.status, managed.out).toBe(2);
-      expect(managed.out).toContain('app 模式不可用');
-      expect(managed.out).toContain('managed 的 app 启动要先确认它能用 DSH_HOME 指到实例');
+      const palHome = tmpDir('pal-app-cli-managed-');
+      const base = tmpDir('pal-app-cli-managed-base-');
+      expect(palIn(palHome, ['install', packCopy(base), '--host', 'dsh']).status).toBe(0);
+      const app = fakeApp(join(base, 'app'));
 
+      const started = palIn(palHome, ['start', NAME, '--mode', 'app'], { PAL_DSH_APP_BIN: app });
+      try {
+        expect(started.status, started.out).toBe(0);
+        expect(started.out).toContain('app running');
+        expect(started.out).not.toContain('http://');
+        const record = showJson(palHome, NAME);
+        expect(record.status).toBe('running');
+        expect(record.launchMode).toBe('app');
+        expect(record.port).toBeUndefined();
+        expect(record.url).toBeUndefined();
+        CLEANUP.push(record.pid!);
+        expect(isPidAlive(record.pid!)).toBe(true);
+
+        const stopped = palIn(palHome, ['stop', NAME]);
+        expect(stopped.status, stopped.out).toBe(0);
+        expect(showJson(palHome, NAME).status).toBe('stopped');
+      } finally {
+        palIn(palHome, ['stop', NAME]);
+      }
+    },
+    120_000,
+  );
+
+  it(
+    '非 dsh / 与 --profile 同给：都退 2，不 spawn；旧 --app 退 2 并提示 --mode app',
+    () => {
       // 非 dsh：没有 app 模式
       const otherHome = tmpDir('pal-app-cli-other-');
       const otherBase = tmpDir('pal-app-cli-other-base-');
