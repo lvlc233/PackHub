@@ -7,6 +7,8 @@
 const S = {
   pack: null, nodes: [], remotes: [], parts: [], edits: [], adjust: {}, built: null,
   preview: { content: '', files: [] }, issues: [], authorNotes: '', peek: '',
+  // 任务书：服务端读好的书部件（kind: book）；编辑草稿留在浏览器，保存走 /api/book/save。
+  books: [], bookPart: '', bookEdit: false, bookDraft: null, bookErrors: {}, bookError: '', bookShowErrors: false, bookPackKey: '',
   open: null,    // {type:'part'|'plain', id?, path?}
   text: '', origin: '', draft: null, tab: 'edit', originOpen: false, saveError: '', lastFile: null,
   dirty: false,
@@ -1409,6 +1411,324 @@ function agentBodyHtml() {
   return `<pre class="pw-agent-pre">${esc(data.content || '还没有可预览的说明块。')}</pre>`;
 }
 
+/* ---------- 任务书 ---------- */
+// 作者面表单只编辑这个形状；校验口径与 kernel 的 parseBook 对齐（id 规则、重复 id、minBytes）。
+function bookEntries() { return S.books || []; }
+function bookEntry(id) {
+  const key = id === undefined ? S.bookPart : id;
+  return bookEntries().find((item) => item.id === key) || null;
+}
+function bookStageDraft(stage) {
+  return {
+    id: stage.id || '',
+    title: stage.title || '',
+    purpose: stage.purpose || '',
+    next: stage.next || '',
+    track: stage.track || '',
+    evidence: (stage.evidence || []).map((ev) => ({
+      path: ev.path || '',
+      minBytes: ev.minBytes === undefined ? '' : String(ev.minBytes),
+      contains: (ev.contains || []).join(', '),
+    })),
+  };
+}
+function ensureBookDraft() {
+  if (!S.bookEdit) return null;
+  const entry = bookEntry();
+  if (!entry || !entry.book) { S.bookDraft = null; return null; }
+  // 没改动的草稿每次从 S.books 重新取，保存或外部改文件后表单立刻是盘上的内容。
+  if (S.bookDraft && S.bookDraft.partId === entry.id && S.bookDraft.dirty) return S.bookDraft;
+  S.bookDraft = {
+    partId: entry.id,
+    from: entry.from,
+    path: entry.path,
+    title: entry.book.title || '',
+    about: entry.book.about || '',
+    stages: (entry.book.stages || []).map(bookStageDraft),
+    dirty: false,
+  };
+  return S.bookDraft;
+}
+function validateBookDraft(draft) {
+  const errors = {};
+  const seen = new Map();
+  (draft.stages || []).forEach((stage, i) => {
+    const id = String(stage.id || '').trim();
+    if (!id) errors[`stage.${i}.id`] = '填步骤 id';
+    else if (!/^[a-z][a-z0-9-]*$/.test(id)) errors[`stage.${i}.id`] = `id 不合法：${id}（小写字母开头，只含小写字母、数字、减号）`;
+    else if (seen.has(id)) errors[`stage.${i}.id`] = `id 重复：${id}（与第 ${seen.get(id) + 1} 步重复）`;
+    else seen.set(id, i);
+    (stage.evidence || []).forEach((ev, j) => {
+      const path = String(ev.path || '').trim();
+      const rawBytes = String(ev.minBytes === undefined || ev.minBytes === null ? '' : ev.minBytes).trim();
+      if (!path) errors[`ev.${i}.${j}`] = '填产物路径';
+      else if (rawBytes !== '' && (!Number.isFinite(Number(rawBytes)) || Number(rawBytes) < 0)) {
+        errors[`ev.${i}.${j}`] = 'minBytes 要是一个非负数';
+      }
+    });
+  });
+  return errors;
+}
+function bookPayload(draft) {
+  const out = { apiVersion: 'packhub.dev/book/v0' };
+  const title = String(draft.title || '').trim();
+  const about = String(draft.about || '').trim();
+  if (title) out.title = title;
+  if (about) out.about = about;
+  out.stages = (draft.stages || []).map((stage) => {
+    const item = { id: String(stage.id || '').trim() };
+    const titleText = String(stage.title || '').trim();
+    const purpose = String(stage.purpose || '').trim();
+    const next = String(stage.next || '').trim();
+    const track = String(stage.track || '').trim();
+    if (titleText) item.title = titleText;
+    if (purpose) item.purpose = purpose;
+    if (next) item.next = next;
+    if (track) item.track = track;
+    const evidence = (stage.evidence || []).map((ev) => {
+      const row = { path: String(ev.path || '').trim() };
+      const rawBytes = String(ev.minBytes === undefined || ev.minBytes === null ? '' : ev.minBytes).trim();
+      if (rawBytes !== '') row.minBytes = Number(rawBytes);
+      const contains = String(ev.contains || '').split(/[,，\n]/).map((word) => word.trim()).filter(Boolean);
+      if (contains.length) row.contains = contains;
+      return row;
+    });
+    if (evidence.length) item.evidence = evidence;
+    return item;
+  });
+  return out;
+}
+function mapBookServerErrors(message, draft) {
+  const errors = {};
+  const dup = /stage id 重复：(\S+)/.exec(message);
+  if (dup) {
+    const id = dup[1];
+    const hits = (draft.stages || []).map((stage, i) => ({ id: String(stage.id || '').trim(), i })).filter((item) => item.id === id);
+    if (hits.length > 0) errors[`stage.${hits[hits.length - 1].i}.id`] = `id 重复：${id}`;
+    return errors;
+  }
+  const bad = /stage id 不合法：([^\s（]+)/.exec(message);
+  if (bad) {
+    const idx = (draft.stages || []).findIndex((stage) => String(stage.id || '').trim() === bad[1]);
+    if (idx >= 0) errors[`stage.${idx}.id`] = `id 不合法：${bad[1]}`;
+  }
+  return errors;
+}
+function renderBookErrorDom() {
+  if (!S.bookDraft) return;
+  const errors = S.bookShowErrors ? validateBookDraft(S.bookDraft) : {};
+  S.bookErrors = errors;
+  S.bookError = Object.values(errors)[0] || '';
+  for (const el of document.querySelectorAll('[data-bk-err]')) {
+    const message = errors[el.dataset.bkErr] || '';
+    el.textContent = message;
+    el.hidden = !message;
+  }
+  const banner = document.querySelector('#book-error');
+  if (banner) {
+    banner.textContent = S.bookError ? `先修好这些再保存：${S.bookError}` : '';
+    banner.hidden = !S.bookError;
+  }
+}
+function bookPreviewHtml(draft) {
+  if (!draft) return '';
+  const stages = draft.stages || [];
+  const title = String(draft.title || '').trim() || '未命名任务书';
+  const about = String(draft.about || '').trim();
+  if (!stages.length) {
+    return `<div class="bk-pv-empty"><strong>${esc(title)}</strong><p>还没有步骤。添加第一步，读者才会看到从哪里开始。</p></div>`;
+  }
+  const head = `<header class="bk-pv-head">
+    <div class="bk-pv-eyebrow">读者 / agent 看到的进度页</div>
+    <h3 class="bk-pv-title">${esc(title)}</h3>
+    ${about ? `<p class="bk-pv-about">${esc(about)}</p>` : ''}
+    <div class="bk-pv-progress">
+      <span class="bk-pv-count">当前第 1 步 / 共 ${stages.length} 步</span>
+      <span class="bk-pv-bar"><i style="width:${(100 / stages.length).toFixed(1)}%"></i></span>
+    </div>
+  </header>`;
+  const cards = stages.map((stage, i) => {
+    const current = i === 0;
+    const status = current ? 'current' : 'todo';
+    const id = String(stage.id || '').trim();
+    const stageTitle = String(stage.title || '').trim() || id || `第 ${i + 1} 步`;
+    const track = String(stage.track || '').trim();
+    const purpose = String(stage.purpose || '').trim();
+    const next = String(stage.next || '').trim();
+    const evidence = (stage.evidence || []).filter((ev) => String(ev.path || '').trim());
+    const evHtml = evidence.map((ev) => {
+      const bits = [];
+      const rawBytes = String(ev.minBytes === undefined || ev.minBytes === null ? '' : ev.minBytes).trim();
+      if (rawBytes !== '' && Number.isFinite(Number(rawBytes)) && Number(rawBytes) > 1) bits.push(`至少 ${Number(rawBytes)} 字节`);
+      const contains = String(ev.contains || '').split(/[,，\n]/).map((word) => word.trim()).filter(Boolean);
+      if (contains.length) bits.push(`包含 ${contains.join('、')}`);
+      return `<div class="bk-pv-ev"><code>${esc(String(ev.path).trim())}</code>${bits.length ? `<span>· ${esc(bits.join(' · '))}</span>` : ''}</div>`;
+    }).join('');
+    const finish = evidence.length
+      ? `<div class="bk-pv-finish">产物齐了：<code>pal book advance ${esc(id || 'step')}</code></div>`
+      : `<div class="bk-pv-finish">这一步没有可核实的产物，完成靠人工确认：<code>pal book confirm ${esc(id || 'step')}</code></div>`;
+    return `<article class="bk-pv-stage is-${status}">
+      <div class="bk-pv-stage-head"><span class="bk-pv-mark" aria-hidden="true">${current ? '▶' : '·'}</span><strong>${esc(stageTitle)}</strong><span class="bk-pv-badge">${current ? '当前' : '未开始'}</span>${track ? `<span class="bk-pv-track">${esc(track)}</span>` : ''}</div>
+      ${purpose ? `<p class="bk-pv-purpose">${esc(purpose)}</p>` : '<p class="bk-pv-purpose is-empty">还没写目的</p>'}
+      ${next ? `<div class="bk-pv-next"><span>下一步</span>${esc(next)}</div>` : ''}
+      ${evidence.length ? `<div class="bk-pv-evs"><div class="bk-pv-evs-head">证据</div>${evHtml}</div>` : '<div class="bk-pv-noev">没有证据 · 人工确认</div>'}
+      ${finish}
+    </article>`;
+  }).join('');
+  return head + `<div class="bk-pv-stages">${cards}</div>`;
+}
+function renderBookPreview() {
+  const host = document.querySelector('#book-preview');
+  if (!host || !S.bookDraft) return;
+  host.innerHTML = bookPreviewHtml(S.bookDraft);
+}
+function bookErrHtml(key) {
+  const message = S.bookShowErrors ? (S.bookErrors[key] || '') : '';
+  return `<div class="bk-err" data-bk-err="${esc(key)}" ${message ? '' : 'hidden'}>${esc(message)}</div>`;
+}
+function bookFormHtml(draft) {
+  const stages = draft.stages || [];
+  const stageHtml = stages.map((stage, i) => {
+    const evidence = stage.evidence || [];
+    const evHtml = evidence.map((ev, j) => `<div class="bk-ev">
+        <div class="bk-ev-grid">
+          <label class="bk-field bk-ev-path"><span>产物路径（相对安装根）</span><input class="input" data-bk-stage="${i}" data-bk-ev="${j}" data-bk-evfield="path" value="${esc(ev.path)}" placeholder="output/result.md" spellcheck="false" /></label>
+          <label class="bk-field bk-ev-bytes"><span>至少字节 minBytes</span><input class="input" type="number" min="0" step="1" data-bk-stage="${i}" data-bk-ev="${j}" data-bk-evfield="minBytes" value="${esc(ev.minBytes)}" placeholder="1" /></label>
+          <label class="bk-field bk-ev-kw"><span>包含关键字（逗号分隔）</span><input class="input" data-bk-stage="${i}" data-bk-ev="${j}" data-bk-evfield="contains" value="${esc(ev.contains)}" placeholder="交付, 完成" /></label>
+          <button class="btn btn-ghost btn-small bk-ev-del" type="button" data-book-remove-ev="${i}:${j}" title="删掉这条证据">删除</button>
+        </div>
+        ${bookErrHtml(`ev.${i}.${j}`)}
+      </div>`).join('');
+    return `<div class="bk-stage" data-bk-stage-card="${i}">
+      <div class="bk-stage-head">
+        <span class="bk-stepno">${i + 1}</span>
+        <strong>${esc(String(stage.title || '').trim() || String(stage.id || '').trim() || `第 ${i + 1} 步`)}</strong>
+        <div class="bk-stage-actions">
+          <button class="btn btn-ghost btn-small" type="button" data-book-move="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>上移</button>
+          <button class="btn btn-ghost btn-small" type="button" data-book-move="${i}" data-dir="1" ${i === stages.length - 1 ? 'disabled' : ''}>下移</button>
+          <button class="btn btn-ghost btn-small" type="button" data-book-remove-stage="${i}">删除</button>
+        </div>
+      </div>
+      <div class="bk-grid2">
+        <label class="bk-field"><span>步骤 id <em>小写字母开头，只含小写字母、数字、减号</em></span><input class="input" data-bk-stage="${i}" data-bk-field="id" value="${esc(stage.id)}" placeholder="try-it" spellcheck="false" /></label>
+        <label class="bk-field"><span>标题</span><input class="input" data-bk-stage="${i}" data-bk-field="title" value="${esc(stage.title)}" placeholder="用它完成一件真实的事" /></label>
+      </div>
+      ${bookErrHtml(`stage.${i}.id`)}
+      <label class="bk-field"><span>目的 <em>走到这一步是为了什么</em></span><textarea class="input bk-area" rows="2" data-bk-stage="${i}" data-bk-field="purpose" placeholder="给读者看：这一步要拿到什么">${esc(stage.purpose)}</textarea></label>
+      <label class="bk-field"><span>下一步 <em>具体怎么做</em></span><textarea class="input bk-area" rows="2" data-bk-stage="${i}" data-bk-field="next" placeholder="给读者和 agent 的提示">${esc(stage.next)}</textarea></label>
+      <label class="bk-field bk-track"><span>分组 track <em>可选，只做展示分组</em></span><input class="input" data-bk-stage="${i}" data-bk-field="track" value="${esc(stage.track)}" placeholder="main / side" /></label>
+      <div class="bk-evidence">
+        <div class="bk-evidence-head"><strong>证据</strong><span class="pw-muted">${evidence.length ? '产物满足条件，就能用 pal book advance 完成这一步' : '没有证据：这一步完成靠人工确认（pal book confirm）'}</span></div>
+        ${evHtml}
+        <button class="btn btn-ghost btn-small" type="button" data-book-add-ev="${i}">添加证据</button>
+      </div>
+    </div>`;
+  }).join('');
+  return `<form class="bk-form" novalidate>
+    <div class="bk-form-lead">
+      <label class="bk-field"><span>标题</span><input class="input" data-bk="title" value="${esc(draft.title)}" placeholder="例如：第一次上手" /></label>
+      <label class="bk-field"><span>一句话说明</span><textarea class="input bk-area" rows="2" data-bk="about" placeholder="这份任务书带读者走完什么">${esc(draft.about)}</textarea></label>
+    </div>
+    <div class="bk-stages-head"><strong>步骤</strong><span class="pw-muted">${stages.length} 步 · 按顺序推进</span></div>
+    <div class="bk-stages">${stageHtml}</div>
+    <div class="bk-form-foot">
+      <button class="btn btn-ghost btn-small" type="button" data-book-add-stage>添加步骤</button>
+      <span class="pw-muted">保存到 <code>${esc(draft.path)}</code> · <span id="book-dirty" class="${draft.dirty ? 'is-dirty' : ''}">${draft.dirty ? '有改动未保存' : '已保存'}</span></span>
+    </div>
+  </form>`;
+}
+function bookCollapsedHtml(entry) {
+  const book = entry.book;
+  const stages = (entry.view && entry.view.stages) || (book.stages || []).map((stage, i) => ({ ...stage, status: i === 0 ? 'current' : 'todo' }));
+  const total = stages.length;
+  const current = stages.find((stage) => stage.status === 'current');
+  const badges = { done: '已完成', current: '当前', todo: '未开始' };
+  return `<div class="bk-summary">
+    <div class="bk-summary-main">
+      <strong class="bk-summary-title">${esc(book.title || entry.id)}</strong>
+      ${book.about ? `<p class="bk-summary-about">${esc(book.about)}</p>` : '<p class="bk-summary-about is-empty">还没有一句话说明</p>'}
+      <div class="bk-summary-meta">${total} 步${current ? ` · 从「${esc(current.title || current.id)}」开始` : ''} · <code>${esc(entry.path)}</code></div>
+    </div>
+    ${total
+      ? `<ol class="bk-mini">${stages.map((stage, i) => `<li class="bk-mini-item is-${stage.status}"><span class="bk-mini-no">${i + 1}</span><span class="bk-mini-title">${esc(stage.title || stage.id)}</span><span class="bk-mini-badge">${badges[stage.status] || '未开始'}</span></li>`).join('')}</ol>`
+      : '<div class="bk-summary-empty">还没有步骤，点「编辑任务书」加第一步。</div>'}
+  </div>`;
+}
+function bookTabsHtml(books, activeId) {
+  if (books.length < 2) return '';
+  return `<div class="bk-tabs">${books.map((item) => `<button type="button" class="bk-tab${item.id === activeId ? ' is-on' : ''}" data-book-pick="${esc(item.id)}">${esc((item.book && item.book.title) || item.id)}</button>`).join('')}</div>`;
+}
+function bookSectionHtml() {
+  const books = bookEntries();
+  if (!books.length) {
+    return `<section class="pw-panel pw-book" id="pw-book">
+      <div class="pw-panel-head"><h2>任务书</h2><span class="pw-muted">随包走的步骤清单 · 装好后用 pal book 看进度</span></div>
+      <div class="bk-empty">
+        <div><strong>这个包还没有任务书</strong><p>把「先做什么、做到什么程度算完成」写成步骤。读者装好后用 <code>pal book</code> 看进度、按证据推进。</p></div>
+        <button class="btn btn-primary btn-small" type="button" data-book-init>添加任务书</button>
+      </div>
+    </section>`;
+  }
+  if (!S.bookPart || !books.some((item) => item.id === S.bookPart)) S.bookPart = books[0].id;
+  const active = bookEntry();
+  if (!active) return '';
+  const draft = S.bookEdit ? ensureBookDraft() : null;
+  const actions = S.bookEdit
+    ? `<button class="btn btn-ghost btn-small" type="button" data-book-open>打开 JSON</button><button class="btn btn-ghost btn-small" type="button" data-book-edit>收起</button><button class="btn btn-primary btn-small" type="button" data-book-save ${S.busy ? 'disabled' : ''}>保存任务书</button>`
+    : '<button class="btn btn-ghost btn-small" type="button" data-book-edit>编辑任务书</button>';
+  let body;
+  if (S.bookEdit) {
+    if (!active.book) {
+      body = `<div class="bk-broken"><strong>这本书读不出来</strong><p>${esc(active.error || '任务书文件缺失')}</p><div class="bk-inline-actions"><button class="btn btn-ghost btn-small" type="button" data-book-open>打开 JSON</button></div></div>`;
+    } else if (!draft) {
+      body = '<div class="pw-empty">正在读取任务书…</div>';
+    } else {
+      const message = S.bookShowErrors ? S.bookError : '';
+      body = `<div id="book-error" class="bk-banner" role="alert" ${message ? '' : 'hidden'}>${message ? `先修好这些再保存：${esc(message)}` : ''}</div>
+        <div class="bk-edit">
+          ${bookFormHtml(draft)}
+          <aside class="bk-preview-wrap">
+            <div class="bk-preview-head"><strong>预览</strong><span class="pw-muted">保存前就能看到读者看到的进度页</span></div>
+            <div id="book-preview" class="bk-preview">${bookPreviewHtml(draft)}</div>
+          </aside>
+        </div>`;
+    }
+  } else if (active.book) {
+    body = bookCollapsedHtml(active);
+  } else {
+    body = `<div class="bk-broken"><strong>这本书读不出来</strong><p>${esc(active.error || '任务书文件缺失')}</p><div class="bk-inline-actions"><button class="btn btn-ghost btn-small" type="button" data-book-open>打开 JSON</button></div></div>`;
+  }
+  return `<section class="pw-panel pw-book" id="pw-book">
+    <div class="pw-panel-head"><h2>任务书</h2><span class="pw-muted">随包走的步骤清单 · 装好后用 pal book 看进度</span><div class="bk-head-actions">${actions}</div></div>
+    ${bookTabsHtml(books, active.id)}
+    ${body}
+  </section>`;
+}
+function applyBookInput(target) {
+  if (!target || !target.dataset) return false;
+  const draft = S.bookDraft;
+  if (!draft) return false;
+  const ds = target.dataset;
+  if (ds.bk === 'title') draft.title = target.value;
+  else if (ds.bk === 'about') draft.about = target.value;
+  else if (ds.bkStage !== undefined && ds.bkField) {
+    const stage = draft.stages[Number(ds.bkStage)];
+    if (!stage || !(ds.bkField in stage)) return false;
+    stage[ds.bkField] = target.value;
+  } else if (ds.bkStage !== undefined && ds.bkEv !== undefined && ds.bkEvfield) {
+    const stage = draft.stages[Number(ds.bkStage)];
+    const ev = stage && stage.evidence[Number(ds.bkEv)];
+    if (!ev || !(ds.bkEvfield in ev)) return false;
+    ev[ds.bkEvfield] = target.value;
+  } else return false;
+  draft.dirty = true;
+  const dirty = document.querySelector('#book-dirty');
+  if (dirty) { dirty.textContent = '有改动未保存'; dirty.classList.add('is-dirty'); }
+  if (S.bookShowErrors) renderBookErrorDom();
+  renderBookPreview();
+  return true;
+}
+
 function packSimpleView() {
   const state = S.dirty ? '有改动未构建' : (S.built ? `v${S.built.version} 已构建` : '未构建');
   const excluded = adjustExcluded();
@@ -1455,6 +1775,7 @@ function packSimpleView() {
     ${S.busy ? `<div class="pw-busy" role="status" aria-live="polite">正在${esc(S.busy.label)}… <span class="pw-muted" data-busy-elapsed>0s</span></div>` : ''}
     ${S.runway ? `<div class="pw-result"><strong>${esc(S.runway.title)}</strong>${S.runway.lines.map((line) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
     ${S.issues.length ? `<div class="pw-result is-error">${S.issues.map((issue) => `<div>${esc(issue.message || issue.code)}</div>`).join('')}<button class="pw-link" type="button" data-open-manifest>打开 pack.yaml</button></div>` : ''}
+    ${bookSectionHtml()}
     <div class="pw-grid">
       <main class="pw-main">
         <section class="pw-panel">
@@ -1755,6 +2076,18 @@ async function refresh(notice) {
     return;
   }
   S.pack = data.pack;
+  const bookPackKey = `${data.pack.dir || ''}\u0000${data.pack.name || ''}`;
+  if (S.bookPackKey !== bookPackKey) {
+    S.bookPackKey = bookPackKey;
+    S.bookEdit = false;
+    S.bookDraft = null;
+    S.bookPart = '';
+    S.bookErrors = {};
+    S.bookError = '';
+    S.bookShowErrors = false;
+  }
+  S.books = data.books || [];
+  if (!S.bookPart || !S.books.some((book) => book.id === S.bookPart)) S.bookPart = S.books[0]?.id || '';
   S.nodes = data.nodes || [];
   S.remotes = data.remotes || [];
   S.parts = data.parts || [];
@@ -2718,6 +3051,162 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
   const openPatch = event.target.closest('[data-open-patch]');
   if (openPatch) { await openPartFile(openPatch.dataset.openPatch, openPatch.dataset.openPatchFile || ''); return; }
   if (event.target.closest('[data-open-manifest]')) { await openPlain('pack.yaml'); return; }
+  if (event.target.closest('[data-book-init]')) {
+    const btn = event.target.closest('[data-book-init]');
+    await runAction(btn, '添加任务书', async () => {
+      const { data } = await api('/api/book/init', { method: 'POST', body: '{}' });
+      if (!data.ok) { toast(data.issues?.[0]?.message || '添加任务书失败', true); return; }
+      S.bookPart = data.id || 'book';
+      S.bookEdit = true;
+      S.bookDraft = null;
+      S.bookErrors = {};
+      S.bookError = '';
+      S.bookShowErrors = false;
+      await refresh(data.created ? '已添加任务书，按模板写了 3 个示例步骤' : '已把任务书部件加进包里');
+    });
+    return;
+  }
+  const bookPick = event.target.closest('[data-book-pick]');
+  if (bookPick) {
+    const id = bookPick.dataset.bookPick;
+    if (id && id !== S.bookPart) {
+      if (S.bookDraft && S.bookDraft.dirty && !window.confirm('当前任务书有改动没保存，切换会丢掉这些改动。继续？')) return;
+      S.bookPart = id;
+      S.bookDraft = null;
+      S.bookErrors = {};
+      S.bookError = '';
+      S.bookShowErrors = false;
+      renderCanvas();
+    }
+    return;
+  }
+  if (event.target.closest('[data-book-edit]')) {
+    if (S.bookEdit) {
+      if (S.bookDraft && S.bookDraft.dirty && !window.confirm('任务书有改动没保存，收起会丢掉这些改动。继续？')) return;
+      S.bookEdit = false;
+      S.bookDraft = null;
+      S.bookErrors = {};
+      S.bookError = '';
+      S.bookShowErrors = false;
+    } else {
+      S.bookEdit = true;
+      S.bookDraft = null;
+      S.bookErrors = {};
+      S.bookError = '';
+      S.bookShowErrors = false;
+      ensureBookDraft();
+    }
+    renderCanvas();
+    return;
+  }
+  const bookOpen = event.target.closest('[data-book-open]');
+  if (bookOpen) {
+    const entry = bookEntry();
+    if (!entry || !entry.path) { toast('这本书没有包内文件', true); return; }
+    if (S.bookDraft && S.bookDraft.dirty) { toast('先保存任务书，再打开 JSON 文件', true); return; }
+    await openPlain(entry.path);
+    return;
+  }
+  const bookSave = event.target.closest('[data-book-save]');
+  if (bookSave) {
+    const draft = ensureBookDraft();
+    if (!draft) return;
+    S.bookShowErrors = true;
+    S.bookErrors = validateBookDraft(draft);
+    S.bookError = Object.values(S.bookErrors)[0] || '';
+    if (S.bookError) {
+      renderCanvas();
+      toast(`任务书还有问题：${S.bookError}`, true);
+      return;
+    }
+    const payload = bookPayload(draft);
+    await runAction(bookSave, '保存任务书', async () => {
+      const { data } = await api('/api/book/save', { method: 'POST', body: JSON.stringify({ id: draft.partId, book: payload }) });
+      if (!data.ok) {
+        const message = data.issues?.[0]?.message || '保存失败';
+        S.bookShowErrors = true;
+        S.bookErrors = mapBookServerErrors(message, draft);
+        S.bookError = message;
+        renderCanvas();
+        toast(message, true);
+        return;
+      }
+      draft.dirty = false;
+      await refresh('任务书已保存');
+    });
+    return;
+  }
+  const bookAddStage = event.target.closest('[data-book-add-stage]');
+  if (bookAddStage) {
+    const draft = ensureBookDraft();
+    if (!draft) return;
+    const used = new Set(draft.stages.map((stage) => String(stage.id || '').trim()));
+    let n = draft.stages.length + 1;
+    while (used.has(`step-${n}`)) n += 1;
+    draft.stages.push({ id: `step-${n}`, title: '', purpose: '', next: '', track: '', evidence: [] });
+    draft.dirty = true;
+    if (S.bookShowErrors) { S.bookErrors = validateBookDraft(draft); S.bookError = Object.values(S.bookErrors)[0] || ''; }
+    renderCanvas();
+    requestAnimationFrame(() => {
+      document.querySelector(`[data-bk-stage-card="${draft.stages.length - 1}"] [data-bk-field="title"]`)?.focus();
+    });
+    return;
+  }
+  const bookRemoveStage = event.target.closest('[data-book-remove-stage]');
+  if (bookRemoveStage) {
+    const draft = ensureBookDraft();
+    if (!draft) return;
+    const i = Number(bookRemoveStage.dataset.bookRemoveStage);
+    if (!Number.isInteger(i) || i < 0 || i >= draft.stages.length) return;
+    draft.stages.splice(i, 1);
+    draft.dirty = true;
+    if (S.bookShowErrors) { S.bookErrors = validateBookDraft(draft); S.bookError = Object.values(S.bookErrors)[0] || ''; }
+    renderCanvas();
+    return;
+  }
+  const bookMove = event.target.closest('[data-book-move]');
+  if (bookMove) {
+    const draft = ensureBookDraft();
+    if (!draft) return;
+    const i = Number(bookMove.dataset.bookMove);
+    const j = i + Number(bookMove.dataset.dir);
+    if (!Number.isInteger(i) || j < 0 || j >= draft.stages.length) return;
+    [draft.stages[i], draft.stages[j]] = [draft.stages[j], draft.stages[i]];
+    draft.dirty = true;
+    if (S.bookShowErrors) { S.bookErrors = validateBookDraft(draft); S.bookError = Object.values(S.bookErrors)[0] || ''; }
+    renderCanvas();
+    return;
+  }
+  const bookAddEv = event.target.closest('[data-book-add-ev]');
+  if (bookAddEv) {
+    const draft = ensureBookDraft();
+    if (!draft) return;
+    const stage = draft.stages[Number(bookAddEv.dataset.bookAddEv)];
+    if (!stage) return;
+    stage.evidence = stage.evidence || [];
+    stage.evidence.push({ path: '', minBytes: '', contains: '' });
+    draft.dirty = true;
+    if (S.bookShowErrors) { S.bookErrors = validateBookDraft(draft); S.bookError = Object.values(S.bookErrors)[0] || ''; }
+    renderCanvas();
+    requestAnimationFrame(() => {
+      const row = [...document.querySelectorAll(`[data-bk-stage-card="${Number(bookAddEv.dataset.bookAddEv)}"] [data-bk-evfield="path"]`)].pop();
+      row?.focus();
+    });
+    return;
+  }
+  const bookRemoveEv = event.target.closest('[data-book-remove-ev]');
+  if (bookRemoveEv) {
+    const draft = ensureBookDraft();
+    if (!draft) return;
+    const [stageIdx, evIdx] = String(bookRemoveEv.dataset.bookRemoveEv).split(':').map(Number);
+    const stage = draft.stages[stageIdx];
+    if (!stage || !stage.evidence || evIdx < 0 || evIdx >= stage.evidence.length) return;
+    stage.evidence.splice(evIdx, 1);
+    draft.dirty = true;
+    if (S.bookShowErrors) { S.bookErrors = validateBookDraft(draft); S.bookError = Object.values(S.bookErrors)[0] || ''; }
+    renderCanvas();
+    return;
+  }
   if (event.target.closest('[data-save-notes]')) {
     const text = document.querySelector('#author-notes')?.value ?? '';
     const { data } = await api('/api/author-notes', { method: 'POST', body: JSON.stringify({ text }) });
@@ -2977,7 +3466,9 @@ await openPartFile(key.slice(0, at), key.slice(at + 1));
     d.picks = usable.flatMap((h, i) => (!h.conflict && !(h.issues || []).some((x) => x.severity === 'error') ? [i] : []));
     d.token = skillsAdd ? data.token : '';
     d.fileCount = skillsAdd ? data.fileCount || 0 : 0;
-    d.notes = skillsAdd ? data.notes || [] : usable[0].notes || [];
+    const hit = usable[0];
+    if (skillsAdd) d.notes = data.notes || [];
+    else d.notes = hit.notes || [];
     d.phase = 'ready';
     rerenderImportCard();
     return;
@@ -3394,6 +3885,7 @@ document.addEventListener('focusin', (event) => {
 
 document.addEventListener('input', (event) => {
   if (S.composing || event.isComposing) return;
+  if (applyBookInput(event.target)) return;
   if (event.target.id === 'resource-search') { S.resourceQuery = event.target.value; renderResourceList(); return; }
   if (event.target.id === 'registry-search') {
     S.registryQuery = event.target.value;
@@ -3417,6 +3909,7 @@ document.addEventListener('compositionend', (event) => {
   S.composing = false;
   if (event.target.id === 'resource-search') { S.resourceQuery = event.target.value; renderResourceList(); }
   if (event.target.id === 'registry-search') { S.registryQuery = event.target.value; renderCanvas(); document.querySelector('#registry-search')?.focus(); }
+  if (event.target.closest?.( '#pw-book')) applyBookInput(event.target);
 });
 
 document.addEventListener('change', async (event) => {
@@ -3507,6 +4000,10 @@ document.addEventListener('keydown', async (event) => {
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
     event.preventDefault();
+    if (!S.open && S.page === 'edit' && S.bookEdit && event.target.closest?.('#pw-book')) {
+      document.querySelector('[data-book-save]')?.click();
+      return;
+    }
     await saveOpen(true);
     return;
   }

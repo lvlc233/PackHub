@@ -130,6 +130,7 @@ function toPart(
     return { ...base, kind: 'doc', role: resource.type === 'prompt' ? 'prompt' : 'knowledge' };
   }
   if (resource.type === 'config') return { ...base, kind: 'config' };
+  if (resource.type === 'book') return { ...base, kind: 'book' };
   if (resource.type === 'mcp') {
     if (resource.source.startsWith('./')) {
       refused.push(`本地 MCP ${resource.id}（v1 不安装本地服务端脚本）`);

@@ -210,7 +210,8 @@
             "prompt",
             "knowledge",
             "config",
-            "tool2"
+            "tool2",
+            "book"
           ]
         },
         "source": {

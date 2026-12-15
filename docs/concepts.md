@@ -57,9 +57,18 @@ Pack 不编码运行顺序、固定产物链或循环。把「先 A 再 B 再 C�
 
 ### Intent（意图）
 
-意图是作者的书面声明（`pack.yaml`）：包身份、部件（skill / mcp / doc / command / config）、调整（`adjust`：排除 / 调参 / 补丁）、检查命令（`checks`）。作者不写宿主路径、不写 v0 字段：路径由编译器按宿主落点生成。
+意图是作者的书面声明（`pack.yaml`）：包身份、部件（skill / mcp / doc / command / config / book）、调整（`adjust`：排除 / 调参 / 补丁）、检查命令（`checks`）。作者不写宿主路径、不写 v0 字段：路径由编译器按宿主落点生成。
 
 意图编译成 v0 清单与锁，再打包成 `.phub`；它只属于作者层（`packages/authoring`），消费侧（`pal` / kernel / runtime）只认 v0。格式见 [contract.md](contract.md) 的 §1.0。
+
+### Book（任务书）
+
+随包走的一份进度定义，加一份属于这台机器安装的进度。它是**人机共用的进度页**：包这一层能做什么、下一步是什么、走到哪了，人和 agent 读的是同一份。
+
+- 定义是资源：作者面 `kind: book` 的部件（`book.json`：标题、说明、有序的步骤；步骤可带产物证据），编译成 v0 的 `type: book` 资源，落到 `.packhub/books/<id>.json`。资源负责「书里写什么」，不负责流程编排、依赖或解锁。
+- 进度是用户数据：`.packhub/book-state.json`，按书 id 记 `done` 与事件；升级、回滚、卸载、重装都保留，`pal remove` 删实例根时随之删。包更新只换书定义，删掉的步骤由视图忽略。
+- 完成只有两种来源：产物经证据核实（`pal book advance <步骤id>`），或人确认（`pal book confirm <步骤id>`）。当前步是第一个未完成的步骤，由 `done` 算出。
+- 入口：所有宿主的说明块都带「任务书」一节，指向 `pal book`；`claude-code` 另有 `/book` 命令。`pal book --json`、生成的 HTML、工作台与 PAL 桌面端读同一份 `BookView`。
 
 ### Manifest（清单）
 
@@ -122,7 +131,7 @@ remove 对两类 home 不同：managed 删整根（默认直接删根，`--keep-
 
 模型循环、工具执行、上下文、界面都在它那里。
 
-`pal install` 的 `--host` 与 `packhub check` 的 `--host` 选的是宿主：写 = 某个宿主名（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes` / `antigravity`）；不写 = 平铺目录（中性落点，不属于任何宿主；pal 的 `--host` 必填，不存在「不写」）。`dir` 不是可写的取值，它只是平铺目录这一形态的名字。装到宿主上就是把文件、指令与 MCP 写法落到那个宿主自己声明的落点上：宿主实现 `destination(kind, ctx)`，逐类回答 skill / knowledge / prompt / mcp / instruction / bin / config / cache 落在哪（每条回答带 `path` 与可选的 `base`：`root` 相对安装根、`home` 相对宿主 home 段、`absolute` 必须是绝对路径；MCP 还可以给 `paths` 表示「同一份登记落到多个文件」，目前只有 dsh attached 用），范围只有 `project` / `home`（managed）/ `attached` 三种；dsh attached 的落点上下文还带可选的 `profile`（来自 `--profile`），给了就只回答那一个 profile 的 patch 文件。内核不持有任何「布局表」，只按类别问宿主。宿主对项目落点分三态：`full`（项目里注册技能、指令与 MCP）、`pointer`（dsh：项目里只写指路块，技能留在全局，安装时提示要装进命名 home）、`false`（hermes：没有项目级落点，拒绝项目安装，只能装进 home）。宿主还可以声明自己的 MCP 方言（条目挂在哪个键下面、什么格式、条目长什么样、文件是不是数组；配置文件在哪由 `destination('mcp')` 回答），以及是否已验证 attached 落点（`destination` 的 `scope: 'attached'` 分支可用，`pal install --home` 才允许指过去）；非 root 基准只允许适配器声明，清单不会因此拿到写任意路径的能力。
+`pal install` 的 `--host` 与 `packhub check` 的 `--host` 选的是宿主：写 = 某个宿主名（`dsh` / `claude-code` / `codex` / `opencode` / `workbody` / `hermes` / `antigravity`）；不写 = 平铺目录（中性落点，不属于任何宿主；pal 的 `--host` 必填，不存在「不写」）。`dir` 不是可写的取值，它只是平铺目录这一形态的名字。装到宿主上就是把文件、指令与 MCP 写法落到那个宿主自己声明的落点上：宿主实现 `destination(kind, ctx)`，逐类回答 skill / knowledge / prompt / mcp / instruction / bin / config / cache / book 落在哪（每条回答带 `path` 与可选的 `base`：`root` 相对安装根、`home` 相对宿主 home 段、`absolute` 必须是绝对路径；MCP 还可以给 `paths` 表示「同一份登记落到多个文件」，目前只有 dsh attached 用），范围只有 `project` / `home`（managed）/ `attached` 三种；dsh attached 的落点上下文还带可选的 `profile`（来自 `--profile`），给了就只回答那一个 profile 的 patch 文件。内核不持有任何「布局表」，只按类别问宿主。宿主对项目落点分三态：`full`（项目里注册技能、指令与 MCP）、`pointer`（dsh：项目里只写指路块，技能留在全局，安装时提示要装进命名 home）、`false`（hermes：没有项目级落点，拒绝项目安装，只能装进 home）。宿主还可以声明自己的 MCP 方言（条目挂在哪个键下面、什么格式、条目长什么样、文件是不是数组；配置文件在哪由 `destination('mcp')` 回答），以及是否已验证 attached 落点（`destination` 的 `scope: 'attached'` 分支可用，`pal install --home` 才允许指过去）；非 root 基准只允许适配器声明，清单不会因此拿到写任意路径的能力。
 
 清单里的 `${layout.*}` 是这套落点回答的派生视图：`skillsDir` / `knowledgeDir` / `promptsDir` / `binDir` / `configDir` / `cacheDir` 分别等于对应 `destination(kind)`，`configFile` = `destination('mcp')`、`instructionFile` = `destination('instruction')`，`root` 是包自己的 `.packhub` 状态根（不是安装根）；没有指令面的形态（平铺目录）不派生 `instructionFile`，清单里写了就报未定义变量。带 `base: 'home'` 的落点给 home 下的相对路径，带 `base: 'absolute'` 的落点给绝对路径；宿主改掉自己的回答，插值跟着变。
 

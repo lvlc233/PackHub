@@ -119,6 +119,8 @@ export function startAppInstance(idOrName: string, opts: AppStartOptions = {}): 
   const env: NodeJS.ProcessEnv = {
     ...baseEnv,
     ...(envName && rec.home ? { [envName]: rec.home } : {}),
+    // 宿主会话里 `pal book` 靠它认安装根（attached / managed 一样）
+    PACKHUB_INSTANCE_ROOT: rec.root,
   };
 
   let child: ReturnType<SpawnFn>;

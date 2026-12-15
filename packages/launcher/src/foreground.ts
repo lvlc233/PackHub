@@ -86,6 +86,7 @@ export function foregroundPlan(
     cwd,
     env: {
       ...(envName && record.home && record.attached !== true ? { [envName]: record.home } : {}),
+      PACKHUB_INSTANCE_ROOT: record.root,
       ...(launch.env ?? {}),
     },
   };

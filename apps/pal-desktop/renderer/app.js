@@ -905,6 +905,11 @@ function openDetail(instance) {
       health: { status: 'loading' },
       log: { status: 'loading', root: instance.root || '' },
       modes: { status: 'loading' },
+      book: { status: 'loading' },
+      bookConfirm: '',
+      bookBusy: false,
+      bookAction: null,
+      bookSeq: 0,
       action: null,
       confirm: ''
     }
@@ -917,7 +922,7 @@ function sheetHtml(modal) {
   return detail.renderSheet(buildCtx(), instance, modal);
 }
 
-/** 健康 / 日志 / 启动方式并行加载，谁先到先画（健康 30s 不再堵日志）。 */
+/** 健康 / 日志 / 启动方式 / 任务书并行加载，谁先到先画（健康 30s 不再堵日志）。 */
 async function loadDetailExtras(modal) {
   if (!modal || !modal.instId) return;
   const instance = instanceById(modal.instId);
@@ -925,7 +930,7 @@ async function loadDetailExtras(modal) {
   const ref = instanceRef(instance);
   const root = instance.root || '';
 
-  // 三个请求同时发出（不是串行等待）：健康检查慢/超时不会堵住日志，日志读到就画。
+  // 四个请求同时发出（不是串行等待）：健康检查慢/超时不会堵住日志与任务书，谁读到就画。
   const healthTask = fetchHealth(ref).then((health) => {
     if (state.modal !== modal) return;
     modal.extras.health = health;
@@ -945,7 +950,8 @@ async function loadDetailExtras(modal) {
       paintDetailRegion('detail-overview', detail.overviewSection(buildCtx(), current, modal));
     }
   });
-  await Promise.all([healthTask, logTask, modesTask]);
+  const bookTask = loadBookInto(modal);
+  await Promise.all([healthTask, logTask, modesTask, bookTask]);
 }
 
 function paintDetailRegion(name, markup) {
@@ -1014,6 +1020,130 @@ async function refreshDetailHealth() {
   if (state.modal !== modal) return;
   modal.extras.health = health;
   paintDetailRegion('detail-health', detail.healthSection(buildCtx(), health));
+}
+
+/* ---------- 详情 · 任务书 ---------- */
+
+async function fetchBook(ref) {
+  if (!pal || typeof pal.book !== 'function') {
+    return { status: 'unsupported', reason: '主进程未提供 pal.book(name)。' };
+  }
+  try {
+    const result = await pal.book(ref);
+    if (!result || typeof result !== 'object') {
+      return { status: 'error', reason: 'pal.book() 没有返回任务书状态。' };
+    }
+    if (result.exists !== true) return { status: 'ok', exists: false };
+    const view =
+      result.view && typeof result.view === 'object' && Array.isArray(result.view.stages)
+        ? result.view
+        : null;
+    if (!view) return { status: 'error', reason: 'pal.book() 返回的任务书形状不对。' };
+    return { status: 'ok', exists: true, view };
+  } catch (error) {
+    const normalized = normalizeError(error);
+    return { status: 'error', reason: normalized.message, hint: normalized.hint };
+  }
+}
+
+/** 读取任务书并只替换 detail-book 区域；seq 防止旧请求覆盖刷新后的新结果。 */
+async function loadBookInto(modal) {
+  if (!modal || !modal.instId) return;
+  const instance = instanceById(modal.instId);
+  if (!instance) return;
+  const seq = (modal.extras.bookSeq = (modal.extras.bookSeq || 0) + 1);
+  modal.extras.book = { status: 'loading' };
+  paintDetailRegion('detail-book', detail.bookSection(buildCtx(), modal.extras.book, modal));
+  const book = await fetchBook(instanceRef(instance));
+  if (state.modal !== modal || modal.extras.bookSeq !== seq) return;
+  modal.extras.book = book;
+  paintDetailRegion('detail-book', detail.bookSection(buildCtx(), modal.extras.book, modal));
+}
+
+async function refreshDetailBook() {
+  const modal = sheetModal();
+  if (!modal || modal.extras.bookBusy) return;
+  modal.extras.bookConfirm = '';
+  modal.extras.bookAction = null;
+  await loadBookInto(modal);
+}
+
+function requestBookConfirm() {
+  const modal = sheetModal();
+  if (!modal || modal.extras.bookBusy) return;
+  const book = modal.extras.book;
+  const view = book && book.status === 'ok' && book.exists ? book.view : null;
+  const current = view && typeof view.current === 'string' ? view.current.trim() : '';
+  if (!current) return;
+  modal.extras.bookConfirm = current;
+  modal.extras.bookAction = null;
+  repaintSheet();
+}
+
+function cancelBookConfirm() {
+  const modal = sheetModal();
+  if (!modal || modal.extras.bookBusy) return;
+  modal.extras.bookConfirm = '';
+  repaintSheet();
+}
+
+function bookStageTitle(view, stageId) {
+  const stages = view && Array.isArray(view.stages) ? view.stages : [];
+  const hit = stages.find((stage) => stage && stage.id === stageId);
+  return hit && hit.title ? String(hit.title) : stageId;
+}
+
+/** 人工确认当前步：调 pal.bookConfirm(name, stage)；失败进 detail 内统一错误块，不跳页。 */
+async function confirmBookStep() {
+  const modal = sheetModal();
+  if (!modal || modal.extras.bookBusy) return;
+  const instance = instanceById(modal.instId);
+  if (!instance) return;
+  const book = modal.extras.book;
+  const view = book && book.status === 'ok' && book.exists ? book.view : null;
+  const stageId = String(modal.extras.bookConfirm || (view && view.current) || '').trim();
+  if (!stageId) return;
+  if (!pal || typeof pal.bookConfirm !== 'function') {
+    modal.extras.bookAction = { status: 'error', message: '主进程未提供 pal.bookConfirm()' };
+    modal.extras.bookConfirm = '';
+    repaintSheet();
+    return;
+  }
+  modal.extras.bookBusy = true;
+  modal.extras.bookAction = null;
+  repaintSheet();
+  try {
+    const result = await pal.bookConfirm(instanceRef(instance), stageId);
+    normalizeResult(result, 'book-confirm-failed');
+    const nextView =
+      result && result.view && typeof result.view === 'object' && Array.isArray(result.view.stages)
+        ? result.view
+        : null;
+    if (!nextView) {
+      throw { code: 'parse', message: 'pal.bookConfirm() 没有返回确认后的任务书', hint: '刷新任务书再试。' };
+    }
+    if (state.modal === modal) {
+      modal.extras.book = { status: 'ok', exists: true, view: nextView };
+      modal.extras.bookConfirm = '';
+      modal.extras.bookAction = null;
+    }
+    toast(`已确认当前步：${bookStageTitle(view, stageId)}`, 'success');
+  } catch (error) {
+    const normalized = normalizeError(error);
+    if (state.modal === modal) {
+      modal.extras.bookConfirm = '';
+      modal.extras.bookAction = {
+        status: 'error',
+        message: normalized.message,
+        hint: normalized.hint,
+        output: normalized.output
+      };
+    }
+    toast(`确认失败：${shortText(normalized.message)}`, 'error');
+  } finally {
+    modal.extras.bookBusy = false;
+    if (state.modal === modal) repaintSheet();
+  }
 }
 
 async function refreshDetailLog() {
@@ -1501,6 +1631,18 @@ async function handleAction(element, event) {
       return;
     case 'detail-refresh-log':
       await refreshDetailLog();
+      return;
+    case 'detail-refresh-book':
+      await refreshDetailBook();
+      return;
+    case 'detail-book-confirm':
+      requestBookConfirm();
+      return;
+    case 'detail-book-confirm-cancel':
+      cancelBookConfirm();
+      return;
+    case 'confirm-book':
+      await confirmBookStep();
       return;
     case 'detail-open-url': {
       const instance = instanceById(element.dataset.id);

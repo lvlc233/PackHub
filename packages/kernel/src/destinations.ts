@@ -34,6 +34,8 @@ export interface DestinationTable {
   mcp?: DestinationItem;
   /** 宿主的项目 / 全局指令文件；不写 = 这个范围没有指令面 */
   instruction?: DestinationItem;
+  /** 任务书（进度页）的落点；不写 = 包自己的 `.packhub/books` */
+  book?: DestinationItem;
 }
 
 /**
@@ -49,6 +51,7 @@ const PACK_PATHS: Record<DestinationKind, string> = {
   cache: `${PACK_ROOT}/cache`,
   mcp: `${PACK_ROOT}/config.json`,
   instruction: '',
+  book: `${PACK_ROOT}/books`,
 };
 
 /** 表项 → `{ path, base? }`；没写 base 就是 root（默认，不产生额外字段）。 */
@@ -98,6 +101,7 @@ export function layoutNamespace(
     skillsDir: layoutValue(dest('skill')),
     knowledgeDir: layoutValue(dest('knowledge')),
     promptsDir: layoutValue(dest('prompt')),
+    bookDir: layoutValue(dest('book')),
     binDir: layoutValue(dest('bin')),
     configDir: layoutValue(dest('config')),
     configFile: layoutValue(dest('mcp')),

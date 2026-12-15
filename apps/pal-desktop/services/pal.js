@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 /**
  * PAL CLI 封装：定位可执行文件、拼参数、跑子进程、把失败归一成 {code,message,hint}。
@@ -25,6 +25,8 @@ const TIMEOUTS = Object.freeze({
   adopt: 120000,
   modes: 30000,
   health: 30000,
+  book: 30000,
+  bookConfirm: 30000,
   version: 10000,
 });
 
@@ -48,6 +50,8 @@ const PAL_COMMANDS = new Set([
   'health',
   'version',
   'show',
+  'book',
+  'bookConfirm',
 ]);
 
 /** 安装落点（CONTRACT §2/§5）：managed = PAL 数据目录，attached = 指定目录，project = 项目目录。 */
@@ -273,6 +277,25 @@ function buildPalArgs(command, input = {}) {
       return ['health', requireName(opts.name, 'health'), '--json'];
     case 'show':
       return ['show', requireName(opts.name, 'show'), '--json'];
+    case 'book': {
+      // 桌面端必须显式 --project：不靠 PACKHUB_INSTANCE_ROOT / cwd 上溯猜安装根。
+      const root = requirePath(opts.root, 'book 的安装根');
+      return ['book', '--project', root, '--json'];
+    }
+    case 'bookConfirm': {
+      // 只暴露「人工确认当前步」：advance（agent 证据推进）与 reset 不在桌面端接口里。
+      const stage = requireName(opts.stage, 'bookConfirm 的步骤');
+      const root = requirePath(opts.root, 'bookConfirm 的安装根');
+      return [
+        'book',
+        'confirm',
+        stage,
+        '--project',
+        root,
+        ...optionValue(opts, 'note', '--note'),
+        '--json',
+      ];
+    }
     case 'version':
       return ['--version'];
     default:
@@ -830,6 +853,97 @@ async function modes(name) {
   return shapeModes(data);
 }
 
+/** 书视图（`pal book --json`）的形状：只认同名字段，坏形状报 parse（不把半截数据画进详情）。 */
+function shapeBook(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw palError('parse', 'pal book --json 的输出形状不对：需要 BookView 对象', 'PAL 版本可能不匹配；先跑 pal --version 核对。');
+  }
+  if (!Array.isArray(data.stages) || !Array.isArray(data.done) || !Number.isFinite(data.total)) {
+    throw palError(
+      'parse',
+      'pal book --json 的形状不对：缺 stages / done / total',
+      'PAL 版本可能不匹配；先跑 pal --version 核对。',
+    );
+  }
+  const text = (value) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+  const stages = data.stages.map((stage, index) => {
+    if (!stage || typeof stage !== 'object' || typeof stage.id !== 'string' || !stage.id) {
+      throw palError('parse', `pal book --json 的第 ${index + 1} 个步骤缺 id`, 'PAL 版本可能不匹配；先跑 pal --version 核对。');
+    }
+    if (stage.status !== 'done' && stage.status !== 'current' && stage.status !== 'todo') {
+      throw palError('parse', `pal book --json 的步骤 ${stage.id} 状态不认识：${String(stage.status)}`, 'PAL 版本可能不匹配；先跑 pal --version 核对。');
+    }
+    const evidence = Array.isArray(stage.evidence)
+      ? stage.evidence
+          .filter((item) => item && typeof item === 'object' && typeof item.path === 'string' && item.path)
+          .map((item) => ({
+            path: item.path,
+            ...(Number.isFinite(item.minBytes) ? { minBytes: item.minBytes } : {}),
+            ...(Array.isArray(item.contains)
+              ? { contains: item.contains.filter((part) => typeof part === 'string' && part) }
+              : {}),
+          }))
+      : undefined;
+    const out = {
+      id: stage.id,
+      title: typeof stage.title === 'string' && stage.title ? stage.title : stage.id,
+      status: stage.status,
+    };
+    for (const key of ['purpose', 'next', 'track']) {
+      if (typeof stage[key] === 'string' && stage[key].trim()) out[key] = stage[key].trim();
+    }
+    if (evidence && evidence.length) out.evidence = evidence;
+    if (stage.status === 'done' && (stage.by === 'evidence' || stage.by === 'confirm')) out.by = stage.by;
+    return out;
+  });
+  const view = {
+    apiVersion: typeof data.apiVersion === 'string' ? data.apiVersion : '',
+    done: data.done.filter((id) => typeof id === 'string'),
+    total: Math.max(0, data.total),
+    complete: data.complete === true,
+    stages,
+  };
+  const book = text(data.book);
+  if (book) view.book = book;
+  const title = text(data.title);
+  if (title) view.title = title;
+  const about = text(data.about);
+  if (about) view.about = about;
+  const current = text(data.current);
+  if (current) view.current = current;
+  const html = text(data.html);
+  if (html) view.html = html;
+  return view;
+}
+
+/**
+ * `pal book --project <root> --json`：读这个安装根下任务书的进度视图。
+ * 没有任务书时 CLI 以 not-found（「这个目录里没有任务书」）失败，由主进程翻成 exists:false。
+ * 与同一安装根的确认写动作排队，避免确认进行中读到旧进度。
+ */
+async function book(root) {
+  const project = requirePath(root, 'book 的安装根');
+  const { data } = await serialize(`book:${project}`, () =>
+    runPal('book', { root: project }, { timeoutMs: TIMEOUTS.book }),
+  );
+  return shapeBook(data);
+}
+
+/** 人工确认当前步：`pal book confirm <stage> --project <root> [--note] --json`；返回确认后的视图。 */
+async function bookConfirm(root, stage, options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const project = requirePath(root, 'bookConfirm 的安装根');
+  const step = requireName(stage, 'bookConfirm 的步骤');
+  const { data } = await serialize(`book:${project}`, () =>
+    runPal(
+      'bookConfirm',
+      { root: project, stage: step, note: opts.note },
+      { timeoutMs: TIMEOUTS.bookConfirm },
+    ),
+  );
+  return shapeBook(data);
+}
+
 /**
  * `pal health <name> --json` 的真实输出是一组实例报告（数组），§4.2 要的是单个对象：
  * 按 id/name 匹配目标取那一条；只查了一个实例时即使名字写法不同也认它（报告就是它）；
@@ -928,6 +1042,9 @@ module.exports = {
   remove,
   adopt,
   modes,
+  shapeBook,
+  book,
+  bookConfirm,
   health,
   version,
 };

@@ -11,18 +11,18 @@ import { installPack, loadPack, removePack } from '@packhub/runtime';
 
 const PACK = `apiVersion: packhub.dev/author/v0
 pack: { name: acme/tagged, version: "0.1.0", title: 标签样例 }
-about: 一本带自定义标签的书
+about: 一份带自定义标签的资料
 parts:
-  - id: book
-    kind: book
-    from: ./book.md
+  - id: guide
+    kind: dossier
+    from: ./guide.md
     summary: 先做什么、什么算做完
 `;
 
 function makePack(): string {
   const dir = mkdtempSync(join(tmpdir(), 'packhub-tag-'));
   writeFileSync(join(dir, 'pack.yaml'), PACK, 'utf8');
-  writeFileSync(join(dir, 'book.md'), '# 书\n\n先填画像，再开扫。\n', 'utf8');
+  writeFileSync(join(dir, 'guide.md'), '# 指南\n\n先填画像，再开扫。\n', 'utf8');
   return dir;
 }
 
@@ -35,7 +35,7 @@ describe('未知部件标签', () => {
   });
 
   it('标签只受 id 形状约束，非法写法仍报错', () => {
-    const bad = PACK.replace('kind: book', 'kind: Book_1');
+    const bad = PACK.replace('kind: dossier', 'kind: Dossier_1');
     const loaded = parseIntent(bad, 'pack.yaml');
     expect(loaded.issues.errors.map((e) => e.field)).toContain('kind');
   });
@@ -48,9 +48,10 @@ describe('未知部件标签', () => {
         dir, mode: 'check', line: loaded.line, file: 'pack.yaml',
       });
       expect(compiled.issues.errors).toEqual([]);
-      const book = compiled.manifest?.resources.find((r) => r.id === 'book');
-      expect(book?.type).toBe('knowledge');
-      expect(book?.summary).toBe('先做什么、什么算做完');
+      const guide = compiled.manifest?.resources.find((r) => r.id === 'guide');
+      expect(guide?.type).toBe('knowledge');
+      expect(guide?.tags).toEqual(['dossier']);
+      expect(guide?.summary).toBe('先做什么、什么算做完');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -64,9 +65,9 @@ describe('未知部件标签', () => {
       expect(planned.issues.filter((i) => i.severity === 'error')).toEqual([]);
       await installPack(loadPack(packDir), planned.plan!, { root: project, packRoot: packDir });
       const knowledge = join(project, '.packhub', 'knowledge');
-      expect(readFileSync(join(knowledge, 'book.md'), 'utf8')).toContain('先填画像');
+      expect(readFileSync(join(knowledge, 'guide.md'), 'utf8')).toContain('先填画像');
       removePack(project);
-      expect(existsSync(join(knowledge, 'book.md'))).toBe(false);
+      expect(existsSync(join(knowledge, 'guide.md'))).toBe(false);
     } finally {
       rmSync(packDir, { recursive: true, force: true });
       rmSync(project, { recursive: true, force: true });

@@ -68,7 +68,22 @@ CLI 的实际输出是数组 `[ {id,name,status,ok,checks,...} ]`；`services/pa
 
 详情 sheet 的“启动方式”只列 available 的模式；启动时把 id 传给 `pal.start(name, { mode })`。
 
-### 3.4 Error
+### 3.4 任务书（`pal book --project <root> --json`）
+
+```
+BookView = { apiVersion, book?, title?, about?, current?, done: string[], total, complete,
+  stages: [{ id, title, purpose?, next?, track?, evidence?: [{ path, minBytes?, contains? }],
+             status: 'done'|'current'|'todo', by?: 'evidence'|'confirm' }],
+  html? }
+```
+
+- 书定义随包走（`<root>/.packhub/books/<id>.json`），进度在本机 `<root>/.packhub/book-state.json`。
+- 桌面端只读视图 + 人工确认当前步（`pal book confirm <阶段 id> --project <root>`）；**不暴露** `advance`（agent 证据推进）与 `reset`。
+- 没有任务书是常态：`pal.book(name)` 返回 `{ exists: false }`，界面显示「这个实例没有任务书」，不是错误。
+- 多本书、坏书记录、实例不存在等仍按统一错误 `{ code, message, hint, output }` 返回。
+- 确认完成后用返回的 BookView 更新该区块；失败显示统一错误块（含 `output` 时折叠为完整输出）；刷新/确认都不自动跳页。
+
+### 3.5 Error
 
 ```
 { code, message, hint?, output? }
@@ -92,6 +107,8 @@ CLI 的实际输出是数组 `[ {id,name,status,ok,checks,...} ]`；`services/pa
 | `remove(name, {keepData?})` | `pal remove <name> --yes [--keep-data]` | 同上；超时 120s |
 | `install(source, {host, name?, target?, dir?, root?, profile?})` | 默认 managed；`attached` → `--home <dir>`；`project` → `--project <dir>`；`root`/`profile` 按需 | `{ok, output}`；超时 180s |
 | `modes(name)` | `pal start <name> --list-modes --json` | §3.3 |
+| `book(name)` | `pal book --project <实例 root> --json` | `{exists:true, view: BookView} \| {exists:false}`；超时 30s |
+| `bookConfirm(name, stage, {note?})` | `pal book confirm <stage> --project <实例 root> [--note] --json` | `{ok, view: BookView}`；超时 30s |
 | `adopt(dir, {host, name?})` | `pal adopt <dir> --host <host> [--name]` | `{ok, output}`；超时 120s |
 | `health(name)` | `pal health <name> --json` | §3.2（对象） |
 | `hosts()` | 本地探测 | `[{id,label,available,version?,command?,reason?,probeError?}]` |
@@ -106,7 +123,8 @@ CLI 的实际输出是数组 `[ {id,name,status,ok,checks,...} ]`；`services/pa
 实现要求：
 
 - CLI 定位：`PAL_BIN` → PATH 的 `pal` → `pal-missing`（hint 含装法）。
-- 超时：list 10s、start 90s、stop 60s、restart 120s、install/update 180s、remove/adopt 120s、health 30s、modes 30s、version 10s。
+- 超时：list 10s、start 90s、stop 60s、restart 120s、install/update 180s、remove/adopt 120s、health 30s、modes 30s、book/bookConfirm 30s、version 10s。
+- 任务书调用必须显式 `--project <实例 root>`（实例名/id → root 由主进程按实例记录解析）；同一安装根的 book/bookConfirm 在主进程串行化。
 - 同一实例的 start/stop/restart/update/remove 串行化；安装按来源/名字串行化。
 - 解析 JSON 失败报 `parse`；不得把 stderr 当成功结果。
 
@@ -129,6 +147,7 @@ CLI 的实际输出是数组 `[ {id,name,status,ok,checks,...} ]`；`services/pa
 
 - 概览：实例 ID（只出现一次）、宿主 + 宿主版本、整合包 + 包版本、根目录（单行 + 打开）、进程/监听 PID、端口、URL、启动方式、重启策略、记录来源、启动时间。
 - 最近失败：lastError.message + 退出码 + 时间 + [重新启动]；没有则整段不出现。
+- 任务书：书名 + about + 进度（done/total）+ 当前步（目的/下一步/证据）+ 步骤清单（已完成/当前/未开始；完成来源标「证据核实 / 人工确认」）+ [刷新] + [人工确认当前步]（二次确认、动作中禁用、失败显示统一错误、不跳页）；没有任务书显示「这个实例没有任务书」；不提供 advance/reset。
 - 健康检查：结论（通过 / N 项留意 / N 项失败）+ 失败项列表 + 原始 JSON 折叠 + [重新检查]。
 - 启动日志：尾部 200 行 + [刷新][打开日志文件]；没有日志时给原因与下一步。读取后按 `services/logs.js` 的 `redactText` 显示（与 `packages/launcher/src/secrets.ts` 的 PATTERNS 保持同步，改一处同批改另一处）；`path` 保留真实路径供打开文件。
 - 底部：[打开页面] [启动/停止] [更多]；更多 = 重启 / 更新 / 移除 / 打开目录。
@@ -181,7 +200,8 @@ CLI 的实际输出是数组 `[ {id,name,status,ok,checks,...} ]`；`services/pa
    - `health-conclusion`：详情健康区显示结论（通过/留意/失败），不是只有 JSON。
    - `pack-filter`：点 pack-row → 实例页过滤值 = 包名。
    - `install-target`：安装页提交 project/attached 时 fake pal argv 含 `--project`/`--home`。
-   - `preload-contract` 覆盖新方法 update/remove/adopt/modes/pickFile；`data-status` 允许 installing/broken/unknown。
+   - `preload-contract` 覆盖新方法 update/remove/adopt/modes/pickFile/book/bookConfirm；`data-status` 允许 installing/broken/unknown。
+   - `detail-book`：详情显示任务书区块（书名/进度/当前步/步骤清单与完成来源）、假 pal `book` argv 含 `--project <root>`、无任务书显示「这个实例没有任务书」、`bookConfirm` 走二次确认且失败给统一错误提示；刷新后不跳页。
 4. 真实 PAL E2E：临时 `PACKHUB_HOME` + working-tree `pal`，覆盖安装 → 实例 → 行点详情 → 失败原因 → 健康结论 → 包筛选 → 深浅/720 → 移除；截图留档。
 5. 截图：1440×900 光/暗、1100×642、720×560；六个页面 + 详情 + 安装回执。
 6. 静态检查：页面无内联 `style="`；无“点一行看详情 / 仍可尝试安装 / 覆盖 ”；无占位词。

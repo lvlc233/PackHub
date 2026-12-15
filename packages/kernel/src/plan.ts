@@ -496,6 +496,7 @@ const DESTINATION_KINDS: DestinationKind[] = [
   'bin',
   'config',
   'cache',
+  'book',
 ];
 
 /**
@@ -850,6 +851,8 @@ function instructionBlock(
   adaptLines: string[],
 ): string {
   const active = manifest.resources.filter((r) => graph.resources.has(r.id));
+  // 任务书是进度层，不是可调用的能力：单列一节，所有宿主同一条入口。
+  const books = active.filter((r) => r.type === 'book');
   const stateLines = (manifest.state ?? [])
     .filter((spec) => statePaths[spec.id])
     .map((spec) => {
@@ -885,9 +888,21 @@ function instructionBlock(
     manifest.metadata.description ?? '',
     ...(adaptLines.length > 0 ? ['', ...adaptLines] : []),
     ...(adjustLines.length > 0 ? ['', '这个包对材料做了什么：', ...adjustLines] : []),
+    ...(books.length > 0
+      ? [
+          '',
+          '任务书（人机共用的进度页）：',
+          ...books.map((r) => {
+            const sum = (r.summary ?? '').replace(/[。.!！;；]\s*$/, '');
+            return `- \`${r.id}\`${sum ? `：${sum}` : ''}。当前步与进度用 \`pal book\` 看；产物齐了用 \`pal book advance <步骤id>\` 提交（按证据核实）；需要人确认的用 \`pal book confirm <步骤id>\`。`;
+          }),
+        ]
+      : []),
     '',
     '可用的能力：',
-    ...active.map((r) => `- \`${r.id}\`（${r.type}）${r.summary ? `：${r.summary}` : ''}`),
+    ...active
+      .filter((r) => r.type !== 'book')
+      .map((r) => `- \`${r.id}\`（${r.type}）${r.summary ? `：${r.summary}` : ''}`),
     ...(commands.length > 0 ? ['', '可用的命令：', ...commands] : []),
     '',
     '文件位置：',

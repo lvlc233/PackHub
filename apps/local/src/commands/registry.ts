@@ -164,7 +164,7 @@ export const discover = command({
         problemRaw(`没有 pack.yaml：${file}（先跑 packhub new）`);
         stop(EXIT.USAGE);
       }
-      const kindMap = { mcp: 'mcp', skill: 'skill', knowledge: 'doc', prompt: 'doc', config: 'config' } as const;
+      const kindMap = { mcp: 'mcp', skill: 'skill', knowledge: 'doc', prompt: 'doc', config: 'config', book: 'book' } as const;
       const kind = kindMap[pick.type as keyof typeof kindMap];
       if (!kind) {
         problemRaw(`资源目录里的 ${pick.type} 需要手写：packhub add ${pick.type} <来源> --dir .`);

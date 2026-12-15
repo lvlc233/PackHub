@@ -198,6 +198,58 @@ resources:
 
 找不到的键报 `undefined-variable`。落点变量的命名空间是 `layout`，不留别名；旧命名空间下的写法会被当成找不到的键，计划期直接报错。
 
+## 1.5 任务书（`packhub.dev/book/v0`）
+
+任务书是随包走的进度定义，加上一份属于本机安装的进度。它是资源，不是读资源的编辑器；它是人机共用的进度页，不是流程引擎。
+
+**定义**：作者面写 `parts[]` 的一个部件 `kind: book`、`from: ./book.json`（来源必须是包内文件）。编译后 v0 资源 `type: 'book'`、`tags: ['book']`，没有写 `summary` 时编译从书的标题与 `about` 生成。`book.json` 形状由 `packages/kernel/src/book.ts` 的 `parseBook` 校验：
+
+```json
+{
+  "apiVersion": "packhub.dev/book/v0",
+  "title": "公众号写作",
+  "about": "从选题到发布复盘",
+  "stages": [
+    {
+      "id": "topic",
+      "title": "选题",
+      "purpose": "定下写什么、写给谁",
+      "next": "把主题、读者和素材写进 hunt/topic.md",
+      "track": "main",
+      "evidence": [{ "path": "hunt/topic.md", "minBytes": 20, "contains": ["读者"] }]
+    },
+    { "id": "intro", "title": "见客户", "next": "和用户确认交付形式" }
+  ]
+}
+```
+
+- `stages` 有序，`id` 小写字母开头、只含小写字母/数字/减号、不重复；`title` 缺省等于 id。`track` 只是展示分组，不编码依赖、解锁或分支。
+- 一步的 `evidence` 缺省 = 这一步没有机器可核实的产物，只能人确认；有 `evidence` 时全部证据通过才算。
+- **落点**：所有宿主统一落 `.packhub/books/<id>.json`（`destination('book')`，缺省 `.packhub/books`，`${layout.bookDir}` 是它的插值）；不进宿主的 knowledge / prompt 面，agent 不直接读协议，读的是 `pal book` 的渲染结果。
+- **宿主入口**：内核说明块对所有带任务书的包单列「任务书（人机共用的进度页）」一节，给 `pal book` / `pal book advance <步骤id>` / `pal book confirm <步骤id>`，任务书资源不再重复列进「可用的能力」；`claude-code` 另经适配器写 `.claude/commands/book.md` 斜杠命令，其它宿主只靠说明块。
+
+**进度**（`.packhub/book-state.json`，本机，不随包走）：
+
+```json
+{
+  "apiVersion": "packhub.dev/book-state/v0",
+  "books": {
+    "book": {
+      "done": ["topic"],
+      "events": [{ "at": "2026-12-15T00:00:00.000Z", "stage": "topic", "by": "evidence", "note": "第一轮" }],
+      "updatedAt": "2026-12-15T00:00:00.000Z"
+    }
+  }
+}
+```
+
+- 书按资源 id 分；旧版「根上直接 `done` / `events`」的单书形状读时归到 id `book`，不为了读而重写磁盘。
+- 完成只有两种来源：`advance` 先核对全部证据（文件存在、`minBytes`、`contains`），通过才写 `done`，事件 `by: 'evidence'`；`confirm` 由人确认，事件 `by: 'confirm'`。`current` 由 `stages` 顺序里第一个不在 `done` 的 id 算出，不单独存。
+- **进度是用户数据，不是包产物**：只增不改，不在 `state.written` 里，升级（`pal update`）、回滚、卸载、重装、项目里重新安装都不动它；`pal remove` 删 managed 实例整根时随根一起删。包更新只换 `.packhub/books/` 里的书定义；`done` 里当前书已没有的 id 由视图忽略，事件保留；同 id 的阶段再来时进度继续生效。
+- CLI：`pal book` 看当前步（默认文本，`--json` 给 BookView）；`pal book advance <步骤id> [--note]` 证据推进；`pal book confirm <步骤id> [--note]` 人工确认；`pal book reset [--yes]` 只清这一本。`--book <id>` 指定多本书里的那一本；`--html <路径>` 改 HTML 输出位置（缺省 `<root>/.packhub/book.html`）。进度按书 id 存：改掉书的资源 id 等于另一本书，旧进度留着但不再挂到新书。
+- 安装根解析：`--project` > 环境变量 `PACKHUB_INSTANCE_ROOT`（PAL 起宿主进程时注入实例根）> 从当前目录往上找含 `.packhub` 的目录。
+- BookView（`--json` 与 HTML 同源）：`{ apiVersion, book, title?, about?, current?, done, total, complete, stages: [{ ...stage, status: 'done'|'current'|'todo', by? }], html? }`；`done` 只列当前书里存在的阶段，`complete` 全部阶段完成时为 true。
+
 ## 2 Plan（`packhub.dev/plan/v0`）
 
 内核算出的动作清单。负责确保包资源安装的正确性。计划是安装期现算的：`pal install` / `pal update`、launcher 建/更新 home 与 publish 门禁里的 runner 各算一份；`packhub check` 在临时目录里真装一遍，不写用户目录。

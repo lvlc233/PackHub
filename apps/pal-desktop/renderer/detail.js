@@ -4,7 +4,7 @@
 // 复用 components/html.js 的 statusPill/button/alertBlock/resolveEsc，不再另拼一套。
 //
 // 分区可按 data-region 单独替换（outerHTML）：
-//   [data-region="detail-overview"] / ["detail-health"] / ["detail-log"]
+//   [data-region="detail-overview"] / ["detail-book"] / ["detail-health"] / ["detail-log"]
 // 状态词表按 CONTRACT-v3 §3：installed→未启动、stopped→已停止、installing→安装中、
 // broken→记录损坏、其它字符串→状态未知；starting/stopping 只作为前端 pending，旧记录按运行/停止归类。
 
@@ -246,6 +246,210 @@ export function failureSection(ctx, instance) {
     ${alertBlock({ tone: 'error', title: '上次启动失败', body: bits.join(' · '), action: actionHtml })}
     ${failure.at ? `<p class="empty-hint">记录时间：${e(stamp(ctx, failure.at))}</p>` : ''}
   </section>`;
+}
+
+/* ---------- 任务书 ---------- */
+
+// 步骤状态只认 CLI 的三档；颜色只给状态（已完成=ok、当前=强调、未开始=idle）。
+const BOOK_STATUS = Object.freeze({
+  done: { label: '已完成', tone: 'ok' },
+  current: { label: '当前', tone: 'accent' },
+  todo: { label: '未开始', tone: 'idle' }
+});
+
+const BOOK_BY_LABEL = Object.freeze({
+  evidence: '证据核实',
+  confirm: '人工确认'
+});
+
+function bookEvidenceHtml(e, evidence) {
+  const items = Array.isArray(evidence)
+    ? evidence.filter((item) => item && typeof item.path === 'string' && item.path)
+    : [];
+  if (!items.length) return '<span class="empty-hint">这一步没有可核实的产物，完成需人工确认。</span>';
+  const rows = items.map((item) => {
+    const extras = [];
+    if (Number.isFinite(Number(item.minBytes))) extras.push(`至少 ${Number(item.minBytes)} 字节`);
+    if (Array.isArray(item.contains) && item.contains.length) {
+      extras.push(`含「${item.contains.join('」「')}」`);
+    }
+    return `<li><span class="mono">${e(item.path)}</span>${
+      extras.length ? `<span class="book-evidence-note">（${e(extras.join('；'))}）</span>` : ''
+    }</li>`;
+  });
+  return `<ul class="book-evidence">${rows.join('')}</ul>`;
+}
+
+function bookCurrentHtml(e, stage) {
+  const rows = [];
+  if (stage.purpose) rows.push(`<div class="book-line"><dt>目的</dt><dd>${e(stage.purpose)}</dd></div>`);
+  if (stage.next) rows.push(`<div class="book-line"><dt>下一步</dt><dd>${e(stage.next)}</dd></div>`);
+  rows.push(`<div class="book-line"><dt>证据</dt><dd>${bookEvidenceHtml(e, stage.evidence)}</dd></div>`);
+  return `<div class="book-current" data-testid="detail-book-current">
+    <div class="book-current-head">
+      <span class="book-current-label">当前步</span>
+      <span class="book-current-title">${e(stage.title || stage.id)}</span>
+    </div>
+    <dl class="book-lines">${rows.join('')}</dl>
+  </div>`;
+}
+
+export function bookSection(ctx, book, modal) {
+  const e = ctxEsc(ctx);
+  const extras = (modal && modal.extras) || {};
+  const busy = Boolean(extras.bookBusy);
+  const confirmStage = String(extras.bookConfirm || '');
+  const view = book && book.status === 'ok' && book.exists ? book.view : null;
+  const stages = view && Array.isArray(view.stages) ? view.stages : [];
+  const current = view && view.current ? stages.find((stage) => stage && stage.id === view.current) || null : null;
+  const confirmOpen = Boolean(current && confirmStage === current.id);
+  const canConfirmApi = Boolean(ctx && ctx.pal && typeof ctx.pal.bookConfirm === 'function');
+  const headActions = [
+    button({
+      label: '刷新',
+      action: 'detail-refresh-book',
+      kind: 'quiet',
+      size: 'sm',
+      testid: 'detail-book-refresh',
+      disabled: busy,
+      reason: '正在确认当前步'
+    })
+  ];
+  if (current && canConfirmApi && !confirmOpen) {
+    headActions.push(
+      button({
+        label: '人工确认当前步',
+        action: 'detail-book-confirm',
+        kind: 'quiet',
+        size: 'sm',
+        testid: 'detail-book-confirm',
+        disabled: busy,
+        reason: busy ? '正在确认当前步' : ''
+      })
+    );
+  }
+  return `<section class="sheet-section" data-region="detail-book" data-testid="detail-book">
+    <div class="sheet-section-head">
+      <h3 class="sheet-section-title">任务书</h3>
+      <span class="log-actions form-actions">${headActions.join('')}</span>
+    </div>
+    ${bookSectionInner(e, book, {
+      view,
+      stages,
+      current,
+      confirmOpen,
+      busy,
+      canConfirmApi,
+      action: extras.bookAction || null
+    })}
+  </section>`;
+}
+
+function bookSectionInner(e, book, ui) {
+  switch (book?.status) {
+    case 'loading':
+      return '<p class="empty-hint" role="status">正在读取任务书…</p>';
+    case 'unsupported':
+      return `<p class="notice notice--hint">${e(book.reason || '主进程未提供 pal.book(name)。')}</p>`;
+    case 'error':
+      return alertBlock({
+        tone: 'error',
+        title: '读取任务书失败',
+        body: `${e(book.reason || '未知原因')}${book.hint ? ` · ${e(book.hint)}` : ''}`
+      });
+    case 'ok':
+      break;
+    default:
+      return '<p class="empty-hint">没有任务书数据。</p>';
+  }
+  if (!book.exists) {
+    return `<p class="empty-hint" data-testid="detail-book-empty">这个实例没有任务书</p>
+      <p class="empty-hint">装一个带任务书的包后，再刷新或重新打开详情。</p>`;
+  }
+  const view = ui.view && typeof ui.view === 'object' ? ui.view : {};
+  const stages = Array.isArray(ui.stages) ? ui.stages : [];
+  const title = String(view.title || view.book || '任务书');
+  const bookId = String(view.book || '');
+  const done = Array.isArray(view.done) ? view.done : [];
+  const total = Number.isFinite(Number(view.total)) ? Math.max(0, Number(view.total)) : stages.length;
+  const complete = view.complete === true;
+  const shownDone = Math.min(done.length, total || done.length);
+  const about = view.about ? `<p class="book-about">${e(view.about)}</p>` : '';
+  const head = `<div class="book-head">
+      <h4 class="book-title">${e(title)}</h4>
+      ${bookId && bookId !== title ? `<span class="chip chip--mono">${e(bookId)}</span>` : ''}
+    </div>`;
+  const progress = `<div class="book-progress" data-testid="detail-book-progress">
+      <div class="book-progress-head">
+        <span class="book-progress-label">进度</span>
+        <span class="mono">${e(shownDone)} / ${e(total)}</span>
+        ${complete ? statusPill('全部完成', 'ok') : ''}
+      </div>
+      <progress class="book-progress-bar" max="${Math.max(1, total)}" value="${shownDone}" aria-label="任务书进度"></progress>
+    </div>`;
+  const current = ui.current
+    ? bookCurrentHtml(e, ui.current)
+    : complete
+      ? '<p class="empty-hint" data-testid="detail-book-complete">全部步骤已完成。</p>'
+      : '';
+  const confirm = ui.confirmOpen && ui.current
+    ? `<div class="book-confirm" data-testid="detail-book-confirm-panel">
+        <p class="empty-hint">确认把当前步「${e(ui.current.title || ui.current.id)}」记为完成？人工确认不检查产物证据，完成来源记为「人工确认」。</p>
+        <div class="form-actions">
+          ${button({
+            label: '取消',
+            action: 'detail-book-confirm-cancel',
+            kind: 'quiet',
+            size: 'sm',
+            testid: 'detail-book-confirm-cancel',
+            disabled: ui.busy,
+            reason: '正在确认当前步'
+          })}
+          ${button({
+            label: ui.busy ? '确认中…' : '确认完成',
+            action: 'confirm-book',
+            kind: 'default',
+            size: 'sm',
+            testid: 'detail-book-confirm-submit',
+            disabled: ui.busy,
+            reason: ui.busy ? '正在确认当前步' : ''
+          })}
+        </div>
+      </div>`
+    : '';
+  const action = ui.action;
+  const actionError =
+    action && action.status === 'error'
+      ? alertBlock({
+          tone: 'error',
+          title: '确认失败',
+          body: `${e(action.message || '未知原因')}${action.hint ? ` · ${e(action.hint)}` : ''}`
+        }) +
+        (action.output
+          ? `<details class="raw"><summary>完整输出</summary><pre class="output-box mono">${e(
+              truncateText(String(action.output), 12000)
+            )}</pre></details>`
+          : '')
+      : '';
+  const stageItems = stages
+    .map((stage) => {
+      if (!stage || typeof stage !== 'object') return '';
+      const status = BOOK_STATUS[stage.status] ? stage.status : 'todo';
+      const meta = BOOK_STATUS[status];
+      const by =
+        status === 'done' && BOOK_BY_LABEL[stage.by]
+          ? `<span class="book-stage-by">${e(BOOK_BY_LABEL[stage.by])}</span>`
+          : '';
+      return `<li class="book-stage" data-status="${status}" data-stage-id="${e(stage.id)}" data-testid="detail-book-stage">${statusPill(
+        meta.label,
+        meta.tone
+      )}<span class="book-stage-title">${e(stage.title || stage.id)}</span>${by}</li>`;
+    })
+    .join('');
+  const stagesHtml = stages.length
+    ? `<ol class="book-stages" data-testid="detail-book-stages">${stageItems}</ol>`
+    : '<p class="empty-hint">任务书里没有步骤。</p>';
+  return `${head}${about}${progress}${current}${confirm}${actionError}${stagesHtml}`;
 }
 
 /* ---------- 健康检查 ---------- */
@@ -532,6 +736,7 @@ export function renderSheet(ctx, instance, modal) {
   const body = [
     overviewSection(ctx, instance, modal),
     failureSection(ctx, instance),
+    bookSection(ctx, modal?.extras?.book, modal),
     healthSection(ctx, modal?.extras?.health),
     logSection(ctx, modal?.extras?.log),
     actionSection(ctx, modal),

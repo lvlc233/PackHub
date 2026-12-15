@@ -57,24 +57,22 @@ function stripAnsi(text: string): string {
 }
 
 /**
- * `book` 标签在本宿主上的接法：claude-code 有指令面与斜杠命令面，所以接两处。
- * 适配器不解析书的内容，只把「去哪读」翻译成自己认的位置——书的正文仍只有一份。
+ * `book` 在本宿主上的接法：入口那一行由内核说明块统一给（所有宿主一样），
+ * claude-code 多一个斜杠命令面，方便人直接敲 `/book`。
  */
 function adaptBook(ctx: AdaptContext): AdaptFace[] {
   if (!ctx.tags.includes('book')) return [];
-  const where = ctx.installed?.to ?? ctx.layout.knowledgeDir;
-  const what = ctx.resource.summary ?? ctx.resource.id;
   return [
-    { kind: 'instruction', text: `这套能力怎么配合写在 \`${where}\`（${what}）；动手前先读它。` },
     {
       kind: 'file',
       path: '.claude/commands/book.md',
       content: [
         '---',
-        `description: 读这个包关于「${what}」的那本书，按当前阶段继续`,
+        'description: 看这个包任务书的当前步，按步骤继续推进',
         '---',
         '',
-        `读 \`${where}\`，按书里当前阶段继续；书里写了什么情况必须停下来问人。`,
+        '运行 `pal book` 看当前步，按书里的下一步继续。',
+        '产物齐了用 `pal book advance <步骤id>` 提交；需要人确认的用 `pal book confirm <步骤id>`。',
         '',
       ].join('\n'),
     },

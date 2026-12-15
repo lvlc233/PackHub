@@ -55,7 +55,10 @@ const PAL_METHODS = [
   'adopt',
   'modes',
   'pickFile',
-  'registries'
+  'registries',
+  // 任务书（CONTRACT §3.4）
+  'book',
+  'bookConfirm'
 ];
 const PLACEHOLDER = /还没接|占位|敬请期待|即将上线|coming\s*soon|尚未实现|TODO|FIXME/i;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -376,6 +379,8 @@ async function prepare(ctx) {
     fake: path.join(ctx.work, 'fake-pal-calls.jsonl'),
     state: path.join(ctx.work, 'fake-state.json'),
     health: path.join(ctx.work, 'fake-health.json'),
+    book: path.join(ctx.work, 'fake-book.json'),
+    bookFail: path.join(ctx.work, 'fake-book-fail'),
     openExternal: path.join(ctx.work, 'open-external.jsonl'),
     windows: path.join(ctx.work, 'windows.jsonl')
   };
@@ -565,6 +570,65 @@ if (command === 'health') {
   process.exit(failed ? 1 : 0);
 }
 
+if (command === 'book') {
+  const projectAt = argv.indexOf('--project');
+  const project = projectAt >= 0 ? (argv[projectAt + 1] || '') : '';
+  const override = process.env.PAL_FAKE_BOOK;
+  const failFile = process.env.PAL_FAKE_BOOK_FAIL;
+  const readBook = function () {
+    try {
+      return override && fs.existsSync(override) ? JSON.parse(fs.readFileSync(override, 'utf8')) : null;
+    } catch {
+      return null;
+    }
+  };
+  const noBook = function () {
+    process.stderr.write('x 这个目录里没有任务书：' + project + '\n  装一个带任务书的包\ncode: not-found\n');
+    process.exit(1);
+  };
+  if (rest[0] === 'confirm') {
+    const stage = rest[1] || '';
+    if (failFile && fs.existsSync(failFile)) {
+      process.stderr.write('x 确认不了这一步：' + stage + '\n  这一步现在不能确认\ncode: invalid-input\n');
+      process.exit(1);
+    }
+    const view = readBook();
+    if (!view) noBook();
+    const done = Array.isArray(view.done) ? view.done.slice() : [];
+    if (!done.includes(stage)) done.push(stage);
+    const stages = (Array.isArray(view.stages) ? view.stages : []).map(function (s) {
+      if (!done.includes(s.id)) return Object.assign({}, s, { status: 'todo', by: undefined });
+      return Object.assign({}, s, {
+        status: 'done',
+        by: s.id === stage ? 'confirm' : (s.by || 'evidence')
+      });
+    });
+    const next = stages.find(function (s) { return !done.includes(s.id); });
+    const normalized = stages.map(function (s) {
+      if (done.includes(s.id)) return s;
+      return Object.assign({}, s, { status: next && s.id === next.id ? 'current' : 'todo' });
+    });
+    const updated = Object.assign({}, view, {
+      done: done,
+      stages: normalized,
+      complete: !next && normalized.length > 0
+    });
+    if (next) updated.current = next.id;
+    else delete updated.current;
+    try {
+      if (override) fs.writeFileSync(override, JSON.stringify(updated, null, 2));
+    } catch {}
+    appendLog({ ok: true, action: 'confirm', stage: stage, project: project });
+    emit(updated);
+    process.exit(0);
+  }
+  const view = readBook();
+  if (!view) noBook();
+  appendLog({ ok: true, action: 'status', project: project });
+  emit(view);
+  process.exit(0);
+}
+
 if (command === 'install') {
   appendLog({ ok: true });
   emit('installed (fake)');
@@ -645,6 +709,8 @@ async function launchApp(ctx) {
     env.PAL_FAKE_STATE = ctx.logs.state;
     env.PAL_FAKE_LOG = ctx.logs.fake;
     env.PAL_FAKE_HEALTH = ctx.logs.health;
+    env.PAL_FAKE_BOOK = ctx.logs.book;
+    env.PAL_FAKE_BOOK_FAIL = ctx.logs.bookFail;
     prependEnvPath(env, ctx.bin);
   }
 
@@ -2206,6 +2272,241 @@ function registerChecks({ add }) {
       return `全 ok →「${okText}」；warn+fail（health exit 1）→「1 项失败」+ 2 条问题项（含后端 detail），原始 JSON 折叠`;
     }
     return `真实 health 结论：${okText}；原始 JSON 折叠`;
+  });
+
+  add('detail-book', '详情任务书：无任务书说明、视图/进度/步骤、刷新与人工确认（假 pal）', async (ctx) => {
+    if (ctx.opts.realPal) return '跳过断言：--real-pal 模式不注入假任务书';
+    const root = ctx.instance.root;
+    const bookFile = ctx.logs.book;
+    const failFile = ctx.logs.bookFail;
+    const bookSections = () =>
+      evaluate(
+        ctx,
+        `(() => {
+          const sec = __gate.deepOne('#modalRoot [data-testid="detail-book"]');
+          if (!sec) return { present: false, text: '', stages: [], current: '', hash: location.hash, sheetOpen: false };
+          const stages = __gate.deepAll('[data-testid="detail-book-stage"]', sec).map((el) => ({
+            id: el.getAttribute('data-stage-id'),
+            status: el.getAttribute('data-status'),
+            text: __gate.textOf(el)
+          }));
+          const cur = sec.querySelector('[data-testid="detail-book-current"]');
+          return {
+            present: true,
+            visible: __gate.visible(sec),
+            text: __gate.textOf(sec),
+            stages,
+            current: cur ? __gate.textOf(cur) : '',
+            empty: !!sec.querySelector('[data-testid="detail-book-empty"]'),
+            refresh: !!sec.querySelector('[data-testid="detail-book-refresh"]'),
+            confirm: !!sec.querySelector('[data-testid="detail-book-confirm"]'),
+            hash: location.hash,
+            sheetOpen: !!__gate.deepOne('#modalRoot [data-testid="detail-modal"]')
+          };
+        })()`
+      );
+    const openInstances = async () => {
+      await gotoPage(ctx, 'instances');
+      await waitForInstanceCards(ctx);
+      await clearInstanceFilter(ctx);
+      await closeSheetIfOpen(ctx);
+    };
+    const openSheet = async () => {
+      const point = await cardBodyPoint(ctx, ctx.instance.id);
+      await ctx.cdp.mouseClick(point.x, point.y, { sessionId: ctx.sessionId });
+      await waitSheetVisible(ctx);
+    };
+    const fromRoot = (calls) => {
+      const call = [...calls].reverse().find((item) => item.command === 'book');
+      if (!call) throw new Error('假 pal 没收到 book 调用');
+      const argv = call.argv || [];
+      const at = argv.indexOf('--project');
+      const project = at >= 0 ? argv[at + 1] : '';
+      if (argv[0] !== 'book') throw new Error(`book argv 第一项应为 book：${JSON.stringify(argv)}`);
+      if (!argv.includes('--json')) throw new Error(`book 必须带 --json：${JSON.stringify(argv)}`);
+      if (path.resolve(project) !== path.resolve(root)) {
+        throw new Error(`book 的 --project 应为实例 root ${root}，实际 ${JSON.stringify(project)}（argv=${JSON.stringify(argv)}）`);
+      }
+      return { call, argv };
+    };
+
+    fs.rmSync(bookFile, { force: true });
+    fs.rmSync(failFile, { force: true });
+    try {
+      // 1) 没有任务书：明确说明，不是错误；book 调用显式 --project <root> --json
+      await openInstances();
+      await openSheet();
+      await waitFor(
+        ctx,
+        `(() => {
+          const el = __gate.deepOne('#modalRoot [data-testid="detail-book-empty"]');
+          return !!el && __gate.visible(el) && __gate.textOf(el).includes('这个实例没有任务书');
+        })()`,
+        { timeout: 20000, label: '详情出现「这个实例没有任务书」' }
+      );
+      const noBook = await bookSections();
+      if (!noBook.present || /读取任务书失败|alert--error/.test(noBook.text)) {
+        throw new Error(`没有任务书应是说明而不是错误：${JSON.stringify(noBook.text.slice(0, 240))}`);
+      }
+      const noBookCalls = await waitFakeCall(
+        ctx,
+        (call) => call.command === 'book' && call.action === 'status' && call.project === root,
+        { timeout: 15000, label: 'book --project <root>（无任务书）' }
+      );
+      fromRoot(noBookCalls);
+      await closeSheetIfOpen(ctx);
+
+      // 2) 有任务书：书名/about/进度/当前步/步骤清单与完成来源
+      const view = {
+        apiVersion: 'packhub.dev/book-state/v0',
+        book: 'guide',
+        title: '上手指南',
+        about: '从零到一走一遍',
+        current: 'c',
+        done: ['a', 'b'],
+        total: 4,
+        complete: false,
+        stages: [
+          { id: 'a', title: '准备', status: 'done', by: 'evidence' },
+          { id: 'b', title: '认领', status: 'done', by: 'confirm' },
+          {
+            id: 'c',
+            title: '起草',
+            purpose: '写出初稿',
+            next: '运行生成器',
+            track: 'main',
+            evidence: [{ path: 'out/draft.md', minBytes: 10, contains: ['标题'] }],
+            status: 'current'
+          },
+          { id: 'd', title: '收尾', status: 'todo' }
+        ],
+        html: path.join(root, '.packhub', 'book.html')
+      };
+      fs.writeFileSync(bookFile, JSON.stringify(view, null, 2));
+      await openSheet();
+      await waitFor(
+        ctx,
+        `(() => { const el = __gate.deepOne('#modalRoot [data-testid="detail-book-current"]'); return !!el && __gate.visible(el); })()`,
+        { timeout: 20000, label: '任务书当前步出现' }
+      );
+      const shown = await bookSections();
+      for (const needle of [
+        '上手指南',
+        '从零到一走一遍',
+        '2 / 4',
+        '当前步',
+        '写出初稿',
+        '运行生成器',
+        'out/draft.md',
+        '至少 10 字节',
+        '含「标题」',
+        '证据核实',
+        '人工确认'
+      ]) {
+        if (!shown.text.includes(needle)) {
+          throw new Error(`任务书区块缺少「${needle}」：${JSON.stringify(shown.text.slice(0, 320))}`);
+        }
+      }
+      const statuses = shown.stages.map((s) => `${s.id}:${s.status}`).join(',');
+      if (shown.stages.length !== 4 || statuses !== 'a:done,b:done,c:current,d:todo') {
+        throw new Error(`步骤状态不对：${statuses || '（无步骤）'}`);
+      }
+      if (!shown.stages[0].text.includes('证据核实')) throw new Error(`已完成步骤 a 缺「证据核实」：${shown.stages[0].text}`);
+      if (!shown.stages[1].text.includes('人工确认')) throw new Error(`已完成步骤 b 缺「人工确认」：${shown.stages[1].text}`);
+      if (!shown.refresh || !shown.confirm) throw new Error('任务书缺刷新或人工确认按钮');
+      if (shown.hash !== '#/instances' || !shown.sheetOpen) throw new Error('打开任务书后跳页/关 sheet 了');
+      const shownCalls = await waitFakeCall(
+        ctx,
+        (call) => call.command === 'book' && call.action === 'status' && call.project === root,
+        { timeout: 15000, label: 'book --project <root>（有任务书）' }
+      );
+      fromRoot(shownCalls);
+
+      // 3) 刷新：重新调 CLI，不跳页
+      const statusBefore = fakeCalls(ctx).filter((call) => call.command === 'book' && call.action === 'status').length;
+      await clickDeep(ctx, '#modalRoot [data-testid="detail-book-refresh"]');
+      const refreshDeadline = Date.now() + 15000;
+      let refreshed = false;
+      while (Date.now() < refreshDeadline) {
+        const statusNow = fakeCalls(ctx).filter((call) => call.command === 'book' && call.action === 'status').length;
+        if (statusNow > statusBefore) {
+          refreshed = true;
+          break;
+        }
+        await sleep(120);
+      }
+      if (!refreshed) throw new Error('点任务书刷新后假 pal 没收到新的 book --json 调用');
+      await waitFor(
+        ctx,
+        `(() => { const el = __gate.deepOne('#modalRoot [data-testid="detail-book-current"]'); return !!el && __gate.visible(el); })()`,
+        { timeout: 15000, label: '刷新后任务书仍在' }
+      );
+      if ((await bookSections()).hash !== '#/instances') throw new Error('刷新任务书后跳页了');
+
+      // 4) 人工确认当前步：二次确认 → pal book confirm <stage> --project <root> --json → 视图更新
+      await clickDeep(ctx, '#modalRoot [data-testid="detail-book-confirm"]');
+      await waitFor(
+        ctx,
+        `(() => { const el = __gate.deepOne('#modalRoot [data-testid="detail-book-confirm-panel"]'); return !!el && __gate.visible(el) && __gate.textOf(el).includes('起草'); })()`,
+        { timeout: 8000, label: '人工确认面板出现' }
+      );
+      await clickDeep(ctx, '#modalRoot [data-testid="detail-book-confirm-submit"]');
+      const confirmCalls = await waitFakeCall(
+        ctx,
+        (call) => call.command === 'book' && call.action === 'confirm' && call.stage === 'c' && call.project === root,
+        { timeout: 15000, label: 'book confirm c --project <root>' }
+      );
+      const confirmCall = [...confirmCalls].reverse().find((call) => call.command === 'book' && call.action === 'confirm');
+      const cargv = confirmCall.argv || [];
+      if (cargv[1] !== 'confirm' || cargv[2] !== 'c' || !cargv.includes('--json')) {
+        throw new Error(`book confirm argv 不对：${JSON.stringify(cargv)}`);
+      }
+      await waitFor(
+        ctx,
+        `(() => {
+          const sec = __gate.deepOne('#modalRoot [data-testid="detail-book"]');
+          if (!sec) return false;
+          const cur = sec.querySelector('[data-testid="detail-book-current"]');
+          const stages = __gate.deepAll('[data-testid="detail-book-stage"]', sec);
+          const c = stages.find((el) => el.getAttribute('data-stage-id') === 'c');
+          return !!cur && __gate.textOf(cur).includes('收尾')
+            && !!c && c.getAttribute('data-status') === 'done' && __gate.textOf(c).includes('人工确认')
+            && __gate.textOf(sec).includes('3 / 4');
+        })()`,
+        { timeout: 15000, label: '确认后任务书进度更新为 3 / 4、当前步收尾' }
+      );
+      const afterConfirm = await bookSections();
+      if (afterConfirm.hash !== '#/instances' || !afterConfirm.sheetOpen) {
+        throw new Error('确认当前步后跳页/关 sheet 了');
+      }
+
+      // 5) 失败：统一错误提示（code/message/hint），不跳页
+      fs.writeFileSync(failFile, '1');
+      await clickDeep(ctx, '#modalRoot [data-testid="detail-book-confirm"]');
+      await waitFor(
+        ctx,
+        `(() => { const el = __gate.deepOne('#modalRoot [data-testid="detail-book-confirm-panel"]'); return !!el && __gate.visible(el); })()`,
+        { timeout: 8000, label: '第二次确认面板出现' }
+      );
+      await clickDeep(ctx, '#modalRoot [data-testid="detail-book-confirm-submit"]');
+      await waitFor(
+        ctx,
+        `(() => {
+          const sec = __gate.deepOne('#modalRoot [data-testid="detail-book"]');
+          if (!sec) return false;
+          const text = __gate.textOf(sec);
+          return text.includes('确认失败') && text.includes('确认不了这一步：d') && text.includes('这一步现在不能确认');
+        })()`,
+        { timeout: 15000, label: '确认失败显示统一错误块' }
+      );
+      const failed = await bookSections();
+      if (failed.hash !== '#/instances' || !failed.sheetOpen) throw new Error('确认失败后跳页/关 sheet 了');
+      return `无任务书 →「这个实例没有任务书」（book argv 含 --project ${root} --json）；有书 → 书名/about/2 / 4/当前步/4 步与完成来源；刷新重调不跳页；确认 c → 3 / 4、当前步收尾（argv 含 confirm c --project --json）；失败显示「确认失败」不跳页`;
+    } finally {
+      fs.rmSync(bookFile, { force: true });
+      fs.rmSync(failFile, { force: true });
+      await closeSheetIfOpen(ctx).catch(() => {});
+    }
   });
 
   add('install-target', '安装页 target=project → 假 pal argv 含 --project <dir>', async (ctx) => {

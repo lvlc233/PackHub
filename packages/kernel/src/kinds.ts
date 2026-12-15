@@ -240,6 +240,40 @@ function materializeContent(ctx: KindContext, res: ResourceSpec): void {
   }
 }
 
+/**
+ * book：书定义是包资源，落到 `.packhub/books/<id>.json`（所有宿主同一个相对位置，
+ * 不走宿主的 knowledge 面；agent 读它读渲染后的 BookView，不直接读协议）。
+ */
+function materializeBook(ctx: KindContext, res: ResourceSpec): void {
+  const id = res.id;
+  const parsed = parseSource(res.source);
+  const target = ctx.dest('book');
+  if (parsed.kind !== 'local') {
+    ctx.issues.push({
+      code: ISSUE_CODES.sourceNotArchive,
+      severity: 'error',
+      message: `book 要来自包内文件：${res.source}`,
+      path: `resources.${id}`,
+    });
+    return;
+  }
+  ctx.push({
+    op: 'write',
+    from: parsed.locator,
+    to: `${target.path}/${id}.json`,
+    ...toBaseField(target.base),
+    ...(res.integrity ? { integrity: res.integrity } : {}),
+    resource: id,
+  });
+  ctx.installed.set(id, {
+    type: res.type,
+    kind: 'file',
+    to: `${target.path}/${id}.json`,
+    ...(target.base ? { base: target.base } : {}),
+    from: parsed.locator,
+  });
+}
+
 function materializeConfig(ctx: KindContext, res: ResourceSpec): void {
   // config 就是一份配置文件，原样落进 config 落点；不合并、不碰 MCP 的配置文件
   const id = res.id;
@@ -466,6 +500,7 @@ export const RESOURCE_KINDS: Record<ResourceType, ResourceKind> = {
   knowledge: { id: 'knowledge', paramPatch: null, materialize: materializeContent },
   config: { id: 'config', paramPatch: null, materialize: materializeConfig },
   tool2: { id: 'tool2', paramPatch: 'env', materialize: materializeTool },
+  book: { id: 'book', paramPatch: null, materialize: materializeBook },
 };
 
 export function buildMcpSpec(res: ResourceSpec, raw: Record<string, unknown>): Record<string, unknown> {

@@ -9,7 +9,8 @@ node --test test/unit
 ```
 
 覆盖：记录归一与状态词表（installing/installed/running/stopped/broken/failed，未知原样）、
-`pal` 命令构造（list/start/stop/restart/update/remove/install/adopt/modes/health）、
+`pal` 命令构造（list/start/stop/restart/update/remove/install/adopt/modes/health/book/bookConfirm）、
+任务书 BookView 解析与详情区块渲染（书名/about/进度/当前步/证据/步骤完成来源、人工确认二次确认与失败提示、无任务书说明）、
 错误码解析（stderr `code:` 行、health 非零退出、openPath 失败）、日志脱敏、
 dataHome 优先级、契约静态检查（preload 27 方法、IPC 表、单实例锁、窗口策略、CSP、记录只归一一次）。
 
@@ -65,7 +66,10 @@ node tools/gate.mjs --real-pal       # start/stop 用真实 CLI（默认用假 p
 18. `health-conclusion`：假 pal health 返回 ok+warn+fail 的 `checks`（有 fail 时 exit 1）→ 详情显示
     「健康检查通过 / N 项留意 / N 项失败」+ 问题项 + 原始 JSON 折叠；退出码 1 不被吞成「检查不了」。
 19. `install-target`：安装页选项目目录提交 → 假 pal argv 含 `--project <dir>`，输出区预览一致。
-20. `exe-metadata`（仅 `--exe`）：ProductName=PAL、FileDescription=PAL 启动器、FileVersion=0.0.1；
+20. `detail-book`：详情任务书区块——无任务书显示「这个实例没有任务书」；有书显示书名/about/进度/当前步/步骤清单与完成来源；
+    假 pal `book` argv 含 `--project <root> --json`；刷新重调不跳页；人工确认走二次确认并检查 `book confirm <stage> --project --json`；
+    确认失败显示统一错误块；不跳页。
+21. `exe-metadata`（仅 `--exe`）：ProductName=PAL、FileDescription=PAL 启动器、FileVersion=0.0.1；
     16/32/48/256 四档图标可从 Shell 提取。
 
 ## 已知边界
@@ -75,6 +79,6 @@ node tools/gate.mjs --real-pal       # start/stop 用真实 CLI（默认用假 p
 - 对比度：装饰性符号、disabled、渐变背景、隐藏、透明文字按口径豁免并分别计数，不为变绿放宽。
 - 外部链接：门禁模式依赖 `PAL_TEST_OPEN_EXTERNAL_LOG` 的跳过约定；正常模式才真 `shell.openExternal`。
 - 单实例用 `PAL_TEST_WINDOWS_LOG` 的 created 事件与 CDP 页面目标数双重验证。
-- 假 pal 的日志/状态/health 样本通过 `PAL_FAKE_LOG` / `PAL_FAKE_STATE` / `PAL_FAKE_HEALTH` 传给子进程。
+- 假 pal 的日志/状态/health/任务书样本通过 `PAL_FAKE_LOG` / `PAL_FAKE_STATE` / `PAL_FAKE_HEALTH` / `PAL_FAKE_BOOK`（确认失败开关 `PAL_FAKE_BOOK_FAIL`）传给子进程。
 - `--exe` 校验当前 `dist`；源码改动后必须先 `npm run pack`，否则跑的是旧包。
 - gate 种子实例用 PATH 里的真实 `pal`；working-tree 后端行为由真实 E2E（`tmp/refactor/e2e-verify.mjs`）覆盖。

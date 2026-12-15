@@ -9,6 +9,7 @@ import { previewPackImport, importPackInto, importArchiveInto, stageDroppedPack,
 import { newNote, renameNoteText } from './notes.ts';
 import { inspectNpmCli } from './npm-cli.ts';
 import { isSkillsAddCommand, stageSkillsAdd } from './skills-add.ts';
+import { bookPartEntries, createBookPart, saveBookPart } from './book.ts';
 import { checkUpstream, githubDefaultBranch, githubOriginParts, originAtCommit, type OriginSpec } from './upstream.ts';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -604,6 +605,13 @@ function saveProv(prov: Provenance): void {
   mkdirSync(dirname(provFile()), { recursive: true });
   writeFileSync(provFile(), JSON.stringify(prov, null, 2), 'utf8');
 }
+function rememberCreated(rel: string): void {
+  if (!rel) return;
+  const prov = readProv();
+  if (prov.created.includes(rel)) return;
+  prov.created.push(rel);
+  saveProv(prov);
+}
 function modeOf(partId: string | undefined, rel: string): 'direct' | 'overlay' {
   const prov = readProv();
   if (partId && prov.mode[partId]) return prov.mode[partId];
@@ -859,6 +867,7 @@ function state() {
       license: intent.pack.license ?? '', homepage: intent.pack.homepage ?? '', keywords: intent.pack.keywords ?? [],
     },
     parts, edits: intent.adjust?.patch ?? [], adjust: intent.adjust ?? {}, built, dirty, preview: preview(), nodes,
+    books: bookPartEntries(packDir),
     references: scanReferences(parts, excluded),
     remotes: (intent.parts ?? []).filter((p) => typeof p.from === 'string' && !p.from.startsWith('./')).map((p) => ({ id: p.id, kind: p.kind, from: p.from })),
     issues,
@@ -1622,6 +1631,21 @@ const server = createServer(async (req, res) => {
       const text = String(input.text ?? '');
       writeFileSync(join(packDir, AUTHOR_NOTES), text.endsWith('\n') ? text : `${text}\n`, 'utf8');
       json(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/book/init' && req.method === 'POST') {
+      const result = createBookPart(packDir);
+      if (!result.ok) return json(res, result.status ?? 400, { ok: false, issues: result.issues ?? [] });
+      if (result.created && result.path) rememberCreated(result.path);
+      json(res, 200, result);
+      return;
+    }
+    if (url.pathname === '/api/book/save' && req.method === 'POST') {
+      const input = await body(req);
+      const result = saveBookPart(packDir, String(input.id ?? ''), input.book);
+      if (!result.ok) return json(res, result.status ?? 400, { ok: false, issues: result.issues ?? [] });
+      if (result.created && result.path) rememberCreated(result.path);
+      json(res, 200, result);
       return;
     }
     if (url.pathname === '/api/state' && req.method === 'GET') { json(res, 200, state()); return; }

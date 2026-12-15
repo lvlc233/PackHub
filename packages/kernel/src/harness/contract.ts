@@ -150,7 +150,7 @@ export interface McpDialect {
 }
 
 /** 资源落点的类别：宿主必须逐个回答「这类资源落在哪」。 */
-export type DestinationKind = 'skill' | 'knowledge' | 'prompt' | 'mcp' | 'instruction' | 'bin' | 'config' | 'cache';
+export type DestinationKind = 'skill' | 'knowledge' | 'prompt' | 'mcp' | 'instruction' | 'bin' | 'config' | 'cache' | 'book';
 
 /**
  * 一次安装的落点上下文：装到哪、属于哪种范围。

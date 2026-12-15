@@ -33,40 +33,46 @@ export type { RemoveOptions, RemoveResult } from './remove.ts';
 export { rebaselineInstance, updateInstance } from './update.ts';
 export type { UpdateInstanceResult } from './update.ts';
 
-// 任务书：纯逻辑与渲染契约都在这里，harness 插件将来只读 BookView。
+// 任务书：格式与状态在 kernel（消费侧共用），安装根上的读写与渲染在这里。
 export {
-  BOOK_API_VERSION,
-  BOOK_STATE_API_VERSION,
-  BOOK_PART_NAME,
   BOOK_STATE_FILE,
   BOOK_HTML_FILE,
   advance as advanceBook,
+  booksDir,
   bookView,
   checkEvidence,
-  currentStage,
-  emptyState,
-  findBookFile,
-  parseBook,
-  parseState,
-  readBook,
+  confirm as confirmBook,
+  locateBooks,
+  pickBook,
+  progressOf,
   readState,
   renderHtml,
   renderText,
+  resetProgress,
   statePath,
+  viewOf,
   writeHtml,
   writeState,
 } from './book.ts';
-export type {
-  Book,
-  BookEvent,
-  BookEvidence,
-  BookStage,
-  BookState,
-  BookView,
-  EvidenceFailure,
-  AdvanceResult,
-  StageStatus,
-} from './book.ts';
+export type { LocatedBook, EvidenceFailure, AdvanceResult } from './book.ts';
+export {
+  BOOK_API_VERSION,
+  BOOK_STATE_API_VERSION,
+  parseBook,
+  parseBookState,
+  emptyBookState,
+  currentStage,
+  type Book,
+  type BookBy,
+  type BookEvent,
+  type BookEvidence,
+  type BookProgress,
+  type BookStage,
+  type BookStageView,
+  type BookStateFile,
+  type BookView,
+  type StageStatus,
+} from '@packhub/kernel';
 
 // 工具依赖与个人配置：包只声明需要什么，值只写工具原生路径。
 export {

@@ -312,6 +312,30 @@ async function modes(name) {
   return pal.modes(name);
 }
 
+/**
+ * 任务书视图：`pal book --project <实例 root> --json`。
+ * 没有任务书是常态，不是错误：CLI 的 not-found「这个目录里没有任务书」翻成 { exists:false }；
+ * 实例找不到、书损坏、多本书要选一本等仍然抛统一错误 { code, message, hint, output }。
+ */
+async function book(name) {
+  const root = await instanceRoot(name);
+  try {
+    const view = await pal.book(root);
+    return { exists: true, view };
+  } catch (err) {
+    const error = pal.normalizeError(err);
+    if (error.code === 'not-found' && /没有任务书/.test(error.message)) return { exists: false };
+    throw err;
+  }
+}
+
+/** 人工确认当前步：`pal book confirm <阶段 id> --project <实例 root> --json`；返回 { ok, view }。 */
+async function bookConfirm(name, stage, options) {
+  const root = await instanceRoot(name);
+  const view = await pal.bookConfirm(root, stage, options);
+  return { ok: true, view };
+}
+
 async function install(source, options) {
   // target / dir / root / profile 原样透传给 services/pal.js 的 buildPalArgs（§5 的拼参表）
   const result = await pal.install(source, options);
@@ -499,7 +523,7 @@ async function instanceRoot(name) {
       instanceRoots.set(key, data.root);
       return data.root;
     }
-    throw pal.palError('not-found', `读不到 ${key} 的日志目录`, '这个实例没有记录根目录，日志可能读不到。');
+    throw pal.palError('not-found', `读不到 ${key} 的安装目录`, '这个实例没有记录根目录，日志与任务书可能读不到。');
   } catch (err) {
     const error = pal.normalizeError(err);
     if (error.code === 'exit') {
@@ -557,6 +581,8 @@ const METHOD_TABLE = Object.freeze({
   install,
   adopt,
   modes,
+  book,
+  bookConfirm,
   health,
   hosts: hosts_,
   packs,

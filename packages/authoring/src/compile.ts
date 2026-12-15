@@ -1,8 +1,9 @@
 // 意图 → v0 清单：来源检查、id 推导、整合层（排除 / 调参 / 补丁 / 指南）。
 // 只产出内存里的 Manifest；写盘 / 锁 / 打包在 build 层。
 
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
+import { parseBook } from '@packhub/kernel';
 import type {
   ExcludeSpec,
   AdjustSpec,
@@ -148,6 +149,10 @@ function varsOf(part: IntentPart, id: string): ResolvedPart['vars'] {
   if (part.kind === 'config') {
     const dir = '${layout.configDir}';
     return { dir, file: `${dir}/${fileNameOf(part.from)}` };
+  }
+  if (part.kind === 'book') {
+    const dir = '${layout.bookDir}';
+    return { dir, file: `${dir}/${id}.json` };
   }
   if (part.kind === 'command') {
     const first = part.commands?.[0];
@@ -358,6 +363,25 @@ function checkSources(
       if (part.kind === 'command' && !isDir) {
         issues.error({ code: 'source', file, line: line(`${path}.from`), field: 'from', message: `命令要用目录：${part.from} 是文件` });
       }
+      if (part.kind === 'book') {
+        if (isDir) {
+          issues.error({ code: 'source', file, line: line(`${path}.from`), field: 'from', message: `任务书要指向一个 json 文件：${part.from} 是目录` });
+        } else {
+          try {
+            parseBook(readFileSync(abs, 'utf8'), part.from);
+          } catch (err) {
+            issues.error({ code: 'shape', file, line: line(`${path}.from`), field: 'from', message: (err as Error).message });
+          }
+        }
+      }
+      return;
+    }
+    if (part.kind === 'book') {
+      issues.error({
+        code: 'source', file, line: line(`${path}.from`), field: 'from',
+        message: `任务书要来自包内文件：${part.from}`,
+        fix: '把书放在包里，from 写 ./book.json',
+      });
       return;
     }
     if (part.from.startsWith('github:')) {
@@ -437,6 +461,14 @@ function toManifest(
       resources.push({ ...base, type: 'config' });
       continue;
     }
+    if (part.kind === 'book') {
+      resources.push({
+        ...base,
+        type: 'book',
+        ...(part.summary ? {} : { summary: bookSummary(part, opts) }),
+      });
+      continue;
+    }
     if (part.kind === 'command') {
       const commands = (part.commands ?? []).map((cmd) => ({
         name: cmd.name,
@@ -504,6 +536,20 @@ function toManifest(
     ...(adjust.modify.length > 0 ? { modify: adjust.modify } : {}),
     ...(verify.length > 0 ? { verify } : {}),
   } as Manifest;
+}
+
+/** 任务书没写 summary 时，从书定义里带出标题与一句说明，进说明块给 agent 看。 */
+function bookSummary(part: ResolvedPart, opts: CompileOptions): string | undefined {
+  if (!part.from.startsWith('./')) return undefined;
+  const abs = resolve(opts.dir, part.from);
+  if (!existsSync(abs) || statSync(abs).isDirectory()) return undefined;
+  try {
+    const book = parseBook(readFileSync(abs, 'utf8'), part.from);
+    const text = `${book.title ?? part.id}${book.about ? `：${book.about}` : ''}`.trim();
+    return text.length > 300 ? `${text.slice(0, 299)}…` : text || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function resolveAbout(

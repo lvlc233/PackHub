@@ -31,7 +31,7 @@ import {
 
 /** 已知标签词表：只用来猜第一个位置参数是不是 kind，不是可选值清单。 */
 const KINDS: readonly string[] = PART_KINDS;
-const KIND_LABEL: Record<string, string> = { skill: '技能', mcp: '工具服务', doc: '资料', command: '命令', config: '配置' };
+const KIND_LABEL: Record<string, string> = { skill: '技能', mcp: '工具服务', doc: '资料', command: '命令', config: '配置', book: '任务书' };
 const API = {
   new: 'packhub.dev/author-new/v0',
   add: 'packhub.dev/author-add/v0',

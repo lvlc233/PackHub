@@ -89,6 +89,30 @@ export {
 } from './catalog.ts';
 export { diffActions, describeAction, type ActionDiff } from './diff.ts';
 export { canonicalize, sha256, interpolate, deepMerge, isPlainObject, quoteArg } from './util.ts';
+export {
+  BOOK_API_VERSION,
+  BOOK_STATE_API_VERSION,
+  emptyBookState,
+  emptyProgress,
+  nowIso,
+  parseBook,
+  parseBookState,
+  parseProgress,
+  progressOf,
+  currentStage,
+  completedBy,
+  bookView,
+  type Book,
+  type BookBy,
+  type BookEvidence,
+  type BookEvent,
+  type BookProgress,
+  type BookStage,
+  type BookStageView,
+  type BookStateFile,
+  type BookView,
+  type StageStatus,
+} from './book.ts';
 
 export interface PackContext {
   dir: string;

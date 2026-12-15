@@ -368,7 +368,7 @@ async function startInstanceLocked(id: string, opts: StartOptions): Promise<Star
     }) ?? [];
   // 只给宿主它跑起来需要的：整份 process.env 会把 PAL 的 key/代理/PACKHUB_* 带进去，
   // 实例的隔离就靠实例自己的 home（homeEnv）与凭据播种，环境穿透等于绕开它
-  const env = hostEnv(process.env, adapter, rec.home, opts.env);
+  const env = hostEnv(process.env, adapter, rec.home, { ...(opts.env ?? {}), PACKHUB_INSTANCE_ROOT: rec.root });
 
   const log = openLog(rec.root);
   const plan = spawnPlanFor(commandPath, args);

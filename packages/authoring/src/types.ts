@@ -7,7 +7,7 @@ export const AUTHOR_API_VERSION = 'packhub.dev/author/v0';
  * 已知部件标签的词表：只是便于理解的注释，不是枚举、不是白名单。
  * 作者可以写任意标签；宿主按自己的落点声明决定怎么用它，认不出的由包自己收着。
  */
-export const PART_KINDS = ['skill', 'mcp', 'doc', 'command', 'config'] as const;
+export const PART_KINDS = ['skill', 'mcp', 'doc', 'command', 'config', 'book'] as const;
 /** 部件标签：类型上是字符串（与 HarnessId 同一套做法），不由编译期枚举限定。 */
 export type PartKind = string;
 

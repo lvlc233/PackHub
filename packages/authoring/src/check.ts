@@ -153,7 +153,7 @@ function usedKinds(manifest: { resources: { type: string }[] }): (PartKind | 'in
     const kind: PartKind =
       resource.type === 'skill' ? 'skill'
         : resource.type === 'mcp' ? 'mcp'
-          : resource.type === 'knowledge' || resource.type === 'prompt' ? 'doc'
+          : resource.type === 'knowledge' || resource.type === 'prompt' || resource.type === 'book' ? 'doc'
             : resource.type === 'tool2' ? 'command'
               : 'config';
     kinds.add(kind);

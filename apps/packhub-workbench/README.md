@@ -15,6 +15,9 @@ pnpm workbench <pack-dir>
 
 ## 包页
 
+- **任务书**：包里有 `kind: book` 的部件（常见 id 为 `book`，`from: ./book.json`）时，包页顶部出现「任务书」区块，折叠时显示标题、步骤与当前步；点「编辑任务书」用表单改标题、说明、步骤（id / 标题 / 目的 / 下一步 / track）和证据（path / minBytes / contains），右侧实时显示读者看到的进度页（当前步、步骤状态、证据说明、人工确认步骤）。没有任务书时，空态「添加任务书」写一份 3 步模板 `book.json`，并通过 authoring intent 在 `pack.yaml` 追加 `id: book, kind: book, from: ./book.json` 的部件。
+  - 保存走 `POST /api/book/save`（`{ id, book }`），服务端按部件 `from` 定位书文件、用 kernel `parseBook` 校验后才写盘；重复 id、非法 id、形状错误在表单行内显示，包外路径与非 JSON 文件拒绝写入。
+  - 部件读取由 `GET /api/state` 的 `books` 字段给出（`id / from / path / exists / book / view / error`），前端不自己读盘。
 - **资源**：包里的部件列表（可搜索、按种类分组、按已排除/有补丁/调参筛选）；选中后在右侧检查器里改摘要、排除、打补丁、调 MCP 参数。
 - **调整**：排除 / 调参 / 补丁的汇总，每条都能点回去。
 - **成品视角**：装完之后 agent 读到的说明块、技能清单、补丁后正文与落点（按宿主切换）。

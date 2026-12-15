@@ -188,7 +188,7 @@ parts:
     from: ./resources/skills/chinese-pos-expression-audit
     origin: github:ditingdapeng/ThinkingLearning/chinese-pos-expression-audit@344e1265eb8e49525a91340dd59dd67fccfc031c
   - id: book
-    kind: config
+    kind: book
     from: ./book.json
   - id: demo-ab4928c
     kind: doc

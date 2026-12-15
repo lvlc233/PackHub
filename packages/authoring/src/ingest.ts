@@ -4,6 +4,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { parseBook } from '@packhub/kernel';
 import { derivePartId } from './compile.ts';
 import type { AuthorIssue } from './errors.ts';
 import { addPart } from './scaffold.ts';
@@ -166,6 +167,7 @@ export function detectKind(path: string): PartKind | undefined {
     try {
       const data = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
       if (data && typeof data.mcpServers === 'object') return 'mcp';
+      if (data && data.apiVersion === 'packhub.dev/book/v0') return 'book';
     } catch { /* 当配置 */ }
     return 'config';
   }
@@ -187,7 +189,9 @@ function targetOf(dir: string, source: string, id: string, kind: string): { from
       ? `resources/commands/${id}`
       : kind === 'doc'
         ? `resources/docs/${id}.md`
-        : `resources/config/${id}${ext}`;
+        : kind === 'book'
+          ? `resources/books/${id}.json`
+          : `resources/config/${id}${ext}`;
   return { from: `./${rel}`, copied: true };
 }
 
@@ -268,6 +272,18 @@ export function inspectSource(dir: string, source: string): { proposal?: IngestP
   } else if (kind === 'config') {
     title = basename(abs, extname(abs));
     notes.push('配置部件按文件原样带进包');
+  } else if (kind === 'book') {
+    id = slug(basename(abs, extname(abs)));
+    try {
+      const book = parseBook(readText(abs), basename(abs));
+      title = book.title ?? id;
+      description = book.about;
+      notes.push(`任务书：${book.stages.length} 个步骤（作者在包里改，进度用 pal book 看）`);
+      if (book.stages.length === 0) issues.push(issue('ingest-book-empty', '任务书还没有步骤', 'warning'));
+    } catch (err) {
+      issues.push(issue('ingest-book-shape', (err as Error).message));
+    }
+    title = title ?? id;
   }
 
   const target = targetOf(packDir, abs, id, kind);

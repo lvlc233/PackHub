@@ -16,6 +16,8 @@ const PAL_METHODS = [
   'install',
   'adopt',
   'modes',
+  'book',
+  'bookConfirm',
   'health',
   'hosts',
   'packs',
@@ -87,7 +89,7 @@ test('state.js：只做显示映射，不再归一化/改写记录字段（§4.1
 
 test('main.js：IPC 表包含 v3 新命令；openPath/revealLogs 失败要抛不吞（§5）', () => {
   const src = readRepoFile('main.js');
-  const missing = ['update', 'remove', 'adopt', 'modes', 'pickFile'].filter(
+  const missing = ['update', 'remove', 'adopt', 'modes', 'pickFile', 'book', 'bookConfirm'].filter(
     (name) => !new RegExp(`^\\s*${name},`, 'm').test(src)
   );
   assert.deepEqual(missing, [], `main.js 的 METHOD_TABLE 缺少: ${missing.join(', ')}`);
@@ -117,6 +119,44 @@ test('preload + services：§5 全表的方法名都有实现', () => {
   assert.match(joined, /exposeInMainWorld\s*\(\s*['"]pal['"]/, 'preload 必须 exposeInMainWorld("pal", ...)');
   const missing = PAL_METHODS.filter((name) => !new RegExp(`\\b${name}\\b`).test(joined));
   assert.deepEqual(missing, [], `preload/services 里缺少这些 pal 方法: ${missing.join(', ')}`);
+});
+
+test('任务书：preload/main/contract 同步，详情有区块，桌面端不暴露 advance/reset', () => {
+  const main = readRepoFile('main.js');
+  const pre = readRepoFile('preload.js');
+  const pal = readRepoFile('services/pal.js');
+  const detail = readRepoFile('renderer/detail.js');
+  const app = readRepoFile('renderer/app.js');
+  const contract = readRepoFile('CONTRACT.md');
+
+  for (const name of ['book', 'bookConfirm']) {
+    assert.match(pre, new RegExp(`\\b${name}\\s*:`), `preload 缺少 ${name}`);
+    assert.match(main, new RegExp(`^\\s*${name},`, 'm'), `main METHOD_TABLE 缺少 ${name}`);
+    assert.ok(contract.includes(`\`${name}(`), `CONTRACT §4 方法表缺少 ${name}()`);
+  }
+  assert.match(pre, /book:\s*\(name\)\s*=>\s*call\('book',\s*name\)/, 'book(name) 走白名单调用');
+  assert.match(pre, /bookConfirm:\s*\(name,\s*stage,\s*opts\)\s*=>\s*call\('bookConfirm',\s*name,\s*stage,\s*opts\)/);
+
+  // 主进程：从实例记录解析 root，再显式 --project 调 CLI；没有任务书翻成 exists:false
+  assert.match(main, /async function book\(name\)\s*\{[\s\S]*?instanceRoot\(name\)[\s\S]*?pal\.book\(root\)/, 'book 必须经 instanceRoot 取安装根');
+  assert.match(main, /没有任务书/);
+  assert.match(main, /exists:\s*false/);
+  assert.match(pal, /\['book',\s*'--project',\s*root,\s*'--json'\]/, 'book 必须显式 --project <root> --json');
+  assert.match(pal, /'book',\s*'confirm',\s*stage,\s*'--project',\s*root/, 'confirm 必须走 pal book confirm <stage> --project <root>');
+  assert.doesNotMatch(pal, /'book',\s*'advance'/, '桌面端不拼 advance');
+  assert.doesNotMatch(pal, /'book',\s*'reset'/, '桌面端不拼 reset');
+
+  // 渲染层：详情任务书区块、动作路由、无内联样式
+  assert.match(detail, /data-region="detail-book"/);
+  assert.match(detail, /data-testid="detail-book-empty"/);
+  assert.ok(detail.includes('这个实例没有任务书'));
+  assert.ok(detail.includes('人工确认当前步'));
+  assert.ok(detail.includes('证据核实') && detail.includes('人工确认'));
+  assert.doesNotMatch(detail, /\sstyle="/, '任务书区块不得出现内联 style');
+  for (const action of ['detail-refresh-book', 'detail-book-confirm', 'confirm-book', 'detail-book-confirm-cancel']) {
+    assert.match(app, new RegExp(`case '${action}':`), `app.js 缺少动作 ${action}`);
+  }
+  assert.match(app, /pal\.bookConfirm\(instanceRef\(instance\),\s*stageId\)/);
 });
 
 test('index.html：CSP 保持 default-src self，无 unsafe-eval', () => {
