@@ -190,3 +190,7 @@ parts:
   - id: book
     kind: config
     from: ./book.json
+  - id: demo-ab4928c
+    kind: doc
+    from: ./notes/demo-ab4928c.md
+    summary: demo

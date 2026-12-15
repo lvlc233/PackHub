@@ -9,3 +9,7 @@ parts:
     kind: doc
     from: ./notes/note-6abeb58.md
     summary: 终稿的标准化内容检测与替换规则
+  - id: note-7114dca
+    kind: doc
+    from: ./notes/note-7114dca.md
+    summary: 终稿的符号优化

@@ -1,0 +1,7 @@
+apiVersion: packhub.dev/author/v0
+pack:
+  name: lvlc233/untitled-2
+  version: 0.1.0
+  title: 产品
+  visibility: private
+parts: []
