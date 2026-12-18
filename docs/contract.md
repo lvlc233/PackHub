@@ -235,9 +235,11 @@ resources:
 ```
 
 - `stages` 有序，`id` 小写字母开头、只含小写字母/数字/减号、不重复；`title` 缺省等于 id。`track` 只是展示分组，不编码依赖、解锁或分支。
+- `requires` 是显式前置：id 必须在书内、不能自指、不可成环（可以后声明），只有前置全部完成的任务才可做；旧进度里已完成的任务不因新增前置被撤销。`key: true` 标关键目标（`goals`）。`current` 只是推荐入口（优先可做的关键任务，其次未完成关键任务的可做直接前置，并列按展示顺序），不是唯一可做项。
+- `resources` 引用应用调整后仍可用的部件 id（未加入、已排除或是任务书自身在编译时报错）；`criterion` 是人读的验收标准，不参与机器判定。
 - 一步的 `evidence` 缺省 = 这一步没有机器可核实的产物，只能人确认；有 `evidence` 时全部证据通过才算。
 - **落点**：所有宿主统一落 `.packhub/books/<id>.json`（`destination('book')`，缺省 `.packhub/books`，`${layout.bookDir}` 是它的插值）；不进宿主的 knowledge / prompt 面，agent 不直接读协议，读的是 `pal book` 的渲染结果。
-- **宿主入口**：内核说明块对所有带任务书的包单列「任务书（人机共用的进度页）」一节，给 `pal book` / `pal book advance <步骤id>` / `pal book confirm <步骤id>`，任务书资源不再重复列进「可用的能力」；`claude-code` 另经适配器写 `.claude/commands/book.md` 斜杠命令，其它宿主只靠说明块。
+- **宿主入口**：内核说明块对所有带任务书的包单列「任务书（人机共用的进度页）」一节，指向 `pal book --json`（`goals` / `available`）与 `pal book show <任务id> --json`（做法、验收、资源、前置），产物齐了用 `pal book advance <步骤id>` 核实、人明确确认后才用 `pal book confirm <步骤id>`，不按数组顺序逐项执行；任务书资源不再重复列进「可用的能力」；`claude-code` 另经适配器写 `.claude/commands/book.md` 斜杠命令，其它宿主只靠说明块。
 
 **进度**（`.packhub/book-state.json`，本机，不随包走）：
 
@@ -255,11 +257,11 @@ resources:
 ```
 
 - 书按资源 id 分；旧版「根上直接 `done` / `events`」的单书形状读时归到 id `book`，不为了读而重写磁盘。
-- 完成只有两种来源：`advance` 先核对全部证据（文件存在、`minBytes`、`contains`），通过才写 `done`，事件 `by: 'evidence'`；`confirm` 由人确认，事件 `by: 'confirm'`。`current` 由 `stages` 顺序里第一个不在 `done` 的 id 算出，不单独存。
+- 完成只有两种来源：`advance` 先核对全部证据（文件存在、`minBytes`、`contains`），通过才写 `done`，事件 `by: 'evidence'`；`confirm` 由人确认，事件 `by: 'confirm'`。两条路径都先查前置：缺 `requires` 时失败且不改状态，不能用 confirm 跳过汇合条件。可做任务（`available`）由未完成且无缺前置算出，推荐任务（`current`）单独算出，都不写盘；阶段按 `track` 展示分组。
 - **进度是用户数据，不是包产物**：只增不改，不在 `state.written` 里，升级（`pal update`）、回滚、卸载、重装、项目里重新安装都不动它；`pal remove` 删 managed 实例整根时随根一起删。包更新只换 `.packhub/books/` 里的书定义；`done` 里当前书已没有的 id 由视图忽略，事件保留；同 id 的阶段再来时进度继续生效。
-- CLI：`pal book` 看当前步（默认文本，`--json` 给 BookView）；`pal book advance <步骤id> [--note]` 证据推进；`pal book confirm <步骤id> [--note]` 人工确认；`pal book reset [--yes]` 只清这一本。`--book <id>` 指定多本书里的那一本；`--html <路径>` 改 HTML 输出位置（缺省 `<root>/.packhub/book.html`）。进度按书 id 存：改掉书的资源 id 等于另一本书，旧进度留着但不再挂到新书。
+- CLI：`pal book` 看进度、关键目标与可做任务（默认文本，`--json` 给 BookView）；`pal book show <任务id> [--json]` 只读所选任务的做法、验收、资源、前置与后续；`pal book advance <步骤id> [--note]` 证据推进；`pal book confirm <步骤id> [--note]` 人工确认；`pal book reset [--yes]` 只清这一本。`--book <id>` 指定多本书里的那一本；`--html <路径>` 改 HTML 输出位置（缺省 `<root>/.packhub/book.html`）。进度按书 id 存：改掉书的资源 id 等于另一本书，旧进度留着但不再挂到新书。
 - 安装根解析：`--project` > 环境变量 `PACKHUB_INSTANCE_ROOT`（PAL 起宿主进程时注入实例根）> 从当前目录往上找含 `.packhub` 的目录。
-- BookView（`--json` 与 HTML 同源）：`{ apiVersion, book, title?, about?, current?, done, total, complete, stages: [{ ...stage, status: 'done'|'current'|'todo', by? }], html? }`；`done` 只列当前书里存在的阶段，`complete` 全部阶段完成时为 true。
+- BookView（`--json` 与 HTML 同源）：`{ apiVersion, book, title?, about?, current?, available, goals, done, total, complete, stages: [{ ...stage, status: 'done'|'current'|'todo', blockedBy, leadsTo, by? }], html? }`；`done` 只列当前书里存在的阶段，`available` 是未完成且无缺前置的任务 id，`goals` 是 `key` 任务 id，`current` 是推荐入口；`blockedBy` 是尚未完成的前置、`leadsTo` 是直接依赖它的任务；`complete` 全部阶段完成时为 true。
 
 ## 2 Plan（`packhub.dev/plan/v0`）
 

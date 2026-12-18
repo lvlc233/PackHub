@@ -1,4 +1,4 @@
-// pal book：任务书的唯一入口。agent 调一次就拿到「当前步 + 进度 + 可点开的 HTML」。
+// pal book：任务书的唯一入口。agent 调一次就拿到「可选任务、依赖、进度与 HTML」。
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { defineCommand } from 'citty';
@@ -83,7 +83,7 @@ export const book = defineCommand({
   meta: {
     name: 'book',
     description:
-      '任务书：pal book 看当前步；advance <步骤id> 按证据推进；confirm <步骤id> 人工确认；reset 清空本机进度',
+      '任务书：pal book 看可做任务；show <任务id> 看详情；advance <步骤id> 按证据推进；confirm <步骤id> 人工确认；reset 清空本机进度',
   },
   // 不用 citty 的 subCommands：它把 --project 后面的目录误认成子命令。
   // 动作做第一个位置参数，用户敲的形状仍是 pal book / pal book advance / pal book confirm / pal book reset。
@@ -91,9 +91,9 @@ export const book = defineCommand({
     action: {
       type: 'positional',
       required: false,
-      description: '缺省 status：看进度；advance 提交一步证据；confirm 人确认完成；reset 清空本机进度',
+      description: '缺省 status：看进度；show 看指定任务；advance 提交一步证据；confirm 人确认完成；reset 清空本机进度',
     },
-    stage: { type: 'positional', required: false, description: 'advance / confirm 用的步骤 id' },
+    stage: { type: 'positional', required: false, description: 'show / advance / confirm 用的任务 id' },
     note: { type: 'string', description: 'advance / confirm 的可选备注，写进事件记录' },
     project: {
       type: 'string',
@@ -106,13 +106,28 @@ export const book = defineCommand({
   },
   async run({ args }) {
     const action = text(args.action, 'status');
-    if (action !== 'status' && action !== 'advance' && action !== 'confirm' && action !== 'reset') {
+    if (action !== 'status' && action !== 'show' && action !== 'advance' && action !== 'confirm' && action !== 'reset') {
       throw new PalError('invalid-input', `未知的任务书动作：${action}`, {
-        hint: 'pal book 看进度；pal book advance <步骤id>；pal book confirm <步骤id>；pal book reset。',
+        hint: 'pal book 看进度；pal book show <任务id>；pal book advance <步骤id>；pal book confirm <步骤id>；pal book reset。',
       });
     }
     const root = resolveRoot(args.project);
     const hit = locate(root, args.book);
+
+    if (action === 'show') {
+      const view = bookView(hit.book, progressOf(readState(root), hit.id), { id: hit.id });
+      const stage = view.stages.find((s) => s.id === text(args.stage));
+      if (!stage) throw new PalError('invalid-input', '请指定书内任务 id', { hint: 'pal book 看所有任务及 id。' });
+      if (args.json) {
+        const related = new Set([...(stage.requires ?? []), ...stage.leadsTo]);
+        console.log(JSON.stringify({
+          book: hit.id, title: view.title, stage, available: view.available.includes(stage.id),
+          related: view.stages.filter((s) => related.has(s.id)).map(({ id, title, track, status, blockedBy }) =>
+            ({ id, title, track, status, blockedBy })),
+        }, null, 2));
+      } else console.log(renderText(view, stage.id));
+      return;
+    }
 
     if (action === 'status') {
       render(root, hit, renderOptions(args));
@@ -123,7 +138,7 @@ export const book = defineCommand({
       const stage = text(args.stage);
       if (!stage) {
         throw new PalError('invalid-input', 'advance 要给步骤 id', {
-          hint: 'pal book advance <步骤id>；不知道有哪些步骤就先跑 pal book 看当前步。',
+          hint: 'pal book advance <步骤id>；不知道有哪些步骤就先跑 pal book 看可做任务。',
         });
       }
       const state = readState(root);
@@ -131,7 +146,7 @@ export const book = defineCommand({
       const result = advanceBook(root, hit.book, state, hit.id, stage, note || undefined);
       if (!result.ok) {
         const details = result.failures.map((f) => `${f.path}：${f.reason}`).join('；');
-        throw new PalError('invalid-input', `这一步的证据还没齐：${stage}`, {
+        throw new PalError('invalid-input', `暂时无法完成任务：${stage}`, {
           hint: `${details}。产物齐了再跑一次；状态没有改动。`,
           details: { failures: result.failures },
         });
@@ -140,7 +155,7 @@ export const book = defineCommand({
       const view = render(root, hit, renderOptions(args));
       if (!args.json) {
         console.log(result.already ? `\n这一步之前已经完成：${stage}` : `\n已完成：${stage}（证据核实）`);
-        if (view.current) console.log(`下一步：${view.current}`);
+        if (view.current) console.log(`推荐任务：${view.current}`);
       }
       return;
     }
@@ -166,7 +181,7 @@ export const book = defineCommand({
       const view = render(root, hit, renderOptions(args));
       if (!args.json) {
         console.log(result.already ? `\n这一步之前已经完成：${stage}` : `\n已完成：${stage}（人工确认）`);
-        if (view.current) console.log(`下一步：${view.current}`);
+        if (view.current) console.log(`推荐任务：${view.current}`);
       }
       return;
     }

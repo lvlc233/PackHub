@@ -99,6 +99,18 @@ function currentOf(root: string, cwd: string): { current?: string; total: number
 }
 
 describe('任务书：作者→安装→宿主→pal book', () => {
+  it('任务引用的是整合后的资源，排除、缺失或引用任务书会挡住构建', async () => {
+    const dir = tmp('packhub-book-resource-');
+    writeFileSync(join(dir, 'rules.md'), '规则');
+    writeFileSync(join(dir, 'book.json'), bookJson([{ id: 'check', title: '检查', resources: ['rules', 'unknown', 'book'] }]));
+    writeFileSync(join(dir, 'pack.yaml'), packYaml('0.1.0') + '\nadjust:\n  exclude:\n    - part: rules\n');
+    const result = await materialize({ dir, outDir: join(dir, 'out') });
+    expect(result.ok).toBe(false);
+    for (const id of ['rules', 'unknown', 'book']) {
+      expect(result.issues.some((i) => i.message.includes(`不可用的资源 ${id}`))).toBe(true);
+    }
+  });
+
   it('说明块有任务书入口；pal book 在安装目录直接可用；证据与人工确认两条路；更新与卸载继承进度', async () => {
     const project = tmp('packhub-book-flow-proj-');
     const v1 = await buildPack(STAGES_V1, '0.1.0');

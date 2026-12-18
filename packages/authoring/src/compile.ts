@@ -368,7 +368,18 @@ function checkSources(
           issues.error({ code: 'source', file, line: line(`${path}.from`), field: 'from', message: `任务书要指向一个 json 文件：${part.from} 是目录` });
         } else {
           try {
-            parseBook(readFileSync(abs, 'utf8'), part.from);
+            const book = parseBook(readFileSync(abs, 'utf8'), part.from);
+            const usable = new Set(parts.filter((p) => p.kind !== 'book' && !excluded.has(p.id)).map((p) => p.id));
+            for (const task of book.stages) {
+              for (const id of task.resources ?? []) {
+                if (usable.has(id)) continue;
+                issues.error({
+                  code: 'shape', file, line: line(`${path}.from`), field: 'from',
+                  message: `${part.from} 的任务「${task.title}」引用了不可用的资源 ${id}（未加入、已排除或是任务书）`,
+                  fix: '在任务中改选可安装的资源，或恢复该部件',
+                });
+              }
+            }
           } catch (err) {
             issues.error({ code: 'shape', file, line: line(`${path}.from`), field: 'from', message: (err as Error).message });
           }

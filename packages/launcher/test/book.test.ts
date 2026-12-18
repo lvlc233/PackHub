@@ -123,6 +123,44 @@ describe('任务书状态机（纯逻辑）', () => {
     ).toThrow(/重复/);
   });
 
+  it('跨章节前置可以后声明，关键目标优先推荐，两种完成方式都不能跳过汇合条件', () => {
+    const book = parseBook(JSON.stringify({ apiVersion: BOOK_API_VERSION, stages: [
+      { id: 'bonus', title: '自由探索' },
+      { id: 'ship', title: '交付', key: true, requires: ['write', 'cover'], evidence: [{ path: 'ready' }] },
+      { id: 'write', track: '文案' }, { id: 'cover', track: '视觉' },
+    ] }), 'book');
+    const root = temp();
+    writeFileSync(join(root, 'ready'), 'ok');
+    const state = emptyState();
+    const first = bookView(book, { done: [], events: [], updatedAt: '' });
+    expect(first).toMatchObject({ goals: ['ship'], current: 'write', available: ['bonus', 'write', 'cover'] });
+    expect(first.stages[3]?.leadsTo).toEqual(['ship']);
+    const cover = confirm(book, state, 'book', 'cover').state;
+    expect(bookView(book, cover.books.book!).stages[1]?.blockedBy).toEqual(['write']);
+    for (const attempt of [confirm(book, cover, 'book', 'ship'), advance(root, book, cover, 'book', 'ship')]) {
+      expect(attempt.ok).toBe(false);
+      expect(attempt.state).toBe(cover);
+      expect(attempt.failures[0]?.path).toBe('write');
+    }
+    const written = confirm(book, cover, 'book', 'write').state;
+    expect(bookView(book, written.books.book!).current).toBe('ship');
+    const shipped = advance(root, book, written, 'book', 'ship').state;
+    expect(bookView(book, shipped.books.book!)).toMatchObject({ complete: false, available: ['bonus'] });
+    expect(confirm(book, shipped, 'book', 'ship').already).toBe(true);
+    const old = { done: ['ship'], events: [], updatedAt: '' };
+    expect(bookView(book, old).stages[1]).toMatchObject({ status: 'done', blockedBy: [] });
+  });
+
+  it('拒绝无效依赖和错误资源引用形状', () => {
+    const check = (stages: unknown[]) => parseBook(JSON.stringify({ apiVersion: BOOK_API_VERSION, stages }), 'book');
+    expect(() => check([{ id: 'a', requires: ['a'] }])).toThrow(/自己/);
+    expect(() => check([{ id: 'a', requires: ['b'] }])).toThrow(/不存在/);
+    expect(() => check([{ id: 'a', requires: ['b'] }, { id: 'b', requires: ['a'] }])).toThrow(/循环/);
+    expect(() => check([{ id: 'a', resources: ['x', ' x '] }])).toThrow(/重复/);
+    expect(() => check([{ id: 'a', key: 'true' }])).toThrow(/布尔/);
+    expect(() => check([{ id: 'a', requires: 'b' }])).toThrow(/数组/);
+  });
+
   it('证据没齐不改状态；齐了才推进，current 由 done 算出', () => {
     const book = fixtureBook();
     const root = temp();
@@ -240,6 +278,25 @@ describe('pal book（CLI 级）', () => {
     const state = readFileSync(join(root, '.packhub', 'book-state.json'), 'utf8');
     expect(state).toContain('"people"');
     expect(state).toContain('"by": "confirm"');
+  });
+
+  it('show 只读所选任务和相邻关系，未解锁时不写进度', () => {
+    const book = fixtureBook();
+    book.stages.push({
+      id: 'ship', title: '交付', key: true, criterion: '完成核对', resources: ['a', 'b'], requires: ['people'],
+    });
+    const root = installedRoot(book);
+    const focus = pal(['book', 'show', 'ship', '--json'], root);
+    expect(focus.status, focus.stderr).toBe(0);
+    expect(JSON.parse(focus.stdout)).toMatchObject({
+      available: false, stage: { id: 'ship', resources: ['a', 'b'], criterion: '完成核对', blockedBy: ['people'] },
+      related: [{ id: 'people' }],
+    });
+    expect(focus.stdout).not.toContain('hunt/topic.md');
+    expect(pal(['book', 'confirm', 'ship'], root).status).toBe(2);
+    expect(existsSync(join(root, '.packhub', 'book-state.json'))).toBe(false);
+    expect(pal(['book', 'confirm', 'people'], root).status).toBe(0);
+    expect(JSON.parse(pal(['book', 'show', 'ship', '--json'], root).stdout).available).toBe(true);
   });
 
   it('不给 --project：从当前目录往上找，或用 PACKHUB_INSTANCE_ROOT', () => {

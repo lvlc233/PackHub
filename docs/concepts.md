@@ -65,10 +65,10 @@ Pack 不编码运行顺序、固定产物链或循环。把「先 A 再 B 再 C�
 
 随包走的一份进度定义，加一份属于这台机器安装的进度。它是**人机共用的进度页**：包这一层能做什么、下一步是什么、走到哪了，人和 agent 读的是同一份。
 
-- 定义是资源：作者面 `kind: book` 的部件（`book.json`：标题、说明、有序的步骤；步骤可带产物证据），编译成 v0 的 `type: book` 资源，落到 `.packhub/books/<id>.json`。资源负责「书里写什么」，不负责流程编排、依赖或解锁。
+- 定义是资源：作者面 `kind: book` 的部件（`book.json`：标题、说明、步骤；步骤可带产物证据、显式前置 `requires`、关键目标 `key`、人读验收 `criterion` 与要用的包内资源 `resources`），编译成 v0 的 `type: book` 资源，落到 `.packhub/books/<id>.json`。资源负责「书里写什么」，不负责流程编排。
 - 进度是用户数据：`.packhub/book-state.json`，按书 id 记 `done` 与事件；升级、回滚、卸载、重装都保留，`pal remove` 删实例根时随之删。包更新只换书定义，删掉的步骤由视图忽略。
-- 完成只有两种来源：产物经证据核实（`pal book advance <步骤id>`），或人确认（`pal book confirm <步骤id>`）。当前步是第一个未完成的步骤，由 `done` 算出。
-- 入口：所有宿主的说明块都带「任务书」一节，指向 `pal book`；`claude-code` 另有 `/book` 命令。`pal book --json`、生成的 HTML、工作台与 PAL 桌面端读同一份 `BookView`。
+- 完成只有两种来源：产物经证据核实（`pal book advance <步骤id>`），或人确认（`pal book confirm <步骤id>`）；两者都要先完成显式前置 `requires`。可做任务由前置算出，`current` 只是推荐入口（优先关键目标），不按数组顺序强制推进。
+- 入口：所有宿主的说明块都带「任务书」一节，指向 `pal book`（`--json` 看 `goals` / `available`）与 `pal book show <任务id>`；`claude-code` 另有 `/book` 命令。`pal book --json`、生成的 HTML、工作台与 PAL 桌面端读同一份 `BookView`。
 
 ### Manifest（清单）
 

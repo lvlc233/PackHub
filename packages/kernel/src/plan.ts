@@ -894,7 +894,7 @@ function instructionBlock(
           '任务书（人机共用的进度页）：',
           ...books.map((r) => {
             const sum = (r.summary ?? '').replace(/[。.!！;；]\s*$/, '');
-            return `- \`${r.id}\`${sum ? `：${sum}` : ''}。当前步与进度用 \`pal book\` 看；产物齐了用 \`pal book advance <步骤id>\` 提交（按证据核实）；需要人确认的用 \`pal book confirm <步骤id>\`。`;
+            return `- \`${r.id}\`${sum ? `：${sum}` : ''}。用 \`pal book --json\` 看关键目标 goals 和可做任务 available，多本书时各命令加 \`--book ${r.id}\`。按用户想要的结果选任务，用 \`pal book show <任务id> --json\` 读做法、验收、前置和本包调整后的资源。缺前置时说明原因，不按数组顺序逐项执行。产物齐了用 \`pal book advance <步骤id>\` 核实。仅在人明确确认后用 \`pal book confirm <步骤id>\`。`;
           }),
         ]
       : []),

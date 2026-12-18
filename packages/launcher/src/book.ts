@@ -10,7 +10,6 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import {
   BOOK_STATE_API_VERSION,
   bookView,
-  completedBy,
   emptyBookState,
   nowIso,
   parseBook,
@@ -115,8 +114,19 @@ export function checkEvidence(root: string, evidence: { path: string; minBytes?:
   return null;
 }
 
-function findStage(book: Book, stageId: string) {
-  return book.stages.find((stage) => stage.id === stageId);
+/** 两条写入路径都先查前置，旧进度优先，升级增加前置也不撤销已完成的任务。 */
+function checkStage(book: Book, state: BookStateFile, bookId: string, stageId: string): AdvanceResult | undefined {
+  const view = bookView(book, progressOf(state, bookId));
+  const stage = view.stages.find((s) => s.id === stageId);
+  if (!stage) return { ok: false, state, failures: [{ path: stageId, reason: `书里没有这个任务 id：${stageId}` }] };
+  if (stage.status === 'done') return { ok: true, state, failures: [], already: true, by: stage.by };
+  if (stage.blockedBy.length) {
+    const failures = stage.blockedBy.map((id) => ({
+      path: id,
+      reason: `请先完成「${view.stages.find((s) => s.id === id)!.title}」`,
+    }));
+    return { ok: false, state, failures };
+  }
 }
 
 function markDone(
@@ -149,13 +159,9 @@ export function advance(
   note?: string,
   at = nowIso(),
 ): AdvanceResult {
-  const stage = findStage(book, stageId);
-  if (!stage) {
-    return { ok: false, state, failures: [{ path: stageId, reason: `书里没有这个步骤 id：${stageId}` }] };
-  }
-  if (progressOf(state, bookId).done.includes(stageId)) {
-    return { ok: true, state, failures: [], already: true, by: completedBy(progressOf(state, bookId), stageId) };
-  }
+  const checked = checkStage(book, state, bookId, stageId);
+  if (checked) return checked;
+  const stage = book.stages.find((s) => s.id === stageId)!;
   const evidence = stage.evidence ?? [];
   if (evidence.length === 0) {
     return {
@@ -178,13 +184,8 @@ export function confirm(
   note?: string,
   at = nowIso(),
 ): AdvanceResult {
-  const stage = findStage(book, stageId);
-  if (!stage) {
-    return { ok: false, state, failures: [{ path: stageId, reason: `书里没有这个步骤 id：${stageId}` }] };
-  }
-  if (progressOf(state, bookId).done.includes(stageId)) {
-    return { ok: true, state, failures: [], already: true, by: completedBy(progressOf(state, bookId), stageId) };
-  }
+  const checked = checkStage(book, state, bookId, stageId);
+  if (checked) return checked;
   return { ok: true, state: markDone(state, bookId, stageId, 'confirm', note, at), failures: [], by: 'confirm' };
 }
 
@@ -201,123 +202,45 @@ export function viewOf(book: Book, progress: BookProgress, id: string, htmlPath?
 
 export { bookView };
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+export { renderHtml } from './book-reader.ts';
+import { renderHtml, chapterName, evidenceText } from './book-reader.ts';
 
-function bookTitle(view: BookView): string {
-  return view.title ?? '任务书';
-}
-
-function statusLabel(status: string): string {
-  return status === 'done' ? '已完成' : status === 'current' ? '当前' : '未开始';
-}
-
-function byLabel(by: BookBy | undefined): string {
-  return by === 'confirm' ? '人工确认' : by === 'evidence' ? '证据核实' : '';
-}
-
-/** 自包含 HTML：内联样式、无外链、无时间戳（确定性）。 */
-export function renderHtml(view: BookView): string {
-  const doneCount = view.done.length;
-  return `<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(bookTitle(view))}</title>
-<style>
-body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.65;color:var(--fg,#1f2328);background:var(--bg,#fff)}
-h1{font-size:22px;margin:0 0 6px} h2{font-size:15px;margin:24px 0 10px;color:#57606a}
-.about{color:#57606a;margin:0 0 18px}
-.bar{height:8px;border-radius:4px;background:#e6e6e6;overflow:hidden;margin:10px 0 20px}
-.bar>i{display:block;height:100%;background:#0969da}
-.stage{border:1px solid #d0d7de;border-radius:10px;padding:14px 18px;margin:10px 0}
-.stage.current{border-color:#0969da;box-shadow:0 0 0 2px rgba(9,105,218,.15)}
-.stage.done{opacity:.72}
-.stage header{display:flex;align-items:center;gap:10px}
-.stage h3{font-size:15px;margin:0;font-weight:500}
-.badge{font-size:11px;border-radius:999px;padding:2px 8px;border:1px solid #d0d7de;color:#57606a}
-.stage.current .badge{border-color:#0969da;color:#0969da}
-.stage.done .badge{border-color:#2da44e;color:#2da44e}
-p{margin:8px 0 0} .next{color:#57606a;font-size:13px} .evidence{color:#57606a;font-size:12px}
-.muted{color:#8c959f;font-size:12px;margin-top:28px}
-.done-note{margin-top:18px;padding:10px 14px;border-radius:8px;background:#ddf4ff;color:#0969da}
-@media(prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}.bar{background:#30363d}.stage{border-color:#30363d}.badge{border-color:#30363d;color:#8b949e}.about,.next,.evidence{color:#8b949e}}
-</style>
-<div class="wrap">
-<h1>${escapeHtml(bookTitle(view))}</h1>
-${view.about ? `<p class="about">${escapeHtml(view.about)}</p>` : ''}
-<div class="bar"><i style="width:${view.total === 0 ? 0 : Math.round((doneCount / view.total) * 100)}%"></i></div>
-<div class="muted">${doneCount} / ${view.total} 步完成</div>
-${groupsForHtml(view)}
-${view.complete ? '<p class="done-note">全部阶段已完成：要不要开新会话，做下一轮体验？</p>' : ''}
-<div class="muted">由 pal book 生成 · 进度存在本机 .packhub/book-state.json</div>
-</div>`;
-}
-
-function groupsForHtml(view: BookView): string {
-  const tracks = new Map<string, typeof view.stages>();
-  for (const stage of view.stages) {
-    const key = stage.track ?? 'main';
-    if (!tracks.has(key)) tracks.set(key, []);
-    tracks.get(key)!.push(stage);
-  }
-  return [...tracks.entries()]
-    .map(([track, stages]) => {
-      const name = track === 'main' ? '主线' : track === 'side' ? '支线' : track;
-      return `<h2>${escapeHtml(name)}</h2>${stages
-        .map((stage) => {
-          const label = statusLabel(stage.status);
-          const by = stage.status === 'done' ? ` · ${byLabel(stage.by)}` : '';
-          const evidence = stage.evidence?.length
-            ? `<p class="evidence">证据：${stage.evidence
-                .map((e) => `${escapeHtml(e.path)}${e.minBytes ? `（至少 ${e.minBytes} 字节）` : ''}`)
-                .join('；')}</p>`
-            : '';
-          return `<div class="stage ${stage.status}">
-  <header><span class="badge">${escapeHtml(label)}${escapeHtml(by)}</span><h3>${escapeHtml(stage.title)}</h3></header>
-  ${stage.purpose ? `<p>${escapeHtml(stage.purpose)}</p>` : ''}
-  ${stage.next ? `<p class="next"><b>下一步</b> ${escapeHtml(stage.next)}</p>` : ''}
-  ${evidence}
-</div>`;
-        })
-        .join('\n')}`;
-    })
-    .join('\n');
-}
-
-/** 人读文本：CLI 默认输出。 */
-export function renderText(view: BookView): string {
-  const lines: string[] = [];
-  lines.push(view.title ?? '任务书');
+export function renderText(view: BookView, focus?: string): string {
+  const titles = new Map(view.stages.map((s) => [s.id, s.title]));
+  const lines = [view.title ?? '任务书'];
   if (view.about) lines.push(view.about);
-  lines.push(`进度 ${view.done.length} / ${view.total}`);
-  lines.push('');
+  const goals = view.goals.filter((id) => view.done.includes(id));
+  lines.push(`进度 ${view.done.length} / ${view.total} · ${view.available.length} 项可做` +
+    (view.goals.length ? ` · 关键目标 ${goals.length} / ${view.goals.length}` : ''));
+  const groups = new Map<string, BookView['stages']>();
   for (const stage of view.stages) {
-    const mark = stage.status === 'done' ? '✓' : stage.status === 'current' ? '▶' : '·';
-    const by = stage.status === 'done' ? `（${byLabel(stage.by)}）` : '';
-    lines.push(`${mark} ${stage.title}${by}${stage.status === 'current' ? '  ← 当前' : ''}`);
-    if (stage.status === 'current') {
-      if (stage.purpose) lines.push(`  目的：${stage.purpose}`);
-      if (stage.next) lines.push(`  下一步：${stage.next}`);
-      if (stage.evidence && stage.evidence.length > 0) {
-        for (const e of stage.evidence) {
-          const extra = [e.minBytes ? `至少 ${e.minBytes} 字节` : '', e.contains?.length ? `含「${e.contains.join('」「')}」` : '']
-            .filter(Boolean)
-            .join('，');
-          lines.push(`  证据：${e.path}${extra ? `（${extra}）` : ''}`);
-        }
-        lines.push(`  产物齐了：pal book advance ${stage.id} --note "..."`);
-      } else {
-        lines.push(`  这一步没有可核实的产物：pal book confirm ${stage.id} --note "..."`);
+    if (focus && stage.id !== focus) continue;
+    const name = chapterName(stage.track);
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name)!.push(stage);
+  }
+  for (const [name, stages] of groups) {
+    lines.push('', `【${name}】`);
+    for (const stage of stages) {
+      const done = stage.status === 'done';
+      const by = done ? `（${stage.by === 'confirm' ? '人工确认' : '证据核实'}）` : '';
+      const state = done ? '' : stage.blockedBy.length ? `需先完成 ${stage.blockedBy.map(id => titles.get(id)).join('、')}`
+        : stage.id === view.current ? '推荐 · 可做' : '可做';
+      lines.push(`${done ? '✓' : stage.key ? '★' : '·'} ${stage.title}${by}  [${stage.id}] ${state}`.trim());
+      if (!focus && (done || stage.blockedBy.length)) continue;
+      if (stage.purpose) lines.push(`  目标  ${stage.purpose}`);
+      if (stage.next) lines.push(`  做法  ${stage.next}`);
+      if (stage.resources?.length) lines.push(`  包内资源  ${stage.resources.join('、')}`);
+      if (stage.criterion) lines.push(`  验收  ${stage.criterion}`);
+      for (const item of stage.evidence ?? []) lines.push(`  产物  ${evidenceText(item)}`);
+      if (focus && stage.leadsTo.length) lines.push(`  后续  ${stage.leadsTo.map(id => titles.get(id)).join('、')}`);
+      if (!done && !stage.blockedBy.length) {
+        const action = stage.evidence?.length ? 'advance' : 'confirm';
+        lines.push(`  ${action === 'advance' ? '核实产物' : '人工确认'}  pal book ${action} ${stage.id}${view.book ? ` --book ${view.book}` : ''}`);
       }
     }
   }
-  if (view.complete) lines.push('', '全部阶段已完成：要不要开新会话，做下一轮体验？');
+  if (view.complete) lines.push('', '全部阶段已完成。要不要开新会话，做下一轮体验？');
   return lines.join('\n');
 }
 

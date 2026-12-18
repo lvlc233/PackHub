@@ -3,7 +3,7 @@
 // 书定义是包资源（type: 'book'，落点 `.packhub/books/<id>.json`），只读，随包走；
 // 进度是用户数据（`.packhub/book-state.json`），不随包走，包升级/重装都保留。
 // 这一步完成只有两种来源：产物被证据核实（by: 'evidence'）或人确认（by: 'confirm'）。
-// 当前阶段由 done 按 stages 顺序算出，不单独存。
+// 章节用于阅读，只有显式前置约束完成。current 是兼容旧调用方的推荐入口。
 
 export const BOOK_API_VERSION = 'packhub.dev/book/v0';
 export const BOOK_STATE_API_VERSION = 'packhub.dev/book-state/v0';
@@ -26,6 +26,14 @@ export interface BookStage {
   next?: string;
   /** 分组标签（main / side / 自定义），只做展示分组，不是流程语义 */
   track?: string;
+  /** 作者标出的核心目标，独立于章节、依赖和全书收集进度。 */
+  key?: boolean;
+  /** 在记录完成前，需要全部完成的任务。 */
+  requires?: string[];
+  /** 组合包内资源，引用应用调整后的部件 id。 */
+  resources?: string[];
+  /** 人能读懂的验收标准，与机器可检查的文件条件互补。 */
+  criterion?: string;
   /** 证据缺省 = 这一步没有机器可核实的产物，完成靠人确认 */
   evidence?: BookEvidence[];
 }
@@ -63,6 +71,8 @@ export type StageStatus = 'done' | 'current' | 'todo';
 
 export interface BookStageView extends BookStage {
   status: StageStatus;
+  blockedBy: string[];
+  leadsTo: string[];
   /** 已完成阶段的来源；未完成不出现 */
   by?: BookBy;
 }
@@ -75,6 +85,8 @@ export interface BookView {
   title?: string;
   about?: string;
   current?: string;
+  available: string[];
+  goals: string[];
   done: string[];
   total: number;
   complete: boolean;
@@ -138,6 +150,20 @@ function parseStage(value: unknown, source: string, index: number): BookStage {
   if (purpose) stage.purpose = purpose;
   if (next) stage.next = next;
   if (track) stage.track = track;
+  const criterion = str(raw.criterion);
+  if (criterion) stage.criterion = criterion;
+  if (raw.key !== undefined && typeof raw.key !== 'boolean') throw new Error(`${source} 的 ${id}.key 要是布尔值`);
+  if (raw.key) stage.key = true;
+  for (const field of ['requires', 'resources'] as const) {
+    const items = raw[field];
+    if (items === undefined) continue;
+    if (!Array.isArray(items) || items.some((item) => !str(item))) {
+      throw new Error(`${source} 的 ${id}.${field} 要是非空字符串组成的数组`);
+    }
+    const ids = items.map((item: string) => item.trim());
+    if (new Set(ids).size !== ids.length) throw new Error(`${source} 的 ${id}.${field} 有重复引用`);
+    if (ids.length) stage[field] = ids;
+  }
   if (raw.evidence !== undefined) {
     if (!Array.isArray(raw.evidence)) throw new Error(`${source} 的 stage ${id} 的 evidence 要是数组`);
     const evidence = raw.evidence.map((item, i) => parseEvidence(item, source, `stage ${id} 的 evidence[${i}]`));
@@ -169,6 +195,25 @@ export function parseBook(text: string, source: string): Book {
     seen.add(parsed.id);
     return parsed;
   });
+  for (const stage of stages) {
+    for (const id of stage.requires ?? []) {
+      if (!seen.has(id)) throw new Error(`${source} 的 ${stage.id} 引用了不存在的前置任务 ${id}`);
+      if (id === stage.id) throw new Error(`${source} 的 ${stage.id} 不能依赖自己`);
+    }
+  }
+  // 按前置数量剥去可达任务，避免深链耗尽调用栈。
+  const pending = new Map(stages.map((s) => [s.id, s.requires?.length ?? 0]));
+  const children = dependents(stages);
+  const queue = stages.filter((s) => !pending.get(s.id)).map((s) => s.id);
+  for (const id of queue) {
+    pending.delete(id);
+    for (const child of children.get(id)!) {
+      const left = pending.get(child)! - 1;
+      pending.set(child, left);
+      if (!left) queue.push(child);
+    }
+  }
+  if (pending.size) throw new Error(`${source} 有循环依赖，受影响的任务：${[...pending.keys()].join('、')}`);
   const book: Book = { apiVersion: BOOK_API_VERSION, stages };
   const title = str(raw.title);
   const about = str(raw.about);
@@ -235,9 +280,26 @@ export function progressOf(stateFile: BookStateFile, bookId: string): BookProgre
   return stateFile.books[bookId] ?? emptyProgress();
 }
 
-/** 当前阶段：stages 里第一个不在 done 的 id；全做完返回 undefined。 */
+function dependents(stages: BookStage[]): Map<string, string[]> {
+  const children = new Map(stages.map((stage) => [stage.id, [] as string[]]));
+  for (const stage of stages) {
+    for (const id of stage.requires ?? []) children.get(id)?.push(stage.id);
+  }
+  return children;
+}
+
+/** 先推荐可做的关键任务，其次推荐能通往关键目标的入口。并列时沿用作者的展示顺序。 */
 export function currentStage(book: Book, done: readonly string[]): string | undefined {
-  return book.stages.find((stage) => !done.includes(stage.id))?.id;
+  const finished = new Set(done);
+  const open = book.stages.filter((s) => !finished.has(s.id) && s.requires?.every((id) => finished.has(id)) !== false);
+  const key = open.find((s) => s.key);
+  if (key) return key.id;
+  const stages = new Map(book.stages.map((s) => [s.id, s]));
+  const needed = new Set(book.stages.filter((s) => s.key && !finished.has(s.id)).map((s) => s.id));
+  for (const id of needed) {
+    for (const parent of stages.get(id)?.requires ?? []) if (!finished.has(parent)) needed.add(parent);
+  }
+  return (open.find((s) => needed.has(s.id)) ?? open[0])?.id;
 }
 
 /** 某个已完成阶段是由什么完成的；旧事件没有 by 时按证据核实算。 */
@@ -259,6 +321,18 @@ export function bookView(
   const known = new Set(book.stages.map((stage) => stage.id));
   const done = progress.done.filter((id) => known.has(id));
   const current = currentStage(book, done);
+  const finished = new Set(done);
+  const children = dependents(book.stages);
+  const stages = book.stages.map((stage): BookStageView => {
+    const by = completedBy(progress, stage.id);
+    return {
+      ...stage,
+      status: finished.has(stage.id) ? 'done' : stage.id === current ? 'current' : 'todo',
+      blockedBy: finished.has(stage.id) ? [] : (stage.requires ?? []).filter((id) => !finished.has(id)),
+      leadsTo: children.get(stage.id)!,
+      ...(by ? { by } : {}),
+    };
+  });
   return {
     apiVersion: BOOK_STATE_API_VERSION,
     ...(opts.id ? { book: opts.id } : {}),
@@ -268,14 +342,9 @@ export function bookView(
     done,
     total: book.stages.length,
     complete: book.stages.length > 0 && done.length === book.stages.length,
-    stages: book.stages.map((stage) => {
-      const by = completedBy(progress, stage.id);
-      return {
-        ...stage,
-        status: done.includes(stage.id) ? 'done' : stage.id === current ? 'current' : 'todo',
-        ...(by ? { by } : {}),
-      };
-    }),
+    available: stages.filter((s) => s.status !== 'done' && !s.blockedBy.length).map((s) => s.id),
+    goals: stages.filter((s) => s.key).map((s) => s.id),
+    stages,
     ...(opts.html ? { html: opts.html } : {}),
   };
 }

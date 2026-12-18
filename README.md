@@ -39,7 +39,7 @@ pnpm packhub ship review-kit --to ./registry
 
 - `check` 的绿来自临时目录里的真装 + 断言，不是"算过计划"；判定表在 `packages/authoring/src/check.ts`，判定依据见 `docs/contract.md` 的意图一节。
 - 非 public 包不能写公共索引：`ship --out <目录>` 走 PR 模式，不写索引。
-- 整合包可以带一本任务书（人机共用的进度页）：`pack.yaml` 部件写 `kind: book`、`from: ./book.json`，形状见 [docs/contract.md](docs/contract.md) §1.5；装好后 agent 与人都用 `pal book` 看当前步，`pal book advance <步骤id>` 按产物证据推进、`pal book confirm <步骤id>` 人工确认。进度是本机用户数据，包升级/卸载保留。
+- 整合包可以带一本任务书（人机共用的进度页）：`pack.yaml` 部件写 `kind: book`、`from: ./book.json`，形状见 [docs/contract.md](docs/contract.md) §1.5；装好后 agent 与人都用 `pal book` 看可做任务与关键目标、`pal book show <任务id>` 看单个任务的做法与验收，`pal book advance <步骤id>` 按产物证据推进、`pal book confirm <步骤id>` 人工确认；声明了前置 `requires` 的任务要先完成前置。进度是本机用户数据，包升级/卸载保留。
 - 旧 v0 包用 `packhub import <v0 目录> --to <新目录>` 迁移；`install.exec` / `scenario` / 被引用的 `vars` 会被显式拒绝，不会静默丢。
 - `build` 产出 `build/v0`（标准 v0 包目录 + 锁）与 `<owner>-<name>-<version>.phub`；`pal install` 装的就是它。
 
