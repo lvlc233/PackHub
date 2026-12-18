@@ -1,0 +1,7 @@
+interface:
+  display_name: "公众号写作陪跑与记录"
+  short_description: "按 SOP 一步步陪写，并记录用户每一步操作、截图和每次改稿副本"
+  default_prompt: "请使用 $wechat-writing-companion 带我按公众号写作 SOP 一步步完成。先问我要工作位置，再把我的操作和截图记到工作区的记录文档，稿子每次有实际修改就留一个新版本副本。"
+
+policy:
+  allow_implicit_invocation: false

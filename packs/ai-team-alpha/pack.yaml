@@ -1,0 +1,7 @@
+apiVersion: packhub.dev/author/v0
+pack:
+  name: lvlc233/ai-team-alpha
+  version: "0.1.0"
+  title: AI团队α
+  visibility: private
+parts: []

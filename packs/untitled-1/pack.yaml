@@ -1,7 +1,7 @@
 apiVersion: packhub.dev/author/v0
 pack:
   name: lvlc233/untitled-1
-  version: 0.1.3
+  version: 0.1.4
   title: 公众号运营
   visibility: private
 adjust:
@@ -163,6 +163,10 @@ parts:
   - id: ai-wechat-writing
     kind: skill
     from: ./resources/skills/ai-wechat-writing
+  - id: wechat-writing-companion
+    kind: skill
+    from: ./resources/skills/wechat-writing-companion
+    summary: 按 SOP 逐步陪跑，把操作、截图和每次改稿副本记入用户工作区。
   - id: wechat-cover
     kind: skill
     from: ./resources/skills/wechat-cover
@@ -187,6 +191,10 @@ parts:
     kind: skill
     from: ./resources/skills/chinese-pos-expression-audit
     origin: github:ditingdapeng/ThinkingLearning/chinese-pos-expression-audit@344e1265eb8e49525a91340dd59dd67fccfc031c
+  - id: wechat-writing-sop
+    kind: doc
+    from: ./notes/wechat-writing-sop.md
+    summary: 公众号写作 SOP 速查
   - id: book
     kind: book
     from: ./book.json

@@ -1,63 +1,90 @@
 {
   "apiVersion": "packhub.dev/book/v0",
-  "title": "公众号写作",
-  "about": "从选题到发布复盘，把一篇稿子走完；主线跑完以后，下一轮体验建议开新会话。",
+  "title": "把一篇文章交到读者手里",
+  "about": "开工前先完成「准备写作工作区」，之后的操作、截图和稿件版本都留在那里。只有想法就从选题开始。手里已有稿子，可以直接取标题、做封面或打磨表达。想发布时，点开「排版发布」检查还缺什么。",
   "stages": [
     {
-      "id": "topic",
-      "title": "选题",
-      "purpose": "定下写什么、写给谁，后面每一步都按它对齐",
-      "next": "把主题、读者和手上的素材写进 hunt/topic.md",
-      "track": "main",
+      "id": "prepare", "track": "准备", "title": "准备写作工作区",
+      "purpose": "先定下这次的材料、稿件、截图和记录放在哪里。",
+      "next": "向用户要一个可写的工作位置：本地文件夹路径，或飞书文件夹。确认后调用 wechat-writing-companion 初始化记录文档和目录，把工作位置写进记录；后面每一步都在这里完成。",
+      "criterion": "工作位置可读写，记录文档已经建好，后面的产物有固定落点。",
+      "resources": ["wechat-writing-companion"]
+    },
+    {
+      "id": "topic", "track": "内容策划", "title": "确定选题", "key": true,
+      "purpose": "让读者能认出自己的问题。",
+      "next": "从读者最近的一次困惑切入。把写给谁、遇到什么问题、手边能证明什么写进 hunt/topic.md。",
+      "criterion": "用一句话说清读者看完能做什么。",
+      "requires": ["prepare"], "resources": ["wechat-writing-companion"],
       "evidence": [{ "path": "hunt/topic.md", "minBytes": 20 }]
     },
     {
-      "id": "framework",
-      "title": "定框架",
-      "purpose": "先把文章骨架和暂定标题定下来，避免写初稿时反复推倒",
-      "next": "让写手 skill 按主题出框架，正文存到 drafts/framework.md",
-      "track": "main",
+      "id": "framework", "track": "内容策划", "title": "设计文章框架",
+      "purpose": "把选题变成有事例支撑的文章骨架。",
+      "next": "用选题卡拟出开头、两三个小节和结尾，每节旁边标出需要的素材，存到 drafts/framework.md。",
+      "criterion": "每节回答一个具体问题，需要实测的地方列出测试办法。",
+      "requires": ["topic"], "resources": ["wechat-writing-companion", "ai-wechat-writing"],
       "evidence": [{ "path": "drafts/framework.md", "minBytes": 40 }]
     },
     {
-      "id": "draft",
-      "title": "写初稿",
-      "purpose": "把框架变成一篇完整文章，素材和实测记录都对得上",
-      "next": "按框架写完整初稿，存到 drafts/draft.md",
-      "track": "main",
+      "id": "draft", "track": "正文", "title": "准备正文", "key": true,
+      "purpose": "得到一篇可以交给别人审阅的完整文章。",
+      "next": "已有成稿就放入 drafts/draft.md。只有框架时，用确认过的框架和实测材料写初稿，缺证据的地方留待核对。",
+      "criterion": "文章有完整开头和结尾，案例与来源对得上。",
+      "requires": ["prepare"], "resources": ["wechat-writing-companion", "ai-wechat-writing"],
       "evidence": [{ "path": "drafts/draft.md", "minBytes": 100 }]
     },
     {
-      "id": "title",
-      "title": "取标题",
-      "purpose": "标题要有内容支撑，不靠夸大和情绪词硬撑",
-      "next": "让写手 skill 给几个标题方向，连同理由写进 drafts/titles.md",
-      "track": "main",
+      "id": "polish", "track": "正文", "title": "打磨生硬表达",
+      "purpose": "把一段难读的文字改成自己会说的话。",
+      "next": "贴一段原文。先找出抽象、冗余的表达，再按文章语气给一版改写，逐句核对事实。",
+      "criterion": "朗读顺口，数字、引用和原意都保留。",
+      "requires": ["prepare"], "resources": ["wechat-writing-companion", "chinese-pos-expression-audit", "ai-wechat-writing"]
+    },
+    {
+      "id": "title", "track": "标题与视觉", "title": "取标题",
+      "purpose": "让读者在打开文章前就看懂它能解决什么。",
+      "next": "贴出梗概或现成文章，请写手按读者收益、实际场景和具体问题各拟一题。把候选和选择理由留在 drafts/titles.md。",
+      "criterion": "选中的标题有正文依据，读者不会被夸大的效果误导。",
+      "requires": ["prepare"], "resources": ["wechat-writing-companion", "ai-wechat-writing"],
       "evidence": [{ "path": "drafts/titles.md", "minBytes": 20 }]
     },
     {
-      "id": "cover",
-      "title": "做封面",
-      "purpose": "封面和标题、正文是同一篇稿子的三个面",
-      "next": "用封面 skill 出图，保存到 assets/cover.png",
-      "track": "main",
+      "id": "cover", "track": "标题与视觉", "title": "做封面",
+      "purpose": "用一张图传递文章的核心场景。",
+      "next": "给出文章主题、视觉主体和想要的氛围。用封面工具出图，缩到列表尺寸检查辨识度，存为 assets/cover.png。",
+      "criterion": "缩略图仍看得清主体，与文章表达一致。",
+      "requires": ["prepare"], "resources": ["wechat-writing-companion", "wechat-cover"],
       "evidence": [{ "path": "assets/cover.png", "minBytes": 1024 }]
     },
     {
-      "id": "publish",
-      "title": "排版发布",
-      "purpose": "把 Markdown 变成可发布稿，并留下发布链接",
-      "next": "把定稿排版成公众号文章，发布后把链接记到 published/links.md",
-      "track": "main",
+      "id": "proof", "track": "正文", "title": "核对稿件事实",
+      "requires": ["draft"], "resources": ["wechat-writing-companion"],
+      "next": "在 drafts/draft.md 里区分实测记录、官方示例与个人判断，对照原始材料检查关键数字。",
+      "criterion": "无法核实的结论已删除或明确标注。"
+    },
+    {
+      "id": "publish", "track": "发布与复盘", "title": "排版发布", "key": true,
+      "purpose": "把正文、标题和封面合成可发布的文章。",
+      "next": "用定稿和选定的标题、封面排版，在手机上预览。由作者决定是否发布，发布后将真实链接记到 published/links.md。",
+      "criterion": "预览无错位，作者已发布，读者能打开链接。",
+      "requires": ["proof", "title", "cover"], "resources": ["wechat-writing-companion"],
       "evidence": [{ "path": "published/links.md", "minBytes": 20 }]
     },
     {
-      "id": "review",
-      "title": "数据复盘",
-      "purpose": "回头看这一轮哪一步值得复用；想做新体验就开新会话，别把旧上下文带进去",
-      "next": "把阅读、转发、留言和下一步想法写进 review/retro.md",
-      "track": "side",
+      "id": "review", "track": "发布与复盘", "title": "数据复盘",
+      "purpose": "从读者的真实反应里找下一篇的切口。",
+      "next": "在 review/retro.md 摘录一条有代表性的反馈，对照阅读和转发数据，写下下次想验证的改动。",
+      "criterion": "留下一个可验证的选题或写法。",
+      "requires": ["publish"], "resources": ["wechat-writing-companion"],
       "evidence": [{ "path": "review/retro.md", "minBytes": 20 }]
+    },
+    {
+      "id": "writing-sop", "track": "速查", "title": "公众号写作 SOP",
+      "purpose": "随手查新人从工具准备到排版发布的完整写作流程。",
+      "next": "不用从头执行。需要查某一环节时，直接打开包内资源 wechat-writing-sop 的原文，按目录定位到对应章节。",
+      "criterion": "需要查流程、工具或发布要求时，能直接读到对应的 SOP 原文。",
+      "resources": ["wechat-writing-sop"]
     }
   ]
 }
