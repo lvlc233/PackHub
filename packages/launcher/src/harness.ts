@@ -1,8 +1,47 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
-import { delimiter, extname, isAbsolute, join, sep } from 'node:path';
-import { instanceKinds, isInstanceKind, requireAdapter, type InstanceKind } from './layout.ts';
-import { PalError } from './errors.ts';
+import { existsSync } from 'node:fs';
+import { extname, join, sep } from 'node:path';
+import {
+  defaultInterfaceFor,
+  harness,
+  interfaceTraits,
+  interfacesFor,
+  type AppCandidate,
+  type InterfaceOwnership,
+  type InterfaceSurface,
+  type LaunchKind,
+} from '@packhub/kernel';
+import { resolveApp } from './apps.ts';
+import { instanceKinds, isInstanceKind, requireAdapter, type HarnessAdapter, type InstanceKind } from './layout.ts';
+import { PalError, isPalError } from './errors.ts';
+import { whichSync } from './platform.ts';
+
+export { whichSync };
+
+/** 桌面 app 模式的入口探测结果（不启动）：找到就带路径与发现来源，找不到给原因与试过的候选。 */
+export interface DesktopAppProbe {
+  /** app 模式 id */
+  mode: string;
+  ok: boolean;
+  path?: string;
+  source?: string;
+  reason?: string;
+  tried?: AppCandidate[];
+}
+
+/** 宿主在桌面端（图形界面）能呈现的界面与入口事实：宿主页与 `pal hosts --json` 共用。 */
+export interface HarnessDesktop {
+  /** 桌面端的默认界面 id（默认界面桌面能呈现且可用就它，否则第一条能呈现的；没有 = null） */
+  defaultMode: string | null;
+  modes: {
+    id: string;
+    label: string;
+    kind: LaunchKind;
+    surface: InterfaceSurface;
+    ownership: InterfaceOwnership;
+  }[];
+  apps: DesktopAppProbe[];
+}
 
 /** 宿主发现结果：装了没有、在哪、什么版本、能不能由 PAL 起。dir 是项目目录形态，不是宿主。 */
 export interface HarnessInfo {
@@ -21,6 +60,8 @@ export interface HarnessInfo {
   reason?: string;
   /** 探测失败时的原因（不等于不可用，可能是超时） */
   probeError?: string;
+  /** 桌面端能力与桌面 app 入口探测（只读）：宿主页、`pal hosts --json` 用 */
+  desktop?: HarnessDesktop;
 }
 
 export interface DiscoverOptions {
@@ -29,49 +70,35 @@ export interface DiscoverOptions {
   timeoutMs?: number;
 }
 
-const WINDOWS_EXTS = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD')
-  .split(';')
-  .map((ext) => ext.trim().toLowerCase())
-  .filter(Boolean);
-
-function fileNameOf(command: string): string {
-  const last = command.split(/[\\/]/).pop() ?? command;
-  return last.replace(/\.(exe|cmd|bat|ps1|com)$/i, '').toLowerCase();
-}
-
-/** 在 PATH 里找一个可执行文件；Windows 按 PATHEXT 展开。不调用 shell，不猜。 */
-export function whichSync(command: string): string | undefined {
-  const candidates: string[] = [];
-  const hasSep = command.includes('/') || command.includes('\\');
-  if (isAbsolute(command) || hasSep) {
-    candidates.push(command);
-  } else {
-    const path = process.env.PATH ?? '';
-    for (const dir of path.split(delimiter)) {
-      if (!dir) continue;
-      candidates.push(join(dir, command));
+/** 宿主在桌面端的模式与 app 入口探测：只读 fs / env，不启动任何东西。 */
+function desktopProbe(id: InstanceKind, adapter: HarnessAdapter): HarnessDesktop | undefined {
+  if (id === 'dir' || adapter.modes.length === 0) return undefined;
+  const spec = harness(id);
+  const defaultMode = spec ? (defaultInterfaceFor(spec, 'desktop')?.id ?? null) : null;
+  // 只列桌面端能呈现的界面（kernel 的客户端能力矩阵说了算，不在宿主页二次过滤）
+  const modes = interfacesFor(adapter, 'desktop').map((mode) => ({
+    id: mode.id,
+    label: mode.label,
+    kind: mode.kind,
+    ...interfaceTraits(mode),
+  }));
+  const apps: DesktopAppProbe[] = [];
+  for (const mode of adapter.modes) {
+    if (mode.kind !== 'app' || !mode.app) continue;
+    try {
+      const resolved = resolveApp(mode.app, { label: mode.label });
+      apps.push({ mode: mode.id, ok: true, path: resolved.path, source: resolved.source });
+    } catch (err) {
+      const tried = isPalError(err) ? ((err.details?.candidates as AppCandidate[] | undefined) ?? []) : [];
+      apps.push({
+        mode: mode.id,
+        ok: false,
+        reason: err instanceof Error ? err.message : String(err),
+        tried,
+      });
     }
   }
-  // Windows 上同名文件可能同时有 .cmd 垫片和无扩展名的 bash 壳；先认 PATHEXT 里的可执行形式
-  const exts =
-    process.platform === 'win32' && extname(command) === ''
-      ? [...WINDOWS_EXTS, '']
-      : [''];
-
-  for (const candidate of candidates) {
-    for (const ext of exts) {
-      const file = candidate + ext;
-      try {
-        const stat = statSync(file);
-        if (!stat.isFile()) continue;
-        if (process.platform !== 'win32' && (stat.mode & 0o111) === 0) continue;
-        return file;
-      } catch {
-        /* 下一个 */
-      }
-    }
-  }
-  return undefined;
+  return { defaultMode, modes, apps };
 }
 
 /** cmd.exe 垫片：带空格/符号的参数包起来，整条命令再包一层引号（/s 会剥掉外层）。 */
@@ -159,6 +186,7 @@ export function discoverHarness(id: InstanceKind, opts: DiscoverOptions = {}): H
     }
   }
 
+  const desktopInfo = desktopProbe(id, adapter);
   const base: HarnessInfo = {
     id,
     label: adapter.label,
@@ -169,6 +197,7 @@ export function discoverHarness(id: InstanceKind, opts: DiscoverOptions = {}): H
     available: false,
     startable: adapter.modes.length > 0,
     ...(!adapter.modes.length && adapter.noStartReason ? { reason: adapter.noStartReason } : {}),
+    ...(desktopInfo ? { desktop: desktopInfo } : {}),
   };
 
   if (!binary) {

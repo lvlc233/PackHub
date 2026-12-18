@@ -49,20 +49,31 @@ review: 格式升版、字段增删、apiVersion 变化、命令输出形状变�
 
 ## 0.5 宿主启动模式（`LaunchMode`）
 
-`HarnessSpec.modes` 是适配器声明的启动方式表（`packages/kernel/src/harness/contract.ts`）。CLI 用 `pal start <home> --mode <id>` 选，不写用 `HarnessSpec.defaultMode`（缺省 `modes[0]`）；`--list-modes` 只打印表、不启动。模式 id 在同一个宿主里唯一，注册时校验（重复 id、`defaultMode` 指向不存在的模式都直接抛错）。
+`HarnessSpec.modes` 是适配器声明的启动方式表（`packages/kernel/src/harness/contract.ts`），同时也是宿主能呈现给用户的**界面**清单（mode id = 界面 id）。CLI 用 `pal start <home> --on cli|desktop [--mode <id>]` 选；`pal interfaces <home> --on cli|desktop [--json]` 只列这个客户端能呈现的界面与默认（不启动、不要求 `--mode` 合法）。模式 id 在同一个宿主里唯一，注册时校验（重复 id、`defaultMode` 指向不存在的模式都直接抛错）。
 
 | 字段 | 形 | 含义 |
 |---|---|---|
-| `id` | string | 模式 id（`web` / `app` / `tui` …），`--mode` 收的值 |
-| `label` | string | 人读名字（`--list-modes`、错误信息） |
-| `kind` | `server` \| `foreground` \| `app` | 执行路径：core 托管 / 前台 exec / detached app |
+| `id` | string | 模式 / 界面 id（`web` / `app` / `tui` …），`--mode` 收的值 |
+| `label` | string | 人读名字（界面下拉、错误信息） |
+| `kind` | `server` \| `foreground` \| `app` | 执行机制（core 托管 / 前台 exec / detached app）；它决定界面固有的 `surface` 与 `ownership`（见 `interfaceTraits`） |
 | `command` | string? | 可执行文件名；不写用 `HarnessSpec.executable` |
 | `args` | `(ctx: StartContext) => string[]`? | 参数拼法；不写 = 不带参数 |
 | `url` / `readyTimeoutMs` | RegExp? / number? | 只有 `server` 用：从启动输出里认地址、等地址超时。地址只认本机服务（`127.0.0.1` / `localhost`）；多条候选时按「端口 = 本次端口 > 带 token > 最后出现」选，一条本机地址都没有就保持 `url` 为空，不拿日志里的 registry / npm 链接兜底 |
 | `cwd` | `'home-root'`? | 前台模式默认从实例根启动；可被 `--dir` / `--home-root` / launch.json 的 `dir` 覆盖 |
 | `usesProfile` | boolean? | 这条模式读 `StartContext.profile`；不写 = 给它 `--profile` 是用法错 |
 | `available` | `(ctx: LaunchAvailability) => true \| string`? | 当前 home 上能不能用；string 是不可用原因 |
-| `app` | `{ env: string; candidates(home): string[] }`? | 只有 `app` 用：可执行文件先看环境变量，再按候选路径找 |
+| `app` | `{ env: string; sources: AppSource[] }`? | 只有 `app` 用：先看环境变量 `env`；没有它时由平台库存（`launcher/src/inventory.ts`）按 `sources` 的**身份数据**解析入口（带来源，按优先级）：`appx { family, entries }` 按 Windows 商店包族 + 清单入口匹配（扫执行别名按 reparse point 目标命中包身份，不依赖别名名字；退到 `WindowsApps\<family>_*\app\<entry>` 包目录），`installDir { env, dir, exe }` 是传统安装器的环境变量根 + 产品目录 + 可执行名。宿主模块只写数据，不碰 fs / 路径拼法 |
+
+**呈现界面模型：客户端能力 + 生命周期归属（单一权威，界面不猜）**
+
+- `interfaceTraits(mode)`：由执行机制 `kind` 给出界面固有属性 `{ surface: 'terminal' | 'web' | 'window', ownership: 'managed' | 'handoff' | 'delegated' }`：foreground→terminal/handoff、server→web/managed、app→window/delegated。
+- 客户端 `PresentationClient = 'cli' | 'desktop'`：`cli` 能呈现三种面；`desktop`（没有真终端的图形界面）只呈现 `web` / `window`。`servesClient(mode, client)` 判一条，`interfacesFor(spec, client)` 按声明顺序给列表，`defaultInterfaceFor(spec, client)` 给默认（宿主默认界面客户端能呈现就用它，否则第一条能呈现的；只有终端界面的宿主 → `undefined`）。**不再有 `desktopLaunchable` 这类桌面专用规则、模式上的 `desktop` 布尔或每个客户端一个 `xxxDefaultMode` 字段。**
+- launcher 的 `resolveInterfaceFor(record, client, requested?)` 是唯一选择入口：显式 `--mode` 必须存在、这个客户端能呈现、当前 home 可用；不写用客户端默认（`defaultClientInterface`：宿主默认界面可呈现且可用就它，否则第一条可用的）；一条能呈现的都没有 → `invalid-input`（如“桌面端没有能呈现的界面（只有 terminal）”，提示 `pal run <实例>`）。`--on` 默认 `cli`；CLI 不写 `--mode` 的语义仍是“该客户端的默认界面”（cli 即宿主默认）。
+- 桌面端**每个 `start` 都带 `--on desktop`**：不选界面时不带 `--mode`（由 CLI 回答默认），不自己判断 surface / 默认值、不做旧形状兜底；界面列表只读 `pal interfaces <home> --on desktop --json` → `{ harness, label, client: 'desktop', default, interfaces: [{ id, label, surface, ownership, default, available, reason? }] }`。
+- 桌面应用入口解析统一在 `launcher/src/apps.ts`（`resolveApp`）：环境变量优先（显式指了就以它为准，不静默回退）→ 适配器 `locate` 的候选按存在性取第一条 → 带上来源（启动事件 `app-start.source`、`pal hosts --json` 的 `desktop.apps[].source`）；存在性判断走 `launcher/src/platform.ts`（`stat` 失败时退回 `lstat`，兼容 MSIX 执行别名这类 reparse point）。
+- `pal hosts [--json]`：宿主发现（只读）——宿主表 / CLI 探测 / 版本 / 桌面端能呈现的界面与默认 / 桌面 app 入口解析的唯一来源（`desktop.modes` 只列桌面客户端能呈现的界面，每条带 `surface` / `ownership`）；`pal health --hosts` 打印同一份 `hostDiscovery()`。加宿主只需在 kernel 注册模块（含界面表与 `app.sources` 身份数据），桌面端宿主页经 `pal hosts --json` 自动拿到，不维护第二张表。
+- `pal interfaces <home> --on <client> --json` 与 `pal hosts --json` 顶层带 `protocol`（CLI ↔ 桌面端 JSON 协议版本，当前 1）与 `build`（bundle 内容哈希，来自 `dist/local/build.json`；源码直跑 = `dev`）。`pal --version --json` 给 `{ version, protocol, buildId }`。桌面端 `services/pal.js` 只认相同的 `protocol`，不一致抛 `protocol-mismatch`（明确指去 `pnpm release:local`），不猜旧形状。
+- **生命周期归属**：`managed`（server）由 core 看护；`handoff`（terminal）退出即结束；`delegated`（window / app）由应用自己管存在状态（单实例、再次呈现只是唤起）——启动 pid 只作启动记录 / `stop` 参考，`deriveStatus / statusView / ps / health` **不按它判死活**（pid 退场不标 broken / stale / fail）。
 
 `StartContext` 是 `args(ctx)` 的入参，PAL 在 spawn 前构造：
 
@@ -74,7 +85,7 @@ review: 格式升版、字段增删、apiVersion 变化、命令输出形状变�
 | `patchFile` | string? | 额外补丁层（dsh 的 MCP 接线走 `--patch`） |
 | `profile` | string? | 启动用的 profile；只有 `usesProfile` 的模式读它 |
 
-`LaunchAvailability` 是 `available` 的入参：`attached`（这份 home 是不是宿主真实全局目录）、`home`、`profile`（记录里的值）。解析在 launcher 的 `launchModes.ts`：`--mode` > 记录里的 `launchMode`（`packhub.dev/instance/v0` 的可选字段）> 适配器默认。不可用与未知的模式退 2，并列出可选值或原因。
+`LaunchAvailability` 是 `available` 的入参：`attached`（这份 home 是不是宿主真实全局目录）、`home`、`profile`（记录里的值）。解析在 launcher 的 `launchModes.ts` → `resolveInterfaceFor(record, client, requested?)`：显式 `--mode`（界面 id）> 该客户端的默认界面（`defaultClientInterface` 结合 `available`）。不存在 / 这个客户端不能呈现 / 当前 home 不可用 / 一条能呈现的都没有，一律退 2，并给出适配该客户端的可选值或原因。
 
 **`--mode` 的用法边界**（CLI 在拉起 core / spawn 之前核对，配错一律退 2）：
 
@@ -98,7 +109,7 @@ dsh 的 web 模式 argv 形状固定为 `--profile <名字> [--patch <文件>] -
 
 `app` 模式没有 URL：`pal ps` 的 port / url 为空、`pal logs` 没有启动输出、`pal health` 只看进程在不在。`pal restart` 只走 `server` 模式（记录里的 `launchMode` 是 server 时回到那一条，是 app / 前台模式时退回默认 server 模式），不会把 app 重起成网页。
 
-`app` 的 home 走环境变量：spawn 时把宿主的 home 变量（dsh 是 `DSH_HOME`）指到记录里的 home，attached 与 managed 实例用的是同一条启动方式，窗口读的就是这个实例的 home（技能、`AGENTS.md`、profile）。代价在 app 自己的状态上：dsh 的 `profiles/desktop` 由窗口第一次启动时生成、PAL 不写它；窗口认不了 `--patch` 那层 MCP 接线，要 MCP 用 server 模式。父进程的 `DSH_*` 会话事实（`DSH_PROFILE` / `DSH_PROFILE_DIR` / `DSH_SESSION_ID` / `DSH_WEB_URL` / `DSH_SHELL`）与 `ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS` 都不传给窗口。宿主 app 自身是单实例的（dsh 的 Electron 锁在 userData，与 home 无关）：已经开着一个窗口时再 `pal start --mode app`，新进程把焦点交回已有窗口后自己退出，记录里的 pid 随即变成死的——同一时间只开一个窗口，换实例先 `pal stop`。
+`app` 的 home 走环境变量：spawn 时把宿主的 home 变量（dsh 是 `DSH_HOME`）指到记录里的 home，attached 与 managed 实例用的是同一条启动方式，窗口读的就是这个实例的 home（技能、`AGENTS.md`、profile）。代价在 app 自己的状态上：dsh 的 `profiles/desktop` 由窗口第一次启动时生成、PAL 不写它；窗口认不了 `--patch` 那层 MCP 接线，要 MCP 用 server 模式。父进程的 `DSH_*` 会话事实（`DSH_PROFILE` / `DSH_PROFILE_DIR` / `DSH_SESSION_ID` / `DSH_WEB_URL` / `DSH_SHELL`）与 `ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS` 都不传给窗口。dsh 的桌面 app 是 Electron 单实例（锁在 userData，与 `DSH_HOME` 无关）：PAL 给每个实例传自己的 `--user-data-dir=<root>/.packhub/app-data`，所以不同实例可以各开一个窗口；同一个实例已经在跑时 `pal start --mode app` 按 `already-running` 拒绝，手工用同一 userData 再起一份时新进程把焦点交回已有窗口后自己退出。
 
 轮询看护只重起 `server` 模式：记录里的 `launchMode` 指向 `app` / `foreground` 时，进程死了只写 `broken`（清 pid / port / url），并追加 `watch-exit` 事件（`reason: 'not-restartable'`）；`launchMode` 没记或宿主没有这条模式时按 `server` 处理。
 

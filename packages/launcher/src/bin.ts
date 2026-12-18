@@ -11,6 +11,7 @@ import { renderUsage, runCommand, type CommandDef, type CommandMeta, type SubCom
 import { main } from './cli.ts';
 import { CORE_ENTRY, runCoreEntry } from './coreMain.ts';
 import { PalError, errorBody, isPalError } from './errors.ts';
+import { identity } from './protocol.ts';
 
 const rawArgs = process.argv.slice(2);
 
@@ -25,8 +26,10 @@ const REMOVED: Record<string, string> = {
   '--kind': '已改名：用 --host（旧名不保留）；见 pal install --help。',
   '--new': '--new 已删除：不写 target 就是新建 managed 命名 home；装进已有目录用 --home。',
   '--app':
-    '--app 已删除：启动方式改用模式。桌面 app 用 pal start <home> --mode app；' +
-    'pal start <home> --list-modes 看这个宿主有哪些模式。',
+    '--app 已删除：用 --on / --mode 选择呈现界面。桌面 app 用 pal start <home> --on desktop --mode app；' +
+    'pal interfaces <home> --on cli 看这个宿主有哪些界面。',
+  '--list-modes':
+    '--list-modes 已删除：用 pal interfaces <home> --on cli|desktop（--json 给结构化结果；桌面端默认由 CLI 回答）。',
 };
 
 function rejectRenamedFlags(): void {
@@ -64,7 +67,7 @@ const HELP_GROUPS: { title: string; names: string[] }[] = [
   },
   {
     title: '环境',
-    names: ['adopt', 'list', 'show', 'run', 'start', 'stop', 'restart', 'ps', 'health', 'logs', 'use', 'current', 'remove', 'config'],
+    names: ['adopt', 'list', 'show', 'run', 'start', 'interfaces', 'stop', 'restart', 'ps', 'health', 'hosts', 'logs', 'use', 'current', 'remove', 'config'],
   },
   { title: '搬运', names: ['clone', 'migrate', 'export', 'import', 'backup', 'restore'] },
   { title: '任务书', names: ['book'] },
@@ -128,9 +131,17 @@ async function run(): Promise<void> {
     await runCoreEntry(rawArgs.slice(1));
     return;
   }
-  // 只有 --version 一个参数时才算「查版本」，和 citty 一致
-  if (rawArgs.length === 1 && rawArgs[0] === '--version') {
+  // `--version`（可选 `--json`）：纯版本行，或身份 { version, protocol, buildId }
+  if (
+    rawArgs[0] === '--version' &&
+    rawArgs.length <= 2 &&
+    rawArgs.every((arg) => arg === '--version' || arg === '--json')
+  ) {
     const meta = await resolveValue<CommandMeta>(main.meta);
+    if (rawArgs.includes('--json')) {
+      console.log(JSON.stringify({ ...identity(), version: meta?.version ?? identity().version }, null, 2));
+      return;
+    }
     console.log(meta?.version ?? '');
     return;
   }

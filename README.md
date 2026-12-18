@@ -53,11 +53,12 @@ pnpm packhub ship review-kit --to ./registry
 # 默认 target：在 PAL 数据目录建 managed home，名字 <host>-<packslug>
 pnpm pal install test/fixtures/packs/team-conventions --host opencode
 pnpm pal run opencode-lvlc233-team-conventions
-# 启动方式由宿主声明为模式（pal start <home> --mode <id>），不写 --mode 用默认模式。
+# 启动方式由宿主声明为界面（pal start <home> --on cli|desktop [--mode <id>]），不写 --mode 用该客户端的默认界面（cli 即宿主默认）。
 # dsh 的默认模式是 web（server，交给 core 等地址）；opencode / claude-code 等默认 tui（前台 exec）
 pnpm pal install test/fixtures/packs/team-conventions --host dsh
 pnpm pal start dsh-lvlc233-team-conventions              # = --mode web
-pnpm pal start dsh-lvlc233-team-conventions --list-modes  # 看这个宿主有哪些模式、各自能不能用
+pnpm pal interfaces dsh-lvlc233-team-conventions --on cli     # 看 CLI 能呈现哪些界面、默认与可用性
+pnpm pal interfaces dsh-lvlc233-team-conventions --on desktop --json   # 桌面端能呈现的界面（唯一权威）
 # managed home 想沿用全局凭据：按该宿主的 credentialFiles 从已有全局目录复制进新 home
 # （attached 不需要：它直接就是宿主的全局目录；--project 没有 home 段，不能用）
 pnpm pal install test/fixtures/packs/team-conventions --host claude-code --from-home ~/.claude
@@ -84,7 +85,8 @@ pnpm pal start dsh-lvlc233-team-conventions --profile web
 # dsh 桌面 app（Electron 窗口）而不是 web 页面：--mode app；attached 与 managed 都能用
 # （窗口按 DSH_HOME 读记录里的 home，managed 的 profiles/desktop 由 app 第一次启动生成），
 # app 自己管 desktop profile，不接受 --profile / --port / --restart / --dir；
-# 不分配端口、不等 URL、不打开浏览器，记录里只有 pid；app 自身单实例，同一时间只有一个窗口
+# 不分配端口、不等 URL、不打开浏览器，记录里只有 pid；每个实例带自己的 --user-data-dir，
+# dsh 的 Electron 单实例锁按它分开，所以不同实例可以各开一个桌面窗口
 pnpm pal start dsh-lvlc233-team-conventions --mode app
 # app 可执行文件不在常见安装位置时，用 PAL_DSH_APP_BIN 指过去（下面按 PowerShell 写）
 $env:PAL_DSH_APP_BIN = 'C:\path\to\DeepSeek Harness.exe'
@@ -112,7 +114,7 @@ pnpm pal run antigravity-lvlc233-team-conventions
 # 其它宿主的模式：codex 有 tui / app，claude-code 有 tui；run 是 start --mode <默认前台模式> 的糖
 pnpm pal install test/fixtures/packs/team-conventions --host codex
 pnpm pal start codex-lvlc233-team-conventions --mode tui     # = pnpm pal run codex-lvlc233-team-conventions
-pnpm pal start codex-lvlc233-team-conventions --mode app     # 需要 PAL_CODEX_APP_BIN 指向 codex 桌面 app
+pnpm pal start codex-lvlc233-team-conventions --mode app     # 桌面 app：Windows 上认 ChatGPT 桌面端的执行别名；PAL_CODEX_APP_BIN 可覆盖
 pnpm pal start claude-code-lvlc233-team-conventions --mode tui
 
 # 每个 home 可放 launch.json（args/env/dir）；pal run <home> --init 生成空模板，--dry-run 看合并结果
@@ -123,6 +125,8 @@ pnpm pal adopt ~/.hermes --host hermes --name my-hermes
 pnpm pal install test/fixtures/packs/team-conventions --host hermes --home ~/.hermes
 
 pnpm pal health <home> --hosts     # home 体检 + 宿主发现（装没装、版本、能不能起）
+pnpm pal hosts --json              # 宿主发现（只读，单一来源）：CLI、版本、桌面端界面与默认、桌面 app 入口与发现来源/原因
+pnpm pal --version --json          # CLI 身份：version / protocol（与桌面端握手）/ buildId（bundle 哈希）
 pnpm pal health --leftovers        # 隔离区 / 失败现场 / 归档区里有什么（只读）
 pnpm pal list --history            # install / update 写的审计
 pnpm pal verify --home <home> --accept   # 本地改动被接受，体检不再报漂移
@@ -150,6 +154,8 @@ Node >= 22.13，包管理器 pnpm。
 ```bash
 pnpm install
 pnpm check                          # typecheck + surface 门禁 + 全部测试
+pnpm build:local                    # 出 dist/local（packhub.mjs + pal.mjs）；全局 pal 与 PAL 桌面端都跑这一份
+pnpm release:local                  # build:local + 重打 PAL 桌面端（先关掉运行中的 PAL）
 pnpm packhub new acme/demo tmp/demo-pack
 pnpm packhub check tmp/demo-pack --host claude-code
 pnpm packhub import test/fixtures/v0-packs/lvlc233/doc-review/0.1.0 --to tmp/doc-review

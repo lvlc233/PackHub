@@ -1,13 +1,13 @@
 // `pal start <home> --mode app`：起宿主的桌面 app（窗口），而不是 server / TUI。
 //
 // app 自己管自己的状态，也不监听端口：PAL 只负责 spawn + 记录 pid（spawnPid），
-// 不等 URL、不进 core 看护。可执行文件由模式声明（`LaunchMode.app`：先看环境变量，再按候选路径），
-// 解析的通用部分在 apps.ts；能不能用（例如 codex 的 app 只有环境变量一条路）由 `mode.available` 回答。
+// 不等 URL、不进 core 看护。可执行文件由模式声明（`LaunchMode.app`：环境变量优先，否则
+// 适配器按本机事实探测入口并标明来源），解析的通用部分在 apps.ts；能不能用由 `mode.available` 回答。
 // 窗口读哪个 home：spawn 时把宿主的 home 环境变量（dsh 是 DSH_HOME）指到记录里的 home，
 // 所以 attached 与 managed 实例用的是同一套启动方式。
 import { spawn as nodeSpawn } from 'node:child_process';
 import type { LaunchMode } from '@packhub/kernel';
-import { resolveAppBin } from './apps.ts';
+import { resolveApp } from './apps.ts';
 import { PalError } from './errors.ts';
 import { requireInstance, writeInstance, type InstanceRecord } from './index.ts';
 import { requireAdapter } from './layout.ts';
@@ -101,15 +101,19 @@ export function startAppInstance(idOrName: string, opts: AppStartOptions = {}): 
     writeInstance(healed);
   }
 
-  const bin =
-    opts.appBin ??
-    resolveAppBin(app, {
-      ...(opts.env ? { env: opts.env } : {}),
-      ...(rec.home ? { home: rec.home } : {}),
-      label: mode.label,
-    });
+  const resolved = opts.appBin
+    ? { path: opts.appBin, source: '调用方指定' }
+    : resolveApp(app, {
+        ...(opts.env ? { env: opts.env } : {}),
+        ...(rec.home ? { home: rec.home } : {}),
+        label: mode.label,
+      });
+  const bin = resolved.path;
+  // app 模式也可以按上下文带参数（例如 dsh 的 --user-data-dir 让每个实例有自己的 Electron userData，
+  // 多实例才能各开一个窗口）。没有 args 的 app 模式仍然不带参数直起。
+  const appArgs = mode.args?.({ port: 0, root: rec.root, ...(rec.home ? { home: rec.home } : {}) }) ?? [];
   // app 常是 .exe：直起；测试里的假 .cmd 垫片仍走 cmd /s /c（与宿主启动同一套判断）
-  const plan = spawnPlanFor(bin, []);
+  const plan = spawnPlanFor(bin, appArgs);
   const spawnFn = opts.spawn ?? (nodeSpawn as unknown as SpawnFn);
   const envName = requireAdapter(rec.harness).homeEnv;
   // 桌面 app 要一份干净环境：见 APP_ENV_DENY（PAL 自己的 Electron/Node 垫片 + 父进程的 DSH_*
@@ -170,7 +174,7 @@ export function startAppInstance(idOrName: string, opts: AppStartOptions = {}): 
   delete next.url;
   delete next.lastError;
   writeInstance(next);
-  appendEvent(rec.root, { event: 'app-start', pid, app: bin, mode: mode.id });
+  appendEvent(rec.root, { event: 'app-start', pid, app: bin, source: resolved.source, mode: mode.id });
 
   return requireInstance(rec.id)!;
 }

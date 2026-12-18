@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 /**
- * `pal start --mode` / `--list-modes` / `pal run` 的用法层：模式选择、可用性、参数与 kind 的匹配、
- * 三种执行路径（core / 前台 exec / app）。kernel 里模式表本身的断言在
- * packages/kernel/test/harness-modes.test.ts。
+ * `pal interfaces` / `pal start --on` / `--mode` / `pal run` 的用法层：呈现界面模型。
+ * 客户端能力（cli 三种面 / desktop 只有 web、window）在 kernel 的
+ * packages/kernel/test/harness-modes.test.ts 里锁；这里锁 CLI 如何用它回答、怎么退 2。
  */
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -130,66 +130,127 @@ function fakeTui(dir: string, name: string, file: string, exitCode: number): str
   ]);
 }
 
-describe('pal start --list-modes', () => {
-  it('人读：id / kind / 可用性 / 默认；attached 与 managed 的 dsh 都能用 app', () => {
+describe('pal interfaces --on cli|desktop（呈现界面的唯一来源）', () => {
+  it('人读：客户端能呈现的界面 + surface / ownership / 可用性；attached 与 managed dsh 都能用', () => {
     const palHome = tmp('pal-modes-list-');
     const base = tmp('pal-modes-list-base-');
     const attached = dshHome(base, ['web', 'desktop']);
     expect(palIn(palHome, ['install', packCopy(base), '--host', 'dsh', '--home', attached]).status).toBe(0);
 
-    const attachedOut = palIn(palHome, ['start', DSH_NAME, '--list-modes']);
+    const attachedOut = palIn(palHome, ['interfaces', DSH_NAME, '--on', 'cli']);
     expect(attachedOut.status, attachedOut.out).toBe(0);
-    expect(attachedOut.out).toContain('dsh 的启动模式（默认 web）');
+    expect(attachedOut.out).toContain('dsh 的界面（on cli，默认 web）：');
     expect(attachedOut.out).toContain('web');
-    expect(attachedOut.out).toContain('server');
-    expect(attachedOut.out).toContain('app');
-    expect(attachedOut.out).toContain('可用');
+    expect(attachedOut.out).toContain('managed');
+    expect(attachedOut.out).toContain('delegated');
     expect(attachedOut.out).toContain('网页（web profile）');
     expect(attachedOut.out).toContain('桌面窗口（Electron app）');
     expect(attachedOut.out).not.toContain('不可用');
+
+    // 桌面客户端：只列它呈现得了的界面（dsh 的 web + app；没有终端界面）
+    const desktopOut = palIn(palHome, ['interfaces', DSH_NAME, '--on', 'desktop']);
+    expect(desktopOut.status, desktopOut.out).toBe(0);
+    expect(desktopOut.out).toContain('on desktop，默认 web');
 
     // managed dsh：同样两条都能用（窗口的 home 由 DSH_HOME 指到实例）
     const managedHome = tmp('pal-modes-list-managed-');
     const managedBase = tmp('pal-modes-list-managed-base-');
     expect(palIn(managedHome, ['install', packCopy(managedBase), '--host', 'dsh']).status).toBe(0);
-    const managedOut = palIn(managedHome, ['start', DSH_NAME, '--list-modes']);
+    const managedOut = palIn(managedHome, ['interfaces', DSH_NAME]);
     expect(managedOut.status, managedOut.out).toBe(0);
     expect(managedOut.out).toContain('桌面窗口（Electron app）');
     expect(managedOut.out).not.toContain('不可用');
   });
 
-  it('--json：同一份事实的结构，带 default 与 reason', () => {
+  it('--json：只含该客户端能呈现的界面；默认界面 / surface / ownership / 可用性由 CLI 回答', () => {
     const palHome = tmp('pal-modes-json-');
     const base = tmp('pal-modes-json-base-');
     expect(palIn(palHome, ['install', packCopy(base), '--host', 'opencode']).status).toBe(0);
 
-    const res = palIn(palHome, ['start', OPENCODE_NAME, '--list-modes', '--json']);
-    expect(res.status, res.out).toBe(0);
-    const body = jsonOut<{
+    interface Table {
+      protocol: number;
+      build: string;
       harness: string;
-      defaultMode: string;
-      modes: { id: string; kind: string; default: boolean; available: boolean; reason?: string }[];
-    }>(res.out);
-    expect(body.harness).toBe('opencode');
-    expect(body.defaultMode).toBe('tui');
-    expect(body.modes).toEqual([
-      { id: 'tui', label: '终端 TUI', kind: 'foreground', default: true, available: true },
-      { id: 'web', label: '网页（本地 serve）', kind: 'server', default: false, available: true },
+      client: string;
+      default: string | null;
+      interfaces: { id: string; label: string; surface: string; ownership: string; default: boolean; available: boolean; reason?: string }[];
+    }
+
+    // CLI 身份：版本 / 协议版本 / 构建（源码直跑 buildId=dev）；桌面端按 protocol 握手
+    const idOut = palIn(palHome, ['--version', '--json']);
+    expect(idOut.status, idOut.out).toBe(0);
+    const id = jsonOut<{ version: string; protocol: number; buildId: string }>(idOut.out);
+    expect(id.version).toBeTruthy();
+    expect(id.protocol).toBe(1);
+    expect(id.buildId).toBe('dev');
+
+    const cli = jsonOut<Table>(palIn(palHome, ['interfaces', OPENCODE_NAME, '--on', 'cli', '--json']).out);
+    expect(cli.protocol).toBe(1);
+    expect(typeof cli.build).toBe('string');
+    expect(cli.harness).toBe('opencode');
+    expect(cli.client).toBe('cli');
+    expect(cli.default).toBe('tui');
+    expect(cli.interfaces).toEqual([
+      { id: 'tui', label: '终端 TUI', surface: 'terminal', ownership: 'handoff', default: true, available: true },
+      { id: 'web', label: '网页（本地 serve）', surface: 'web', ownership: 'managed', default: false, available: true },
+    ]);
+
+    // 桌面端看不到终端界面：只剩 web，且默认就是 web（宿主默认 tui 桌面端呈现不了）
+    const desktop = jsonOut<Table>(palIn(palHome, ['interfaces', OPENCODE_NAME, '--on', 'desktop', '--json']).out);
+    expect(desktop.client).toBe('desktop');
+    expect(desktop.default).toBe('web');
+    expect(desktop.interfaces).toEqual([
+      { id: 'web', label: '网页（本地 serve）', surface: 'web', ownership: 'managed', default: true, available: true },
     ]);
   });
-});
 
-describe('pal start 的模式选择与参数匹配', () => {
-  it('未知模式 / 模式不可用：退 2 并列出可选', () => {
-    const palHome = tmp('pal-modes-unknown-');
-    const base = tmp('pal-modes-unknown-base-');
+  it('只有终端界面的宿主：desktop 表为空（default=null）；start --on desktop 退 2 指去终端用 pal run', () => {
+    const palHome = tmp('pal-interfaces-only-tui-');
+    const base = tmp('pal-interfaces-only-tui-base-');
+    expect(palIn(palHome, ['install', packCopy(base), '--host', 'claude-code']).status).toBe(0);
+
+    const table = jsonOut<{ client: string; default: string | null; interfaces: unknown[] }>(
+      palIn(palHome, ['interfaces', CLAUDE_NAME, '--on', 'desktop', '--json']).out,
+    );
+    expect(table.client).toBe('desktop');
+    expect(table.default).toBeNull();
+    expect(table.interfaces).toEqual([]);
+
+    const startDesktop = palIn(palHome, ['start', CLAUDE_NAME, '--on', 'desktop']);
+    expect(startDesktop.status, startDesktop.out).toBe(2);
+    expect(startDesktop.out).toContain('没有桌面端能呈现的界面');
+    expect(startDesktop.out).toContain(`pal run ${CLAUDE_NAME}`);
+    expect(startDesktop.out).toContain('code: invalid-input');
+
+    // 显式指定终端界面给桌面端：同样退 2，不把 --mode tui 丢给宿主
+    const explicit = palIn(palHome, ['start', CLAUDE_NAME, '--on', 'desktop', '--mode', 'tui']);
+    expect(explicit.status, explicit.out).toBe(2);
+    expect(explicit.out).toContain('桌面端不能呈现');
+    expect(explicit.out).toContain('surface=terminal');
+  });
+
+  it('--on 只接受 cli / desktop；未知界面给出该客户端的可选清单', () => {
+    const palHome = tmp('pal-interfaces-bad-on-');
+    const base = tmp('pal-interfaces-bad-on-base-');
     expect(palIn(palHome, ['install', packCopy(base), '--host', 'opencode']).status).toBe(0);
+
+    const badOn = palIn(palHome, ['start', OPENCODE_NAME, '--on', 'mobile']);
+    expect(badOn.status, badOn.out).toBe(2);
+    expect(badOn.out).toContain('--on 只接受 cli / desktop');
 
     const unknown = palIn(palHome, ['start', OPENCODE_NAME, '--mode', 'nope']);
     expect(unknown.status, unknown.out).toBe(2);
-    expect(unknown.out).toContain('没有启动模式「nope」');
-    expect(unknown.out).toContain('可选：tui / web');
+    expect(unknown.out).toContain('没有这个界面「nope」');
+    expect(unknown.out).toContain('这个客户端能呈现：tui / web');
+
+    // 桌面端能呈现的只有 web：显式要 tui 退 2
+    const tuiOnDesktop = palIn(palHome, ['start', OPENCODE_NAME, '--on', 'desktop', '--mode', 'tui']);
+    expect(tuiOnDesktop.status, tuiOnDesktop.out).toBe(2);
+    expect(tuiOnDesktop.out).toContain('桌面端不能呈现');
   });
+});
+
+describe('pal start 的参数与界面匹配', () => {
 
   it('--profile 配非 usesProfile 模式、--restart / --port 配非 server、--dir 配非前台：都退 2', () => {
     const palHome = tmp('pal-modes-args-');
@@ -295,7 +356,7 @@ describe('三种执行路径', () => {
     expect(palIn(dshPalHome, ['install', packCopy(dshBase), '--host', 'dsh', '--home', home]).status).toBe(0);
     const res = palIn(dshPalHome, ['run', DSH_NAME]);
     expect(res.status, res.out).toBe(2);
-    expect(res.out).toContain('没有前台模式');
+    expect(res.out).toContain('没有前台界面');
     expect(res.out).toContain('--mode');
     expect(res.out).toContain('web / app');
   });

@@ -10,9 +10,9 @@ import { isPalError, type PalError } from '../src/errors.ts';
 import { isPidAlive, killTree } from '../src/process.ts';
 import { psReport } from '../src/ps.ts';
 import { checkInstance } from '../src/health.ts';
-import { stopInstance, type SpawnFn } from '../src/start.ts';
+import { refreshStatuses, statusView, stopInstance, type SpawnFn } from '../src/start.ts';
 import { startAppInstance } from '../src/startApp.ts';
-import { resolveAppBin } from '../src/apps.ts';
+import { resolveApp, resolveAppBin } from '../src/apps.ts';
 import { readEvents } from '../src/logs.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -101,55 +101,49 @@ function codeOf(err: unknown): PalError | undefined {
   return isPalError(err) ? err : undefined;
 }
 
-describe('app 可执行文件解析（通用）', () => {
-  const appAt = (root: string): string => join(root, 'DeepSeek Harness', DSH_APP_NAME);
+describe('app 可执行文件解析（通用 · 身份声明 → 平台库存）', () => {
+  const dshAt = (root: string): string => join(root, 'DeepSeek Harness', DSH_APP_NAME);
+  const WIN_APP_ROOT = 'C:\\Program Files\\WindowsApps';
 
-  it('模式声明的环境变量优先：装了常见路径也不用它', () => {
+  it('模式声明的环境变量优先：装了身份来源也不用它，来源标成环境变量', () => {
     const local = join(tmp, 'local');
     const explicit = join(tmp, 'custom', 'custom.exe');
-    const found = resolveAppBin(appMode('dsh').app!, {
+    const found = resolveApp(appMode('dsh').app!, {
       env: { [DSH_APP_ENV]: explicit, LOCALAPPDATA: local, ProgramFiles: join(tmp, 'pf') },
       platform: 'win32',
       exists: (file) => file === explicit || file === join(local, 'Programs', 'DeepSeek Harness', DSH_APP_NAME),
       label: '桌面窗口',
     });
-    expect(found).toBe(explicit);
+    expect(found).toEqual({ path: explicit, source: `环境变量 ${DSH_APP_ENV}` });
   });
 
-  it('没有变量时按 Windows 常见路径顺序找：Programs → ProgramFiles → ProgramFiles(x86) → LOCALAPPDATA', () => {
-    withEnv(
-      {
-        LOCALAPPDATA: join(tmp, 'local'),
-        ProgramFiles: join(tmp, 'pf'),
-        'ProgramFiles(x86)': join(tmp, 'pf86'),
-      },
-      () => {
-        const candidates = appMode('dsh').app!.candidates('');
-        expect(candidates).toEqual([
-          join(tmp, 'local', 'Programs', 'DeepSeek Harness', DSH_APP_NAME),
-          appAt(join(tmp, 'pf')),
-          appAt(join(tmp, 'pf86')),
-          appAt(join(tmp, 'local')),
-        ]);
-
-        const wanted = appAt(join(tmp, 'pf'));
-        expect(
-          resolveAppBin(appMode('dsh').app!, {
-            env: {},
-            platform: 'win32',
-            exists: (file) => file === wanted,
-            label: '桌面窗口',
-          }),
-        ).toBe(wanted);
-      },
-    );
+  it('没有变量时按声明的身份来源顺序找：Programs → ProgramFiles → ProgramFiles(x86) → LOCALAPPDATA，并带来源', () => {
+    const env = {
+      LOCALAPPDATA: join(tmp, 'local'),
+      ProgramFiles: join(tmp, 'pf'),
+      'ProgramFiles(x86)': join(tmp, 'pf86'),
+    };
+    const wanted = dshAt(join(tmp, 'pf'));
+    const found = resolveApp(appMode('dsh').app!, {
+      env,
+      platform: 'win32',
+      exists: (file) => file === wanted,
+      label: '桌面窗口',
+    });
+    expect(found.path).toBe(wanted);
+    expect(found.source).toContain('常见安装位置（%ProgramFiles%\\DeepSeek Harness）');
   });
 
-  it('常见路径都找不到：退 2 的 invalid-input，文案提示设置环境变量', () => {
+  it('身份来源都找不到：退 2 的 invalid-input，文案提示设置覆盖变量', () => {
     let caught: unknown;
     try {
-      withEnv({ LOCALAPPDATA: join(tmp, 'local'), ProgramFiles: undefined, 'ProgramFiles(x86)': undefined }, () =>
-        resolveAppBin(appMode('dsh').app!, { env: {}, platform: 'win32', exists: () => false, label: '桌面窗口' }),
+      withEnv({ LOCALAPPDATA: join(tmp, 'local'), ProgramFiles: join(tmp, 'pf'), 'ProgramFiles(x86)': undefined }, () =>
+        resolveAppBin(appMode('dsh').app!, {
+          env: { LOCALAPPDATA: join(tmp, 'local'), ProgramFiles: join(tmp, 'pf') },
+          platform: 'win32',
+          exists: () => false,
+          label: '桌面窗口',
+        }),
       );
     } catch (err) {
       caught = err;
@@ -160,7 +154,7 @@ describe('app 可执行文件解析（通用）', () => {
     expect(pal?.hint).toContain(DSH_APP_ENV);
   });
 
-  it('变量指向不存在的文件：不静默回退常见路径，直接报错', () => {
+  it('变量指向不存在的文件：不静默回退自动探测，直接报错', () => {
     const missing = join(tmp, 'nope', DSH_APP_NAME);
     let caught: unknown;
     try {
@@ -178,17 +172,120 @@ describe('app 可执行文件解析（通用）', () => {
     expect(pal?.message).toContain(missing);
   });
 
-  it('codex 的 app 没有候选路径：只能靠 PAL_CODEX_APP_BIN，找不到时提示设置它', () => {
+  it('codex 的 app：按包身份 OpenAI.Codex 执行别名解析并带来源；改名别名也认；找不到提示 PAL_CODEX_APP_BIN', () => {
     const app = appMode('codex').app!;
     expect(app.env).toBe('PAL_CODEX_APP_BIN');
-    expect(app.candidates('')).toEqual([]);
+    const local = join(tmp, 'local');
+    const aliasDir = join(local, 'Microsoft', 'WindowsApps');
+    const alias = join(aliasDir, 'chatgpt-desktop.exe');
+    const renamed = join(aliasDir, 'future-alias.exe');
+    const env = { LOCALAPPDATA: local };
+    const readDir = () => ['chatgpt-desktop.exe', 'future-alias.exe', 'codex-chrome-native-host.exe', 'readme.txt'];
+    const readLink = (file: string) => {
+      if (file.endsWith('chatgpt-desktop.exe') || file.endsWith('future-alias.exe')) {
+        return `${WIN_APP_ROOT}\\OpenAI.Codex_26.1215.2850.0_x64__2p2nqsd0c76g0\\app\\ChatGPT.exe`;
+      }
+      if (file.endsWith('codex-chrome-native-host.exe')) {
+        return `${WIN_APP_ROOT}\\OpenAI.Codex_26.1215.2850.0_x64__2p2nqsd0c76g0\\app\\resources\\codex-chrome-native-host.exe`;
+      }
+      return undefined;
+    };
+
+    const found = resolveApp(app, { env, platform: 'win32', readDir, readLink, exists: (f) => f === alias, label: '桌面 app' });
+    expect(found.path).toBe(alias);
+    expect(found.source).toContain('WindowsApps 执行别名 chatgpt-desktop.exe（包 OpenAI.Codex）');
+
+    // 上游改执行别名名：不依赖别名名字，按读到的链接目标命中同一个包身份
+    const onlyRenamed = resolveApp(app, {
+      env,
+      platform: 'win32',
+      readDir,
+      readLink,
+      exists: (f) => f === renamed || f === alias,
+      label: '桌面 app',
+    });
+    expect(onlyRenamed.source).toContain('WindowsApps 执行别名 chatgpt-desktop.exe');
+
+    // 非 Windows 不按库存找
+    let linuxErr: unknown;
+    try {
+      resolveApp(app, { env, platform: 'linux', exists: () => true, label: '桌面 app' });
+    } catch (err) {
+      linuxErr = err;
+    }
+    expect(codeOf(linuxErr)?.code).toBe('invalid-input');
+
     let caught: unknown;
     try {
-      resolveAppBin(app, { env: {}, platform: 'win32', exists: () => false, label: '桌面 app' });
+      resolveApp(app, {
+        env,
+        platform: 'win32',
+        readDir,
+        readLink,
+        exists: () => false,
+        label: '桌面 app',
+      });
     } catch (err) {
       caught = err;
     }
     expect(codeOf(caught)?.hint).toContain('PAL_CODEX_APP_BIN');
+    expect(codeOf(caught)?.hint).toContain('常见安装位置');
+    expect((codeOf(caught)?.details?.candidates as { path: string; source: string }[])?.map((c) => c.path)).toContain(alias);
+  });
+});
+
+describe('生命周期归属：delegated（窗口 / app 界面）不按启动 pid 判存活', () => {
+  it('pid 已死仍保持 running，不标 stale / broken；ps 不 stale；health 的 process 判 ok', async () => {
+    const rec = await attachedDsh('delegated-dead-pid');
+    const deadPid = 999999;
+    writeInstance({
+      ...requireInstance(rec.id),
+      status: 'running',
+      pid: deadPid,
+      spawnPid: deadPid,
+      launchMode: 'app',
+      startedAt: new Date().toISOString(),
+    });
+    const cur = requireInstance(rec.id);
+
+    // 纯函数状态视图：delegated 不拿 pid 论死活，也不派生 stale
+    const view = statusView([cur], () => false)[0]!;
+    expect(view.status).toBe('running');
+    expect(view.stale).toBeUndefined();
+
+    // refresh（写盘路径）同样不把它改成 broken
+    const refreshed = refreshStatuses(() => false).find((item) => item.id === rec.id)!;
+    expect(refreshed.status).toBe('running');
+    expect(refreshed.pid).toBe(deadPid);
+
+    // ps 账本：不标 stale
+    const report = psReport({ isAlive: () => false });
+    const row = report.instances.find((item) => item.id === rec.id)!;
+    expect(row).toMatchObject({ status: 'running', stale: false });
+
+    // health：process 不因启动 pid 已死判 fail
+    const health = await checkInstance(rec.id);
+    const processCheck = health.checks.find((check) => check.name === 'process')!;
+    expect(processCheck.status).toBe('ok');
+    expect(processCheck.detail).toContain('应用自己管理');
+    expect(health.ok).toBe(true);
+  });
+
+  it('同一套 pid 判死规则对 managed 界面（server）仍然生效，不是一刀切', async () => {
+    const rec = await attachedDsh('managed-dead-pid');
+    const deadPid = 999998;
+    writeInstance({
+      ...requireInstance(rec.id),
+      status: 'running',
+      pid: deadPid,
+      spawnPid: deadPid,
+      launchMode: 'web',
+      startedAt: new Date().toISOString(),
+    });
+    const cur = requireInstance(rec.id);
+    const view = statusView([cur], () => false)[0]!;
+    expect(view.status).toBe('broken');
+    expect(view.stale).toBe(true);
   });
 });
 
@@ -213,6 +310,8 @@ describe('app 模式的可用性与启动', () => {
     });
 
     expect(seen.file).toBe(app);
+    // 每个实例一份独立的 Electron userData：DSH 是单实例锁，不分开就没法多开窗口
+    expect(seen.args).toEqual([`--user-data-dir=${join(rec.root, '.packhub', 'app-data')}`]);
     const env = seen.options!.env as NodeJS.ProcessEnv;
     expect(env.DSH_HOME).toBe(rec.home);
     for (const name of ['DSH_PROFILE', 'DSH_PROFILE_DIR', 'DSH_SESSION_ID', 'DSH_WEB_URL', 'DSH_SHELL']) {
@@ -239,9 +338,9 @@ describe('app 模式的可用性与启动', () => {
       spawnEnv: { ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--require=bad.cjs', KEEP_ME: 'ok' },
     });
 
-    // 直起可执行文件、不带参数；cwd 是实例根，home 环境变量指到记录里的 home
+    // 直起可执行文件，带实例自己的 --user-data-dir；cwd 是实例根，home 环境变量指到记录里的 home
     expect(seen.file).toBe(app);
-    expect(seen.args).toEqual([]);
+    expect(seen.args).toEqual([`--user-data-dir=${join(rec.root, '.packhub', 'app-data')}`]);
     const options = seen.options!;
     expect(options.cwd).toBe(rec.root);
     expect(options.detached).toBe(true);
@@ -551,8 +650,8 @@ describe('pal start --mode app（CLI）', () => {
       expect(palIn(otherHome, ['install', packCopy(otherBase), '--host', 'opencode']).status).toBe(0);
       const other = palIn(otherHome, ['start', OPENCODE_NAME, '--mode', 'app']);
       expect(other.status, other.out).toBe(2);
-      expect(other.out).toContain('没有启动模式「app」');
-      expect(other.out).toContain('可选：tui / web');
+      expect(other.out).toContain('没有这个界面「app」');
+      expect(other.out).toContain('这个客户端能呈现：tui / web');
 
       // attached dsh + --profile：app 模式不支持 profile
       const profileHome = tmpDir('pal-app-cli-profile-');

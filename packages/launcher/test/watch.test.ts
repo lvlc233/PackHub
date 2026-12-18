@@ -209,7 +209,7 @@ describe('pal watch：headless 看护', () => {
 });
 
 describe('pal watch：只重起 server 模式', () => {
-  it("launchMode='app' 的死 pid → 不调 start，记为已停止，reason=app-exited，不消耗重起预算", async () => {
+  it("launchMode='app'（delegated）的死 pid → 看护完全不碰：仍 running、不清 pid、无 watch-exit、不消耗重起预算", async () => {
     const id = '20260101000000-4a4a4a4a4a4a';
     writeRecord(id, {
       launchMode: 'app',
@@ -226,14 +226,13 @@ describe('pal watch：只重起 server 模式', () => {
     });
 
     expect(start).not.toHaveBeenCalled();
+    // 窗口 / app 由应用自己管存在状态：PAL 不把启动 pid 退场当成关窗 / 故障
     const rec = readRecordFile(id);
-    expect(rec.status).toBe('stopped');
-    expect(rec.pid).toBeUndefined();
-    expect(rec.port).toBeUndefined();
-    expect(rec.url).toBeUndefined();
+    expect(rec.status).toBe('running');
+    expect(rec.pid).toBe(DEAD_PID);
     expect(rec.lastExit?.restarts ?? 0).toBe(0);
-    expect(eventsOf(id).find((event) => event.event === 'watch-exit')?.reason).toBe('app-exited');
-    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, stopped: 1, skipped: 0 });
+    expect(eventsOf(id).some((event) => event.event === 'watch-exit')).toBe(false);
+    expect(stats).toEqual({ checked: 1, restarted: 0, broken: 0, stopped: 0, skipped: 1 });
   });
 
   it("launchMode='tui'（前台模式）的死 pid 同样不重起", async () => {

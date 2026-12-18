@@ -703,13 +703,15 @@ describe('帮助与命令面', () => {
     }
   });
 
-  it('根帮助仍是 27 条，首组标题改成 home / 项目', () => {
+  it('根帮助 29 条（含 hosts / interfaces），首组标题改成 home / 项目', () => {
     const palHome = newPalHome('pal-help-root-');
     const res = palIn(palHome, ['--help']);
     expect(res.status).toBe(0);
     expect(res.out).toContain('安装（target = home / 项目）：');
     const commandLines = res.out.split(/\r?\n/).filter((line) => /^ {2}\S/.test(line));
-    expect(commandLines).toHaveLength(27);
+    expect(commandLines).toHaveLength(29);
+    expect(res.out).toContain('hosts');
+    expect(res.out).toContain('interfaces');
     expect(res.out).toContain('book');
     expect(res.out).toContain('tool');
     for (const old of ['--new', '--environment', '--harness', '--kind']) {

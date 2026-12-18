@@ -12,6 +12,7 @@ import {
 import { statusLabel } from './catalog.ts';
 import { loadState, mcpFileHasEntry } from '@packhub/runtime';
 import { DSH_MCP_ENTRY_PREFIX, dshProfilePatches } from '@packhub/kernel';
+import { isDelegatedLaunch } from './launchModes.ts';
 import { isPidAlive } from './process.ts';
 import { isPortListening, portOwner } from './port.ts';
 import { readMcpServers, DSH_PATCH_FILE } from './mcp.ts';
@@ -246,7 +247,14 @@ export async function checkInstance(
     detail: lockBusy ? `另一个 PAL 进程正在操作（${lock!.op}，pid ${lock!.pid}）` : '没有并发写',
   });
 
-  if (record.pid) {
+  if (isDelegatedLaunch(record)) {
+    // 窗口 / app 界面归应用自己管（单实例、再次呈现只是唤起）：启动 pid 退场不算失败
+    checks.push({
+      name: 'process',
+      status: 'ok',
+      detail: `窗口界面（${record.launchMode}）由应用自己管理：PAL 只提交呈现，不按启动 pid 判存活`,
+    });
+  } else if (record.pid) {
     const alive = isPidAlive(record.pid);
     const who = record.spawnPid !== undefined ? `pid ${record.pid}（spawnPid）` : `pid ${record.pid}`;
     checks.push({

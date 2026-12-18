@@ -114,11 +114,13 @@ describe('pal --version', () => {
   });
 });
 
-describe('pal 命令面：27 条，诊断并进 flag', () => {
-  it('一共 27 条命令：core / leftovers / audit / scan / cache / rebaseline / rename 都不是命令', () => {
+describe('pal 命令面：29 条，诊断并进 flag', () => {
+  it('一共 29 条命令（含 hosts 宿主发现、interfaces 呈现界面）：core / leftovers / audit / scan / cache / rebaseline / rename 都不是命令', () => {
     const names = Object.keys(subCommands);
-    expect(names).toHaveLength(27);
-    expect(new Set(names).size).toBe(27);
+    expect(names).toHaveLength(29);
+    expect(new Set(names).size).toBe(29);
+    expect(names).toContain('hosts');
+    expect(names).toContain('interfaces');
     expect(names).toContain('book');
     expect(names).toContain('tool');
     // 历史入口：create → install 的默认 target；status → ps；doctor → health --hosts；recover → health --leftovers
@@ -207,14 +209,18 @@ describe('pal 命令面：27 条，诊断并进 flag', () => {
     expect(text).toContain('实例：');
   });
 
-  it('health --hosts --json：runtime / hosts / instances 三段', async () => {
+  it('health --hosts --json：protocol / build + runtime / hosts / instances', async () => {
     const lines = await healthRun({ hosts: true, json: true });
     const payload = JSON.parse(lines.join('\n')) as {
+      protocol?: number;
+      build?: string;
       runtime?: { node?: string; platform?: string; arch?: string; pal?: string; home?: string };
       hosts?: { id?: string; available?: boolean; startable?: boolean }[];
       instances?: unknown[];
     };
-    expect(Object.keys(payload).sort()).toEqual(['hosts', 'instances', 'runtime']);
+    expect(Object.keys(payload).sort()).toEqual(['build', 'hosts', 'instances', 'protocol', 'runtime']);
+    expect(payload.protocol).toBe(1);
+    expect(typeof payload.build).toBe('string');
     expect(payload.runtime).toMatchObject({
       node: process.version,
       platform: process.platform,

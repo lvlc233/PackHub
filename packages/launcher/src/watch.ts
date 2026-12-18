@@ -4,6 +4,7 @@ import { adapterFor } from './layout.ts';
 import { withInstanceLock } from './lock.ts';
 import { appendEvent } from './logs.ts';
 import { isPidAlive } from './process.ts';
+import { isDelegatedLaunch } from './launchModes.ts';
 import { readRecord, type InstanceRecord } from './records.ts';
 import { writeInstance } from './recordWrite.ts';
 import { isSupervisedPid, startInstance } from './start.ts';
@@ -144,6 +145,9 @@ function markBroken(
  */
 function reapable(rec: InstanceRecord, isAlive: (pid: number) => boolean): boolean {
   if (rec.status !== 'running' || typeof rec.pid !== 'number') return false;
+  // 归属 delegated（窗口 / app 界面）：存在状态归应用自己管（单实例、再次呈现只是唤起），
+  // 启动 pid 退场不是 PAL 该「收尾」的退出——不标 stopped / broken，也不重起。
+  if (isDelegatedLaunch(rec)) return false;
   if (isSupervisedPid(rec.pid)) return false;
   if (isStopping(rec.root, rec.pid)) return false;
   return !isAlive(rec.pid);

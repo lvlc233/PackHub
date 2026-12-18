@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { extname, join } from 'node:path';
 import { parseStartUrl, requireAdapter, type HarnessAdapter } from './layout.ts';
-import { resolveServerMode } from './launchModes.ts';
+import { isDelegatedLaunch, resolveServerMode } from './launchModes.ts';
 import { readInstance, requireInstance, scanInstances, writeInstance, nowIso, type InstanceRecord } from './index.ts';
 import { mergeRecord, partitionRecord } from './records.ts';
 import { PalError } from './errors.ts';
@@ -836,8 +836,12 @@ export type InstanceView = InstanceRecord & { stale?: true };
 /**
  * 推导一条记录要落盘的状态：pid 已经不在就当 broken 并收回 pid/port/url，其余原样返回。
  * 只动运行态：配置侧原样带过去，未知字段也不丢。
+ *
+ * 归属 `delegated`（窗口 / app 界面）的记录由应用自己管存在状态（单实例、第二次呈现是唤起），
+ * 启动 pid 随时可能退场：不拿它判死，也不因它缺席把 running 标成 broken。
  */
 function deriveStatus(rec: InstanceRecord, isAlive: (pid: number) => boolean): InstanceRecord {
+  if (isDelegatedLaunch(rec)) return rec;
   if (!rec.pid || isAlive(rec.pid)) return rec;
   const { config, runtime } = partitionRecord(rec);
   return mergeRecord(config, {
@@ -856,6 +860,8 @@ function deriveStatus(rec: InstanceRecord, isAlive: (pid: number) => boolean): I
  */
 export function statusView(records: InstanceRecord[], isAlive: (pid: number) => boolean = isPidAlive): InstanceView[] {
   return records.map((rec) => {
+    // delegated（窗口界面）：存在状态归应用，running 不依赖启动 pid 是否还活着
+    if (isDelegatedLaunch(rec)) return rec;
     if (rec.status !== 'running') return deriveStatus(rec, isAlive);
     if (rec.pid && isAlive(rec.pid)) return rec;
     const rest = withoutProcessState(rec);

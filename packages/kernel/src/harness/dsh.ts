@@ -205,39 +205,8 @@ function startProfileOf(ctx: StartContext): string {
   return profile && profile !== PROFILE_ALL ? profile : DSH_WEB_PROFILE;
 }
 
-/** 名字按大小写不敏感读：Windows 的 process.env 就是，测试里给的对象也照同一套规则。 */
-function envValue(env: Record<string, string | undefined>, name: string): string | undefined {
-  const direct = env[name];
-  if (direct !== undefined) return direct;
-  const upper = name.toUpperCase();
-  for (const [key, value] of Object.entries(env)) {
-    if (key.toUpperCase() === upper) return value;
-  }
-  return undefined;
-}
-
-/**
- * Windows 常见安装位置，按查找顺序：
- * `%LOCALAPPDATA%\Programs\...` → `%ProgramFiles%\...` → `%ProgramFiles(x86)%\...` → `%LOCALAPPDATA%\...`。
- * 目录变量没设就跳过；重复的路径只留第一次。
- */
-function dshAppCandidates(env: Record<string, string | undefined> = process.env): string[] {
-  const localAppData = envValue(env, 'LOCALAPPDATA');
-  const roots = [
-    localAppData ? join(localAppData, 'Programs') : undefined,
-    envValue(env, 'ProgramFiles'),
-    envValue(env, 'ProgramFiles(x86)'),
-    localAppData,
-  ];
-  const out: string[] = [];
-  for (const root of roots) {
-    if (!root) continue;
-    const candidate = join(root, 'DeepSeek Harness', DSH_APP_NAME);
-    if (!out.includes(candidate)) out.push(candidate);
-  }
-  return out;
-}
-
+// 桌面窗口：传统安装器，声明产品目录的几种常见根（数据，不写解析代码）；
+// 解析顺序与来源标注由平台库存统一负责。
 registerHarness({
   id: 'dsh',
   label: 'DeepSeek Harness',
@@ -279,12 +248,19 @@ registerHarness({
       // 桌面 app 的 home 只认 DSH_HOME：launcher 在 spawn 时把它指到实例的 home 段，
       // 所以 attached 与 managed 都能起（managed 的 profiles/desktop 由 app 自己第一次启动生成）。
       // app 自己管 desktop profile，也认不了 --patch：只 spawn 窗口，不接 MCP 层。
-      // 它自己的限制在 app 那边：单实例（Electron userData 锁，与 DSH_HOME 无关），同一时间只有
-      // 一个窗口，第二份 spawn 起来就被已有窗口收走、自己退出。
+      // DSH 桌面端是 Electron 单实例（锁在 userData，与 DSH_HOME 无关）：每个实例给一份自己的
+      // --user-data-dir（放实例根 .packhub 下），多个实例才能各开一个窗口；不分开的话第二份
+      // spawn 会把焦点交回已有窗口后自己退出。
+      args: (ctx) => [`--user-data-dir=${join(ctx.root, '.packhub', 'app-data')}`],
       app: {
         env: DSH_APP_ENV,
-        // home 未用：dsh 的 app 不在实例 home 里，按 Windows 常见安装位置找
-        candidates: () => dshAppCandidates(),
+        // 查找顺序：%LOCALAPPDATA%\Programs → %ProgramFiles% → %ProgramFiles(x86)% → %LOCALAPPDATA%
+        sources: [
+          { kind: 'installDir', env: 'LOCALAPPDATA', dir: 'Programs\\DeepSeek Harness', exe: DSH_APP_NAME },
+          { kind: 'installDir', env: 'ProgramFiles', dir: 'DeepSeek Harness', exe: DSH_APP_NAME },
+          { kind: 'installDir', env: 'ProgramFiles(x86)', dir: 'DeepSeek Harness', exe: DSH_APP_NAME },
+          { kind: 'installDir', env: 'LOCALAPPDATA', dir: 'DeepSeek Harness', exe: DSH_APP_NAME },
+        ],
       },
     },
   ],

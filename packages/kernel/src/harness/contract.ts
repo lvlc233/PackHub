@@ -48,13 +48,104 @@ export interface LaunchAvailability {
 }
 
 /**
+ * 呈现面：用户以什么界面形态使用宿主。启动机制（kind）只是实现，呈现面才是客户端要的。
+ * - terminal：终端里的前台会话；server：网页服务；app：桌面窗口。
+ */
+export type InterfaceSurface = 'terminal' | 'web' | 'window';
+
+/**
+ * 生命周期归属：PAL 怎么对待这条界面的进程。
+ * - managed：PAL 托管（server：看护、等 URL、占端口）；
+ * - handoff：交给当前终端前台运行，退出即结束；
+ * - delegated：应用自己管实例（窗口、单实例、再次呈现只会唤起已有窗口），PAL 只提交呈现，
+ *   不拿 launch pid 论存活。
+ */
+export type InterfaceOwnership = 'managed' | 'handoff' | 'delegated';
+
+const KIND_TRAITS: Record<LaunchKind, { surface: InterfaceSurface; ownership: InterfaceOwnership }> = {
+  server: { surface: 'web', ownership: 'managed' },
+  foreground: { surface: 'terminal', ownership: 'handoff' },
+  app: { surface: 'window', ownership: 'delegated' },
+};
+
+/** 一条启动方式固有的呈现面与归属（由执行机制 kind 决定，不随宿主/客户端变化）。 */
+export function interfaceTraits(mode: Pick<LaunchMode, 'kind'>): {
+  surface: InterfaceSurface;
+  ownership: InterfaceOwnership;
+} {
+  return KIND_TRAITS[mode.kind];
+}
+
+/**
+ * 谁在请求呈现：
+ * - cli：终端 / 脚本，可以呈现终端会话、网页、窗口；
+ * - desktop：图形界面，没有终端，只能呈现网页与窗口。
+ */
+export type PresentationClient = 'cli' | 'desktop';
+
+const CLIENT_SURFACES: Record<PresentationClient, readonly InterfaceSurface[]> = {
+  cli: ['terminal', 'web', 'window'],
+  desktop: ['web', 'window'],
+};
+
+/** 这个客户端能不能呈现这条界面（能力由界面固有类型 + 客户端能呈现的面决定，不是事后策略）。 */
+export function servesClient(mode: Pick<LaunchMode, 'kind'>, client: PresentationClient): boolean {
+  return CLIENT_SURFACES[client].includes(KIND_TRAITS[mode.kind].surface);
+}
+
+/** 某个客户端能呈现的全部界面（按宿主声明顺序）。只依赖模式表的结构，launcher 的适配器视图同样适用。 */
+export function interfacesFor(
+  spec: Pick<HarnessSpec, 'modes'>,
+  client: PresentationClient,
+): LaunchMode[] {
+  return spec.modes.filter((mode) => servesClient(mode, client));
+}
+
+/** 这个客户端的默认界面：宿主默认界面能被它呈现就用它，否则第一条能呈现的；没有 = undefined。 */
+export function defaultInterfaceFor(
+  spec: Pick<HarnessSpec, 'modes' | 'defaultMode'>,
+  client: PresentationClient,
+): LaunchMode | undefined {
+  const served = interfacesFor(spec, client);
+  if (served.length === 0) return undefined;
+  const preferred = defaultLaunchMode(spec);
+  return preferred && served.includes(preferred) ? preferred : served[0];
+}
+
+/** 桌面应用的一个入口（库存解析的结果）：路径 + 怎么发现它的（排查 / 自检时给人看）。 */
+export interface AppCandidate {
+  /** 可执行文件路径（绝对路径；存在性由 launcher 判，MSIX 执行别名要按 reparse point 判） */
+  path: string;
+  /** 怎么发现它的（人读）：`WindowsApps 执行别名 <名>（包 <族>）` / `安装位置 …` */
+  source: string;
+}
+
+/**
+ * 桌面应用的「身份」：不写死某个安装路径，只声明它是谁、由哪种安装方式提供。
+ * 具体解析由平台库存（launcher/src/inventory.ts）统一完成，宿主适配器只给出数据。
+ *
+ * - `appx`（Windows 商店包 / MSIX）：按包族名匹配执行别名指向的包目录与清单入口；
+ *   上游改执行别名名、换版本目录都不影响。
+ * - `installDir`：传统安装器：产品目录 `dir` 放在环境变量 `env` 指到的根下，可执行名 `exe`。
+ */
+export type AppSource =
+  | { kind: 'appx'; family: string; entries: string[] }
+  | { kind: 'installDir'; env: string; dir: string; exe: string };
+
+/** `LaunchMode.app`：显式环境变量优先；否则按声明的身份来源由平台库存探测（按优先级）。 */
+export interface AppProbe {
+  env: string;
+  sources: AppSource[];
+}
+
+/**
  * 适配器声明的一种启动方式。同一个宿主可以有多个模式（dsh 的 web / app，codex 的 tui / app），
  * CLI 用 `pal start --mode <id>` 选，不写就用 `HarnessSpec.defaultMode`（缺省第一个）。
  */
 export interface LaunchMode {
   /** 模式 id；在同一个宿主里唯一（`web` / `app` / `tui` …） */
   id: string;
-  /** 人读的名字（`--list-modes` 与错误信息里用） */
+  /** 人读的名字（`pal interfaces` 与错误信息里用） */
   label: string;
   /** 这条模式怎么跑 */
   kind: LaunchKind;
@@ -75,8 +166,13 @@ export interface LaunchMode {
    * 仍可被 `--dir` / `--home-root` / launch.json 的 `dir` 覆盖。
    */
   cwd?: 'home-root';
-  /** `app`：可执行文件怎么找（先看环境变量，再按候选路径找） */
-  app?: { env: string; candidates: (home: string) => string[] };
+  /**
+   * `app`：桌面应用怎么找。
+   * - `env`：显式覆盖的环境变量（设了就以它为准，不静默回退）；
+   * - `sources`：按本机事实解析入口的「身份」清单（appx 包族 / 传统安装目录），
+   *   解析器与来源在 launcher 的平台库存里共用，宿主模块只声明数据。
+   */
+  app?: AppProbe;
 }
 
 /** 探针一次调用的输入：提示词、模型（只有需要的宿主用）、可选的 patch 层。 */
@@ -272,7 +368,8 @@ export interface HarnessSpec {
    */
   credentialFiles?: string[];
   /**
-   * 启动方式表，按声明顺序展示（`--list-modes` 与错误信息里的可选值）。
+   * 启动方式表 = 这个宿主能呈现给用户的界面清单，按声明顺序展示
+   * （`pal interfaces --on cli|desktop` 与错误信息里的可选值）。
    * 可以没有：这个宿主只装配 home，PAL 不托管它的进程。
    */
   modes: LaunchMode[];
@@ -333,13 +430,13 @@ export function registerHarness(spec: HarnessSpec): HarnessSpec {
 }
 
 /** 默认启动模式：`defaultMode` 指的那条，不写就是第一条；没有模式表返回 undefined。 */
-export function defaultLaunchMode(spec: HarnessSpec): LaunchMode | undefined {
+export function defaultLaunchMode(spec: Pick<HarnessSpec, 'modes' | 'defaultMode'>): LaunchMode | undefined {
   if (spec.defaultMode === undefined) return spec.modes[0];
   return spec.modes.find((mode) => mode.id === spec.defaultMode);
 }
 
 /** 按 id 查一条启动模式；不写 id 或没有这条返回 undefined。 */
-export function findLaunchMode(spec: HarnessSpec, id: string | undefined): LaunchMode | undefined {
+export function findLaunchMode(spec: Pick<HarnessSpec, 'modes'>, id: string | undefined): LaunchMode | undefined {
   if (id === undefined) return undefined;
   return spec.modes.find((mode) => mode.id === id);
 }

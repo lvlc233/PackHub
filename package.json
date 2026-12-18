@@ -19,6 +19,7 @@
     "pal": "node --experimental-strip-types packages/launcher/src/bin.ts",
     "build:local": "node scripts/build-local.mjs",
     "pack:local": "node scripts/build-local.mjs && cd dist/local && npm pack",
+    "release:local": "pnpm build:local && pnpm --dir apps/pal-desktop run pack",
     "registry:index": "node --experimental-strip-types scripts/registry/build-index.mjs",
     "registry:pack": "node --experimental-strip-types scripts/registry/build-archives.mjs",
     "registry:check": "node --experimental-strip-types scripts/registry/build-index.mjs --check",

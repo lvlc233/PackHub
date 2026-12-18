@@ -163,3 +163,13 @@ parseBook
 parseBookState
 parseProgress
 progressOf
+AppCandidate
+InterfaceSurface
+InterfaceOwnership
+PresentationClient
+interfaceTraits
+servesClient
+interfacesFor
+defaultInterfaceFor
+AppSource
+AppProbe

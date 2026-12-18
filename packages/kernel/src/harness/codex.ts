@@ -37,6 +37,9 @@ function stripAnsi(text: string): string {
   return text.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
 }
 
+// 桌面端（Windows 商店版，界面现在叫 ChatGPT）：这里只声明「身份」——
+// 应用包族 OpenAI.Codex 与它的清单入口；执行别名名、版本目录、实际路径都由
+// launcher 的平台库存按身份解析（改别名 / 换版本都不动这里）。
 registerHarness({
   id: 'codex',
   label: 'Codex',
@@ -60,10 +63,12 @@ registerHarness({
     },
     {
       id: 'app',
-      label: '桌面 app',
+      label: '桌面 app（ChatGPT）',
       kind: 'app',
-      // 没有可靠的默认安装位置：只能由 PAL_CODEX_APP_BIN 指过去
-      app: { env: 'PAL_CODEX_APP_BIN', candidates: () => [] },
+      app: {
+        env: 'PAL_CODEX_APP_BIN',
+        sources: [{ kind: 'appx', family: 'OpenAI.Codex', entries: ['ChatGPT.exe', 'Codex.exe'] }],
+      },
     },
   ],
   defaultMode: 'tui',

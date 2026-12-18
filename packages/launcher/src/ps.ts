@@ -1,4 +1,5 @@
 import { scanInstances } from './catalog.ts';
+import { isDelegatedLaunch } from './launchModes.ts';
 import { isPidAlive } from './process.ts';
 import type { InstanceRecord } from './records.ts';
 
@@ -93,7 +94,8 @@ export function psReport(opts: PsOptions = {}): PsReport {
 
   const instances: PsInstance[] = selected.map((rec) => {
     const pid = typeof rec.pid === 'number' ? rec.pid : null;
-    const stale = pid !== null && !isAlive(pid);
+    // delegated（窗口界面）的存在状态归应用：启动 pid 退出不是 stale
+    const stale = !isDelegatedLaunch(rec) && pid !== null && !isAlive(pid);
     return {
       id: rec.id,
       name: rec.name,

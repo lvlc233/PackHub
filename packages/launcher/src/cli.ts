@@ -3,7 +3,8 @@
 import { defineCommand } from 'citty';
 import pkg from '../package.json' with { type: 'json' };
 import { adopt, list, remove, show } from './commands/instance.ts';
-import { health, logs, ps, restart, start, stop } from './commands/lifecycle.ts';
+import { health, interfaces, logs, ps, restart, start, stop } from './commands/lifecycle.ts';
+import { hosts } from './commands/hosts.ts';
 import { run } from './commands/run.ts';
 import { backup, clone, exportCmd, importCmd, migrate, restore } from './commands/carry.ts';
 import { config, current, use } from './commands/other.ts';
@@ -29,11 +30,13 @@ export const main = defineCommand({
     show,
     remove,
     start,
+    interfaces,
     run,
     stop,
     restart,
     ps,
     health,
+    hosts,
     logs,
     use,
     current,

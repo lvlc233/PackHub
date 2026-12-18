@@ -17,6 +17,9 @@ function stripAnsi(text: string): string {
   return text.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
 }
 
+// Antigravity 桌面 IDE：传统安装器，产品目录与可执行名作为身份数据声明；
+// 解析与来源在平台库存统一处理。
+
 /** Antigravity 的 MCP 方言：`mcpServers`，远程地址键是 `serverUrl`。 */
 const MCP: McpDialect = {
   path: ['mcpServers'],
@@ -70,11 +73,11 @@ registerHarness({
       // 要「在指定项目目录里跑」用 tui + 工作目录；要图形界面用这条，工作区是实例目录。
       app: {
         env: 'PAL_ANTIGRAVITY_APP_BIN',
-        candidates: () => [
-          `${process.env.LOCALAPPDATA || ''}\\Programs\\antigravity\\Antigravity.exe`,
-          `${process.env.LOCALAPPDATA || ''}\\Programs\\Antigravity\\Antigravity.exe`,
-          'C:\\Program Files\\Google\\Antigravity\\Antigravity.exe',
-        ].filter((p) => p && !p.startsWith('\\')),
+        sources: [
+          { kind: 'installDir', env: 'LOCALAPPDATA', dir: 'Programs\\antigravity', exe: 'Antigravity.exe' },
+          { kind: 'installDir', env: 'LOCALAPPDATA', dir: 'Programs\\Antigravity', exe: 'Antigravity.exe' },
+          { kind: 'installDir', env: 'ProgramFiles', dir: 'Google\\Antigravity', exe: 'Antigravity.exe' },
+        ],
       },
     },
   ],

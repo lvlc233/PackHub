@@ -1,7 +1,6 @@
-// pal start / stop / restart / ps / health / logs：实例的运行态。
+// pal start / interfaces / stop / restart / ps / health / logs：实例的运行态与呈现界面。
 import { defineCommand } from 'citty';
-import pkg from '../../package.json' with { type: 'json' };
-import type { LaunchMode } from '@packhub/kernel';
+import { interfaceTraits, type LaunchMode, type PresentationClient } from '@packhub/kernel';
 import { requireInstance, writeInstance, type InstanceRecord } from '../index.ts';
 import { statusLabel } from '../catalog.ts';
 import { activeEntries } from '../active.ts';
@@ -12,21 +11,21 @@ import { startAppInstance } from '../startApp.ts';
 import { resolveStartProfile } from '../startProfile.ts';
 import { foregroundPlan, spawnForeground } from '../foreground.ts';
 import { requireAdapter, type HarnessAdapter } from '../layout.ts';
-import { assertModeAvailable, availabilityOf, resolveLaunchMode, unavailableReason } from '../launchModes.ts';
+import { availabilityOf, clientInterfaces, defaultClientInterface, resolveInterfaceFor } from '../launchModes.ts';
+import { PAL_PROTOCOL, buildId } from '../protocol.ts';
 import { psReport } from '../ps.ts';
-import { discoverAll } from '../harness.ts';
 import { checkAll, checkInstance } from '../health.ts';
 import { listLogs, readEvents, readLog, tailLog } from '../logs.ts';
-import { palHomeInfo } from '../paths.ts';
 import { PalError } from '../errors.ts';
 import { collectLeftovers, printLeftovers } from './carry.ts';
+import { hostDiscovery, printHostDiscovery } from './hosts.ts';
 import { requireTarget } from './shared.ts';
 
 export const start = defineCommand({
   meta: {
     name: 'start',
     description:
-      '起一个 home：按适配器声明的启动模式（--mode，不写用默认）。server 交给 core（崩了按 --restart 看护、起来默认开浏览器）；前台模式直接 exec（退出即结束、不写记录）；app 模式 detached spawn、只记 pid。--list-modes 只看模式表。不写目标时用「当前 home」：install/adopt 默认会把它设为当前；多个宿主各有当前 home 时要求显式指定',
+      '起一个 home：在某个客户端上呈现一个界面（--on cli|desktop，--mode 选界面；都不写用该客户端的默认界面）。server 交给 core（崩了按 --restart 看护、起来默认开浏览器）；前台界面直接 exec（退出即结束、不写记录）；窗口界面 detached spawn、只记 pid。界面表用 pal interfaces。不写目标时用「当前 home」：install/adopt 默认会把它设为当前；多个宿主各有当前 home 时要求显式指定',
   },
   args: {
     target: {
@@ -34,15 +33,16 @@ export const start = defineCommand({
       required: false,
       description: 'home id 或名字；不写就用当前 home（install / adopt 默认已把它设为当前）',
     },
+    on: {
+      type: 'string',
+      default: 'cli',
+      description:
+        '在哪个客户端上呈现：cli（默认：终端 / 脚本，可呈现终端、网页、窗口）或 desktop（只有图形界面，只能呈现网页、窗口；没有能呈现的界面退 2）',
+    },
     mode: {
       type: 'string',
       description:
-        '启动模式 id（web / app / tui …）：不写用适配器默认；未知或当前 home 上不可用退 2；--list-modes 看这个宿主有哪些',
-    },
-    'list-modes': {
-      type: 'boolean',
-      default: false,
-      description: '只打印该 home 宿主的启动模式（id / kind / 可用性或不可用原因），不启动；支持 --json',
+        '界面 id（web / app / tui …）：不写用这个客户端的默认界面；不存在 / 这个客户端不能呈现 / 当前 home 不可用都退 2；pal interfaces <home> --on <client> 看列表',
     },
     port: { type: 'string', description: '指定端口（只对 server 模式有意义）；被占时报告占用者' },
     profile: {
@@ -79,20 +79,13 @@ export const start = defineCommand({
       }
       id = actives[0]!.record!.id;
     }
-    // --list-modes 只读：查记录按纯读走；真正启动才用写命令的默认（隔离坏记录）
-    const listModes = Boolean(args['list-modes']);
-    const rec = requireInstance(id, { quarantine: !listModes });
+    const client = parseClient(args.on === undefined ? 'cli' : String(args.on));
+    const rec = requireInstance(id);
     const adapter = requireAdapter(rec.harness);
 
-    // --list-modes：只看表，不启动、不拉起 core
-    if (listModes) {
-      printModes(rec, adapter, Boolean(args.json));
-      return;
-    }
-
-    const { mode } = resolveLaunchMode(rec, args.mode === undefined ? undefined : String(args.mode));
-    // 先在当前 home 上核对可用性（例如 dsh 的 app 只对 attached 开放），再看参数与模式配不配
-    assertModeAvailable(rec, mode);
+    // 呈现界面：显式 --mode 必须存在、能被这个客户端呈现、在这份 home 上可用；
+    // 不写 → 这个客户端的默认界面。客户端自己的能力由 kernel 回答，命令层不猜。
+    const mode = resolveInterfaceFor(rec, client, args.mode === undefined ? undefined : String(args.mode));
     const profile = resolveStartProfile(rec, mode, args.profile === undefined ? undefined : String(args.profile));
     assertModeArgs(mode, {
       restart: args.restart === undefined ? undefined : String(args.restart),
@@ -172,47 +165,88 @@ export const start = defineCommand({
   },
 });
 
-/** `--list-modes`：人读一行一条，`--json` 给同一份事实的结构。 */
-function printModes(rec: InstanceRecord, adapter: HarnessAdapter, json: boolean): void {
-  const defaultId = adapter.defaultMode ?? adapter.modes[0]?.id;
+/** `--on` 取值：请求呈现的客户端只能是 cli / desktop；其它值退 2。 */
+function parseClient(value: string): PresentationClient {
+  if (value === 'cli' || value === 'desktop') return value;
+  throw new PalError('invalid-input', `--on 只接受 cli / desktop：${value}`, {
+    hint: 'cli = 终端 / 脚本（可以呈现终端会话）；desktop = 图形界面（只能呈现网页、窗口）',
+    details: { on: value },
+  });
+}
+
+/**
+ * 一个实例在某个客户端上的界面表（**唯一**：桌面端与 `pal interfaces` 输出同一份）。
+ * 只包含这个客户端能呈现的界面；`default` 是这个客户端在这份 home 上实际会用的那条（可用）。
+ * 每条带固有的 surface / ownership：客户端据此只做展示，不再自己推导适配。
+ */
+function interfaceTable(rec: InstanceRecord, adapter: HarnessAdapter, client: PresentationClient) {
   const ctx = availabilityOf(rec);
+  const entries = clientInterfaces(adapter, ctx, client);
+  const preferred = defaultClientInterface(adapter, ctx, client);
+  const defaultId = preferred?.id ?? null;
+  return {
+    protocol: PAL_PROTOCOL,
+    build: buildId(),
+    harness: rec.harness,
+    label: adapter.label,
+    client,
+    default: defaultId,
+    interfaces: entries.map(({ mode, available, reason }) => {
+      const traits = interfaceTraits(mode);
+      return {
+        id: mode.id,
+        label: mode.label,
+        surface: traits.surface,
+        ownership: traits.ownership,
+        default: mode.id === defaultId,
+        available,
+        ...(reason === undefined ? {} : { reason }),
+      };
+    }),
+  };
+}
+
+function printInterfaces(rec: InstanceRecord, adapter: HarnessAdapter, client: PresentationClient, json: boolean): void {
+  const table = interfaceTable(rec, adapter, client);
   if (json) {
+    console.log(JSON.stringify(table, null, 2));
+    return;
+  }
+  if (table.interfaces.length === 0) {
     console.log(
-      JSON.stringify(
-        {
-          harness: rec.harness,
-          label: adapter.label,
-          defaultMode: defaultId ?? null,
-          modes: adapter.modes.map((mode) => {
-            const reason = unavailableReason(mode, ctx);
-            return {
-              id: mode.id,
-              label: mode.label,
-              kind: mode.kind,
-              default: mode.id === defaultId,
-              available: reason === undefined,
-              ...(reason === undefined ? {} : { reason }),
-            };
-          }),
-        },
-        null,
-        2,
-      ),
+      `${rec.harness} 没有 ${client} 能呈现的界面${adapter.noStartReason ? `：${adapter.noStartReason}` : ''}`,
     );
     return;
   }
-  if (adapter.modes.length === 0) {
-    console.log(`${rec.harness} 没有启动模式${adapter.noStartReason ? `：${adapter.noStartReason}` : ''}`);
-    return;
-  }
-  console.log(`${rec.harness} 的启动模式${defaultId ? `（默认 ${defaultId}）` : ''}：`);
-  for (const mode of adapter.modes) {
-    const reason = unavailableReason(mode, ctx);
-    const state = reason === undefined ? '可用' : `不可用：${reason}`;
-    const mark = mode.id === defaultId ? `默认  ${state}` : state;
-    console.log(`  ${mode.id.padEnd(6)} ${mode.kind.padEnd(10)} ${mark}  ${mode.label}`);
+  console.log(`${rec.harness} 的界面（on ${client}${table.default ? `，默认 ${table.default}` : ''}）：`);
+  for (const item of table.interfaces) {
+    const state = item.available ? '可用' : `不可用：${item.reason}`;
+    const mark = item.default ? `默认  ${state}` : state;
+    console.log(`  ${item.id.padEnd(6)} ${item.surface.padEnd(9)} ${item.ownership.padEnd(10)} ${mark}  ${item.label}`);
   }
 }
+
+export const interfaces = defineCommand({
+  meta: {
+    name: 'interfaces',
+    description:
+      '列出一个实例在某个客户端上能呈现的界面（只读）：--on cli|desktop；每条带 surface / ownership / 可用性与原因；default 是该客户端在这份 home 上实际会用的界面',
+  },
+  args: {
+    target: { type: 'positional', required: true, description: '实例 id 或名字' },
+    on: {
+      type: 'string',
+      default: 'cli',
+      description: '请求呈现的客户端：cli（默认）或 desktop（只有图形界面）',
+    },
+    json: { type: 'boolean', default: false },
+  },
+  run({ args }) {
+    const rec = requireInstance(String(args.target), { quarantine: false });
+    const adapter = requireAdapter(rec.harness);
+    printInterfaces(rec, adapter, parseClient(args.on === undefined ? 'cli' : String(args.on)), Boolean(args.json));
+  },
+});
 
 /**
  * 参数与模式 kind 的匹配表：一条模式只接受它那条执行路径的参数，别的都退 2。
@@ -333,23 +367,6 @@ export const ps = defineCommand({
   },
 });
 
-function hostDiscovery(): {
-  runtime: { node: string; platform: string; arch: string; pal: string; home: string };
-  hosts: ReturnType<typeof discoverAll>;
-} {
-  return {
-    // A11：分发自带 node，PAL 只能报告自己跑在哪个运行时上，不能切换
-    runtime: {
-      node: process.version,
-      platform: process.platform,
-      arch: process.arch,
-      pal: pkg.version,
-      home: palHomeInfo().home,
-    },
-    hosts: discoverAll({ probeVersion: true }),
-  };
-}
-
 export const health = defineCommand({
   meta: {
     name: 'health',
@@ -393,15 +410,7 @@ export const health = defineCommand({
     }
     if (discovered) {
       console.log('宿主：');
-      const { runtime, hosts } = discovered;
-      console.log(`  运行时：node ${runtime.node} (${runtime.platform}-${runtime.arch})，pal ${runtime.pal}`);
-      console.log(`  数据目录：${runtime.home}`);
-      for (const info of hosts) {
-        const state = !info.available ? '未安装' : info.startable ? '可启动' : '只装配 home';
-        console.log(`  ${info.id}\t${state}\t${info.version ?? info.probeError ?? '-'}`);
-        if (info.commandPath) console.log(`    ${info.commandPath}`);
-        if (info.reason) console.log(`    ${info.reason}`);
-      }
+      printHostDiscovery(discovered, (line) => console.log(`  ${line}`));
       console.log('');
       console.log('实例：');
     }

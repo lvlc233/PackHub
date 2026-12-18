@@ -47,9 +47,9 @@ export const run = defineCommand({
     if (!mode) {
       throw new PalError(
         'invalid-input',
-        `宿主 ${rec.harness} 没有前台模式：不能用 pal run`,
+        `宿主 ${rec.harness} 没有前台界面：不能用 pal run`,
         {
-          hint: `用 pal start ${rec.id} --mode <模式>（pal start ${rec.id} --list-modes 看有哪些：${
+          hint: `用 pal start ${rec.id} --mode <界面>（pal interfaces ${rec.id} --on cli 看有哪些：${
             adapter.modes.map((item) => item.id).join(' / ') || '无'
           }）`,
         },
