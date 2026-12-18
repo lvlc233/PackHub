@@ -23,7 +23,7 @@ export interface BookPartEntry {
   path: string;
   exists: boolean;
   book?: Book;
-  /** 读者从第一步开始的进度页契约（当前步、待开始步） */
+  /** 新读者首次打开时的任务图 */
   view?: BookView;
   error?: string;
 }
@@ -75,29 +75,26 @@ export function templateBook(): Book {
   return {
     apiVersion: 'packhub.dev/book/v0',
     title: '第一次上手',
-    about: '三步走完这个包的常用能力：先看看有什么，再用它做完一件事，最后确认可以日常使用。',
+    about: '带一件手头的小事来试试。你可以直接动手，也可以先看看示例。',
     stages: [
       {
-        id: 'first-look',
-        title: '看看这个包带来了什么',
-        purpose: '知道包里有哪些资源和入口，知道先从哪里开始。',
-        next: '读一遍包里的说明，挑一个今天就要用的资源。',
-        track: '开始',
+        id: 'try-it', title: '做出第一份成果', track: '动手试试', key: true,
+        purpose: '用自己的材料拿到一份可以检查的结果。',
+        next: '给出一份材料，说清结果要给谁用。把第一次尝试留在 output/first-result.md。',
+        criterion: '结果中有一段能直接用的内容。',
+        evidence: [{ path: 'output/first-result.md' }],
       },
       {
-        id: 'try-it',
-        title: '用它完成一件真实的事',
-        purpose: '亲手走通一次最常用的流程，拿到能检查的产物。',
-        next: '按资源的说明做一件小事，把结果留在工作目录。',
-        track: '练习',
-        evidence: [{ path: 'output/first-result.md', minBytes: 1 }],
+        id: 'first-look', title: '找一个参考案例', track: '自由探索',
+        purpose: '找到值得借鉴的做法。', next: '挑一个同类案例，记下你喜欢的地方。', criterion: '能描述一个想借用的细节。',
       },
       {
-        id: 'make-it-yours',
-        title: '确认可以日常使用',
-        purpose: '把用法变成自己的习惯，知道下次遇到同类任务怎么用。',
-        next: '检查产物是否符合预期；确认没问题就完成这一步。',
-        track: '收尾',
+        id: 'improve', title: '换一种表达', track: '动手试试', requires: ['try-it'],
+        next: '保留事实，换成另一种语气，对照两版选出更适合读者的一版。', criterion: '说得出选择理由。',
+      },
+      {
+        id: 'compare', title: '对照参考找差距', track: '自由探索', requires: ['first-look', 'try-it'],
+        next: '把你的结果与参考并排放，找一处值得改进的地方。', criterion: '列出一条具体修改建议。',
       },
     ],
   };

@@ -9,6 +9,10 @@ import { json } from '@codemirror/lang-json';
 import { yaml } from '@codemirror/lang-yaml';
 import { javascript } from '@codemirror/lang-javascript';
 
+// 浏览器只编入纯任务模型与阅读组件，预演与 CLI 采用同一套可做条件。
+export * as BookReader from '../../packages/launcher/src/book-reader.ts';
+export { bookView, parseBook } from '../../packages/kernel/src/book.ts';
+
 function language(name: string) {
   if (name === 'Markdown') return markdown();
   if (name === 'JSON') return json();

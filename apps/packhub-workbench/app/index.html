@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>PackHub</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect x='1' y='1' width='16' height='16' rx='4.5'/%3E%3Cpath fill='%23fbfaf6' d='M5 5h8v3.5H8.5V13H5Z'/%3E%3Ccircle fill='%23fbfaf6' cx='11.5' cy='11.5' r='1.5'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body class="home-mode">
@@ -17,8 +18,14 @@
         </svg>
         <span class="wordmark-text">PackHub</span>
       </button>
-      <button class="packs-btn" type="button" data-packs title="切换包">包</button>
-      <div class="doc" id="topbar-main"><strong id="pack-title">Pack Studio</strong><span id="pack-meta" class="meta"></span></div>
+      <div class="doc" id="topbar-main"></div>
+      <nav class="site-nav" aria-label="工作台">
+        <button type="button" data-home-library>资源库</button>
+        <button type="button" data-home-registry>仓库</button>
+        <button type="button" data-metrics title="使用指标" aria-label="使用指标">
+          <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17V9m5 8V3m5 14V7m5 10v-5"/></svg>
+        </button>
+      </nav>
     </header>
 
     <aside class="sidebar">
@@ -51,6 +58,7 @@
   <div id="tip" class="tip" hidden></div>
   <div id="popover" class="popover" hidden></div>
   <script src="/vendor/editor.js"></script>
+  <script src="./plate.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
