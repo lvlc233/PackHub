@@ -26,7 +26,7 @@ export function normalizeTheme(raw) {
   return THEMES.includes(value) ? value : 'system';
 }
 
-/* ---------- 宿主名（唯一来源：services/hosts.js 的 HOSTS，这里只是前端标签） ---------- */
+/* ---------- 宿主名（这里只是前端短名标签；宿主表与探测事实来自 CLI `pal hosts --json`） ---------- */
 
 export const HARNESS_LABEL = {
   dsh: 'DSH',

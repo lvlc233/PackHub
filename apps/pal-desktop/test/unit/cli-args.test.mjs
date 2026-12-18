@@ -26,15 +26,19 @@ test('list：构造 pal list --json', async () => {
   for (const a of args) assert.equal(typeof a, 'string');
 });
 
-test('start：带实例名，mode/profile/dir 可选', async () => {
+test('start：必带 --on desktop（呈现意图），界面 id / profile / dir 可选', async () => {
   const { buildPalArgs } = await palApi();
   const plain = buildPalArgs('start', { name: 'demo' });
   assert.equal(plain[0], 'start');
   assert.ok(plain.includes('demo'), 'start 必须带实例名');
+  // 桌面端永远声明自己在哪个客户端上呈现；不给 --mode 时由 CLI 选桌面默认界面
+  assert.ok(hasPair(plain, '--on', 'desktop'), '桌面端 start 必须带 --on desktop');
+  assert.ok(!plain.includes('--mode'), '没选界面时不带 --mode，默认界面由 CLI 回答');
 
-  const withOpts = buildPalArgs('start', { name: 'demo', mode: 'server', profile: 'all' });
+  const withOpts = buildPalArgs('start', { name: 'demo', mode: 'app', profile: 'all' });
   assert.ok(withOpts.includes('demo'));
-  assert.ok(hasPair(withOpts, '--mode', 'server'), 'mode 应作为 --mode server 传入');
+  assert.ok(hasPair(withOpts, '--on', 'desktop'));
+  assert.ok(hasPair(withOpts, '--mode', 'app'), '显式选的界面应作为 --mode <id> 传入');
   assert.ok(hasPair(withOpts, '--profile', 'all'), 'profile 应作为 --profile all 传入');
 
   // 工作目录：一处装、多处干——前台模式的启动目录透传给 CLI。

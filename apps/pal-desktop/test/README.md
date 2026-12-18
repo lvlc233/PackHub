@@ -9,7 +9,7 @@ node --test test/unit
 ```
 
 覆盖：记录归一与状态词表（installing/installed/running/stopped/broken/failed，未知原样）、
-`pal` 命令构造（list/start/stop/restart/update/remove/install/adopt/modes/health/book/bookConfirm）、
+`pal` 命令构造（list/start/stop/restart/update/remove/install/adopt/interfaces/health/book/bookConfirm）、
 任务书 BookView 解析与详情区块渲染（书名/about/进度/当前步/证据/步骤完成来源、人工确认二次确认与失败提示、无任务书说明）、
 错误码解析（stderr `code:` 行、health 非零退出、openPath 失败）、日志脱敏、
 dataHome 优先级、契约静态检查（preload 27 方法、IPC 表、单实例锁、窗口策略、CSP、记录只归一一次）。
@@ -43,15 +43,16 @@ node tools/gate.mjs --real-pal       # start/stop 用真实 CLI（默认用假 p
 
 断言条目（dev 19 条；`--exe` 额外 `exe-metadata` 共 20 条）：
 
-1. `preload-contract`：`window.pal` 27 个 key（契约 + 日志尾部 + 窗口控制 + v3 的 update/remove/adopt/modes/pickFile）
+1. `preload-contract`：`window.pal` 27 个 key（契约 + 日志尾部 + 窗口控制 + v3 的 update/remove/adopt/interfaces/pickFile）
    全是函数；无 Node 全局泄漏；输出区分「实际 key 数」与「校验通过数」。
 2. `home-one-card`：首页 1 张真实卡，data-instance-id / data-name / 卡内（含 shadow）文字对得上真实实例；
    `data-status` 只允许安装中/未启动/运行中/启动失败/记录损坏/状态未知六档。
 3. `five-sections`：五分区有 `data-page` 根、文本与可交互元素检查递归 shadow DOM、无占位文案。
-4. `sections-real-data`：整合包名+版本、六张宿主卡（`data-host` 六 id、状态 pill ∈ 可用/不可用/未探测、
-   「探测到 N / 6」与 `pal.hosts()` 逐项对齐）、当前 PACKHUB_HOME 真实显示；等待信号是
+4. `sections-real-data`：整合包名+版本、七张宿主卡（`data-host` 七 id、状态 pill ∈ 可用/不可用/未探测、
+   「探测到 N / 7」与 `pal.hosts()`（`pal hosts --json`）逐项对齐）、当前 PACKHUB_HOME 真实显示；等待信号是
    `loading` 消失 + 结论 chip 出现，不用固定 sleep。
-5. `start-stop-ipc`：start/stop 走卡片主按钮，restart 走「⋯」菜单（运行中才启用），argv 与界面状态都验证。
+5. `start-stop-ipc`：start/stop 走卡片主按钮，restart 走「⋯」菜单（运行中才启用），argv 与界面状态都验证；
+   假 pal 注入时断言 start argv 带具体 `--mode`（桌面端不把空 mode 留给 CLI 默认）。
 6. `menu-outside-click`（P1 回归）：菜单不得与启停按钮矩形重叠；点空白关闭；再点原坐标只出现一次 `stop`。
 7. `ime-search`：两次 IME composition + insertText「中文」，不丢字、光标不跳、搜索框与页面根不重建。
 8. `modal-focus`：菜单开详情 → aria-modal、焦点入弹层、Tab/Shift+Tab 不逃逸、Esc/关闭按钮关闭且还焦。

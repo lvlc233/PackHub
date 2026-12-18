@@ -11,6 +11,7 @@
 import { statusPill, button, alertBlock, resolveEsc } from './components/html.js';
 import { icon } from './components/icons.js';
 import { monogram } from './components/monogram.js';
+import { hasNoDesktopInterface, selectedInterfaceId, usableInterfaces } from './components/interfaces.js';
 
 // 状态/文案映射统一在 renderer/state.js（desktop-core 维护，一处实现）：
 // statusView 翻状态、pendingLabel 翻进行中、restartLabel/pidView/failureView 推详情文案、
@@ -139,42 +140,49 @@ export function overviewSection(ctx, instance, modal) {
     );
   }
 
-  // 启动方式：运行中只读；stopped/installed 时给下拉（modes 只列 available !== false）。
+  // 启动方式：CLI 给的桌面端可呈现界面（`pal interfaces --on desktop`）。桌面端不判断表面与机制，
+  // 只展示 CLI 说可用的列表；一条都没有时给终端里的修法。不填界面就交给 CLI 选桌面默认（`--on desktop`）。
   const running = isRunning(instance.status);
-  const modesState = modal && modal.extras ? modal.extras.modes : null;
-  const modes = modesState && modesState.status === 'ok' ? modesState.modes || [] : [];
-  const selectedMode = String((modal && modal.mode) || instance.launchMode || '');
-  const selectedKind = (modes.find((m) => m && m.id === selectedMode) || {}).kind;
-  // 只有前台模式（tui）能指定工作目录；app / server 的工作区由宿主或 IDE 自己管。
-  const workdirMode = modes.length ? selectedKind === 'foreground' : true;
+  const interfacesState = modal && modal.extras ? modal.extras.interfaces : null;
+  const allInterfaces = interfacesState && interfacesState.status === 'ok' ? interfacesState.interfaces || [] : [];
+  const selectable = usableInterfaces(interfacesState);
+  const selectedMode =
+    selectedInterfaceId(interfacesState, modal && modal.mode, instance.launchMode) ||
+    String((modal && modal.mode) || instance.launchMode || '');
+  const selectedItem = allInterfaces.find((item) => item && item.id === selectedMode) || null;
+  // 终端界面才要工作目录输入；桌面端正常只会拿到 web / window 界面，由宿主或 IDE 自己管工作区。
+  const workdirMode =
+    interfacesState && interfacesState.status === 'ok'
+      ? Boolean(selectedItem && selectedItem.surface === 'terminal')
+      : true;
+  const onlyTerminal = Boolean(
+    interfacesState && interfacesState.status === 'ok' && allInterfaces.length > 0 && selectable.length === 0
+  );
   if (running) {
-    const label = modeLabel(instance, modes) || '—';
+    const label = modeLabel(instance, allInterfaces) || '—';
     rows.push(fact('启动方式', `${e(label)}<span class="kv-hint">运行中不能切换</span>`));
   } else {
-    const selectable = modes.filter((mode) => mode && mode.available !== false);
-    const current = String((modal && modal.mode) || instance.launchMode || '');
+    const current = selectedMode;
     const options = [];
-    if (!selectable.length) {
-      options.push(`<option value="">默认（宿主决定）</option>`);
+    if (selectable.length === 0) {
+      options.push(`<option value="" disabled selected>没有桌面端可用的界面</option>`);
     } else {
-      options.push(`<option value="">默认（宿主决定）</option>`);
-      for (const mode of selectable) {
+      for (const item of selectable) {
+        // 界面名由 CLI 的 label 给；这里只给常见 id 一个更短的显示名，不推断机制
         const short =
-          mode.id === 'web'
-            ? 'Web（网页）'
-            : mode.id === 'app'
-              ? 'App（桌面）'
-              : mode.id === 'tui'
-                ? '终端（TUI）'
-                : mode.label || mode.id;
+          item.id === 'web' ? 'Web（网页）' : item.id === 'app' ? 'App（桌面）' : item.label || item.id;
         options.push(
-          `<option value="${e(mode.id)}"${String(mode.id) === current ? ' selected' : ''} title="${e(
-            mode.label || mode.id
+          `<option value="${e(item.id)}"${String(item.id) === current ? ' selected' : ''} title="${e(
+            item.label || item.id
           )}">${e(short)}</option>`
         );
       }
     }
-    const hint = modesState && modesState.status === 'unsupported' ? '主进程未提供启动方式列表，按宿主默认启动' : '';
+    const hint = onlyTerminal
+      ? `这个宿主只有终端界面（TUI）：在终端里运行 pal run ${e(instance.name)}`
+      : interfacesState && interfacesState.status === 'unsupported'
+        ? '主进程未提供界面列表，启动由 CLI 决定默认界面'
+        : '';
     rows.push(
       fact(
         '启动方式',
@@ -187,7 +195,7 @@ export function overviewSection(ctx, instance, modal) {
     );
 
     // 工作目录：一处装、多处干——启动时让宿主在指定目录里干活，不改实例装在哪。
-    // 只对前台模式有意义；app / server 模式下明确说明，不留一个填了没用的输入框。
+    // 只对终端界面有意义；网页 / 窗口界面下明确说明，不留一个填了没用的输入框。
     const dirValue = String((modal && modal.startDir) || '');
     if (workdirMode) {
       rows.push(
@@ -204,7 +212,13 @@ export function overviewSection(ctx, instance, modal) {
       rows.push(
         fact(
           '工作目录',
-          `<span class="kv-hint">${selectedMode === 'app' ? '桌面窗口由 IDE 自己管理' : '网页服务由实例目录提供'}</span>`
+          `<span class="kv-hint">${
+            onlyTerminal
+              ? '终端界面的工作目录请在终端里用 --dir 指定'
+              : selectedItem && selectedItem.surface === 'window'
+                ? '桌面窗口由应用自己管理'
+                : '网页服务由实例目录提供'
+          }</span>`
         )
       );
     }
@@ -280,14 +294,39 @@ function bookEvidenceHtml(e, evidence) {
   return `<ul class="book-evidence">${rows.join('')}</ul>`;
 }
 
-function bookCurrentHtml(e, stage) {
+export function selectedBookTask(view, id) {
+  return view?.stages?.find((s) => s.id === id) || view?.stages?.find((s) => s.id === view.current) || null;
+}
+
+export function canCompleteTask(view, task) {
+  return Boolean(task && task.status !== 'done' && !task.blockedBy?.length &&
+    (view.available ? view.available.includes(task.id) : task.id === view.current));
+}
+
+function bookCurrentHtml(e, stage, view, busy) {
   const rows = [];
-  if (stage.purpose) rows.push(`<div class="book-line"><dt>目的</dt><dd>${e(stage.purpose)}</dd></div>`);
-  if (stage.next) rows.push(`<div class="book-line"><dt>下一步</dt><dd>${e(stage.next)}</dd></div>`);
-  rows.push(`<div class="book-line"><dt>证据</dt><dd>${bookEvidenceHtml(e, stage.evidence)}</dd></div>`);
+  const line = (label, body) => rows.push(`<div class="book-line"><dt>${label}</dt><dd>${body}</dd></div>`);
+  function links(label, ids) {
+    if (!ids?.length) return;
+    line(label, ids.map((id) => {
+      const other = view.stages.find((s) => s.id === id);
+      if (!other) return '';
+      return `<button type="button" class="book-link" data-action="detail-book-pick" data-stage-id="${e(id)}" ${busy ? 'disabled' : ''}>${other.status === 'done' ? '✓ ' : ''}${e(other.title)} ↗</button>`;
+    }).join(' '));
+  }
+  if (stage.purpose) line('目标', e(stage.purpose));
+  links('还缺', stage.blockedBy);
+  if (stage.next) line('做法', e(stage.next));
+  if (stage.resources?.length) line('资源', e(stage.resources.join('、')));
+  if (stage.criterion) line('验收', e(stage.criterion));
+  line('完成', bookEvidenceHtml(e, stage.evidence));
+  links('前置', stage.requires?.filter((id) => view.done.includes(id)));
+  links('后续', stage.leadsTo);
+  const label = !view.available && stage.id === view.current ? '当前步'
+    : stage.status === 'done' ? '已完成' : stage.blockedBy?.length ? '待解锁' : stage.id === view.current ? '推荐' : '所选任务';
   return `<div class="book-current" data-testid="detail-book-current">
     <div class="book-current-head">
-      <span class="book-current-label">当前步</span>
+      <span class="book-current-label">${stage.key ? '★ 关键目标 · ' : ''}${label}</span>
       <span class="book-current-title">${e(stage.title || stage.id)}</span>
     </div>
     <dl class="book-lines">${rows.join('')}</dl>
@@ -301,8 +340,9 @@ export function bookSection(ctx, book, modal) {
   const confirmStage = String(extras.bookConfirm || '');
   const view = book && book.status === 'ok' && book.exists ? book.view : null;
   const stages = view && Array.isArray(view.stages) ? view.stages : [];
-  const current = view && view.current ? stages.find((stage) => stage && stage.id === view.current) || null : null;
-  const confirmOpen = Boolean(current && confirmStage === current.id);
+  const current = selectedBookTask(view, extras.bookSelected);
+  const canComplete = canCompleteTask(view, current);
+  const confirmOpen = canComplete && confirmStage === current.id;
   const canConfirmApi = Boolean(ctx && ctx.pal && typeof ctx.pal.bookConfirm === 'function');
   const headActions = [
     button({
@@ -315,10 +355,15 @@ export function bookSection(ctx, book, modal) {
       reason: '正在确认当前步'
     })
   ];
-  if (current && canConfirmApi && !confirmOpen) {
+  if (canComplete && view.available) {
+    headActions.push(button({
+      label: '复制给 AI', action: 'detail-book-copy', kind: 'quiet', size: 'sm', disabled: busy
+    }));
+  }
+  if (canComplete && canConfirmApi && !confirmOpen) {
     headActions.push(
       button({
-        label: '人工确认当前步',
+        label: view.available ? '人工确认此任务' : '人工确认当前步',
         action: 'detail-book-confirm',
         kind: 'quiet',
         size: 'sm',
@@ -388,13 +433,13 @@ function bookSectionInner(e, book, ui) {
       <progress class="book-progress-bar" max="${Math.max(1, total)}" value="${shownDone}" aria-label="任务书进度"></progress>
     </div>`;
   const current = ui.current
-    ? bookCurrentHtml(e, ui.current)
+    ? bookCurrentHtml(e, ui.current, view, ui.busy)
     : complete
       ? '<p class="empty-hint" data-testid="detail-book-complete">全部步骤已完成。</p>'
       : '';
   const confirm = ui.confirmOpen && ui.current
     ? `<div class="book-confirm" data-testid="detail-book-confirm-panel">
-        <p class="empty-hint">确认把当前步「${e(ui.current.title || ui.current.id)}」记为完成？人工确认不检查产物证据，完成来源记为「人工确认」。</p>
+        <p class="empty-hint">确认把${view.available ? '任务' : '当前步'}「${e(ui.current.title || ui.current.id)}」记为完成？人工确认不检查产物证据，完成来源记为「人工确认」。</p>
         <div class="form-actions">
           ${button({
             label: '取消',
@@ -431,25 +476,33 @@ function bookSectionInner(e, book, ui) {
             )}</pre></details>`
           : '')
       : '';
-  const stageItems = stages
-    .map((stage) => {
-      if (!stage || typeof stage !== 'object') return '';
-      const status = BOOK_STATUS[stage.status] ? stage.status : 'todo';
-      const meta = BOOK_STATUS[status];
-      const by =
-        status === 'done' && BOOK_BY_LABEL[stage.by]
-          ? `<span class="book-stage-by">${e(BOOK_BY_LABEL[stage.by])}</span>`
-          : '';
-      return `<li class="book-stage" data-status="${status}" data-stage-id="${e(stage.id)}" data-testid="detail-book-stage">${statusPill(
-        meta.label,
-        meta.tone
-      )}<span class="book-stage-title">${e(stage.title || stage.id)}</span>${by}</li>`;
-    })
-    .join('');
+  const groups = new Map();
+  for (const task of stages) {
+    const name = !task.track || task.track === 'main' ? '主线' : task.track === 'side' ? '支线' : task.track;
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(task);
+  }
+  const stageItems = [...groups].map(([name, tasks]) => {
+    const finished = tasks.filter((s) => s.status === 'done').length;
+    return `<div class="book-chapter"><strong>${e(name)} · ${finished} / ${tasks.length}</strong>
+      <div class="book-choices">${tasks.map((stage) => {
+        const status = stage.status;
+        const selected = stage.id === ui.current?.id;
+        const meta = BOOK_STATUS[status] || BOOK_STATUS.todo;
+        const label = !view.available || status === 'done' ? meta.label
+          : stage.blockedBy?.length ? `缺 ${stage.blockedBy.length} 项` : status === 'current' ? '推荐' : '可做';
+        const by = status === 'done' && BOOK_BY_LABEL[stage.by]
+          ? `<span class="book-stage-by">${e(BOOK_BY_LABEL[stage.by])}</span>` : '';
+        return `<button type="button" class="book-stage" data-action="detail-book-pick" data-status="${e(status)}"
+          aria-pressed="${selected}" data-stage-id="${e(stage.id)}" data-testid="detail-book-stage" ${ui.busy ? 'disabled' : ''}>
+          ${statusPill(label, meta.tone)}<span class="book-stage-title">${stage.key ? '★ ' : ''}${e(stage.title || stage.id)}</span>${by}</button>`;
+      }).join('')}</div></div>`;
+  }).join('');
   const stagesHtml = stages.length
-    ? `<ol class="book-stages" data-testid="detail-book-stages">${stageItems}</ol>`
-    : '<p class="empty-hint">任务书里没有步骤。</p>';
-  return `${head}${about}${progress}${current}${confirm}${actionError}${stagesHtml}`;
+    ? `<div class="book-stages" data-testid="detail-book-stages">${stageItems}</div>`
+    : '<p class="empty-hint">任务书里没有任务。</p>';
+  const goals = view.goals?.length ? `<div class="book-goals">关键目标 ${view.goals.filter((id) => done.includes(id)).length} / ${view.goals.length} · 现在可做 ${view.available?.length ?? 0} 项</div>` : '';
+  return `${head}${about}${progress}${goals}${current}${confirm}${actionError}${stagesHtml}`;
 }
 
 /* ---------- 健康检查 ---------- */
@@ -670,6 +723,9 @@ export function renderSheet(ctx, instance, modal) {
   const root = String(instance.root || instance.home || '');
   const pillTitle = info.known ? '' : `记录状态未知：${info.raw}`;
   const pendingStateText = pending ? pendingLabel(pending) || '操作进行中…' : '';
+  // 界面表读到了但桌面端没有能用的界面（宿主只有终端等）：启动按钮禁用并说明修法，不让人点了才失败。
+  const detailInterfaces = modal && modal.extras && modal.extras.interfaces;
+  const noDesktopStart = hasNoDesktopInterface(detailInterfaces);
 
   const openUrl = button({
     label: '打开页面',
@@ -687,8 +743,8 @@ export function renderSheet(ctx, instance, modal) {
     id: instance.id,
     kind: running ? 'danger' : 'primary',
     testid: running ? 'detail-stop' : 'detail-start',
-    disabled: busy,
-    reason: busy ? '操作进行中' : ''
+    disabled: busy || (!running && noDesktopStart),
+    reason: busy ? '操作进行中' : !running && noDesktopStart ? `只有终端界面（TUI）：在终端里运行 pal run ${instance.name}` : ''
   }).replace(/^<button /, '<button data-autofocus ');
 
   const menuItem = ({ action, testid, iconName, label, disabled, reason }) =>

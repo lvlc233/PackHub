@@ -95,6 +95,21 @@ function renderHostCard(esc, entry, probe, loading) {
   const reason = reasonFor(probe, state);
   const rows = [{ label: '版本', value: version ? esc(version) : txt('', '—'), mono: true }];
   if (command) rows.push({ label: '命令', value: esc(command), mono: true });
+  // 桌面入口：CLI（`pal hosts --json`）探测的事实——找到就给发现来源与路径，找不到给原因；
+  // 宿主只有终端模式时说明没有桌面入口。桌面端不再自己探测。
+  const desktop = probe && probe.desktop && typeof probe.desktop === 'object' ? probe.desktop : null;
+  if (desktop) {
+    const app = Array.isArray(desktop.apps) ? desktop.apps[0] : null;
+    if (app) {
+      rows.push({
+        label: '桌面入口',
+        value: app.ok ? esc(app.source || '已发现') : txt('', '未发现'),
+        hint: app.ok ? (app.path ? String(app.path) : '') : (app.reason || '')
+      });
+    } else {
+      rows.push({ label: '桌面端', value: esc('无（仅终端模式）') });
+    }
+  }
 
   return `<article class="host-card" data-host="${esc(entry.id)}" data-state="${state}">
     <div class="host-head">

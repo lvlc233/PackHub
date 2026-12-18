@@ -15,7 +15,7 @@ const PAL_METHODS = [
   'remove',
   'install',
   'adopt',
-  'modes',
+  'interfaces',
   'book',
   'bookConfirm',
   'health',
@@ -68,7 +68,7 @@ test('自更新：主进程 / preload / 更新器 / 设置页四方接线齐全'
 
 test('preload：新方法逐个出现在 §5 表里，且仍只暴露 window.pal（v3）', () => {
   const src = readRepoFile('preload.js');
-  const added = ['update', 'remove', 'adopt', 'modes', 'pickFile'];
+  const added = ['update', 'remove', 'adopt', 'interfaces', 'pickFile'];
   const missing = added.filter((name) => !new RegExp(`\\b${name}\\s*:`).test(src));
   assert.deepEqual(missing, [], `preload.js 缺少这些新方法: ${missing.join(', ')}`);
   assert.match(src, /pickDirectory:\s*\(opts\)\s*=>/, 'pickDirectory 必须能收到 {title}');
@@ -89,7 +89,7 @@ test('state.js：只做显示映射，不再归一化/改写记录字段（§4.1
 
 test('main.js：IPC 表包含 v3 新命令；openPath/revealLogs 失败要抛不吞（§5）', () => {
   const src = readRepoFile('main.js');
-  const missing = ['update', 'remove', 'adopt', 'modes', 'pickFile', 'book', 'bookConfirm'].filter(
+  const missing = ['update', 'remove', 'adopt', 'interfaces', 'pickFile', 'book', 'bookConfirm'].filter(
     (name) => !new RegExp(`^\\s*${name},`, 'm').test(src)
   );
   assert.deepEqual(missing, [], `main.js 的 METHOD_TABLE 缺少: ${missing.join(', ')}`);
@@ -191,10 +191,10 @@ test('整合包页有「从仓库装」触点，跳安装页预选 registry 来�
   assert.match(flow, /value\.registry/, 'applyPrefill 必须接住 registry 字段');
 });
 
-test('详情启动区支持指定工作目录（一处装、多处干），且只对前台模式开放', () => {
+test('详情启动区工作目录只对终端界面（surface=terminal）开放；桌面端只透传 surface', () => {
   const detail = readRepoFile('renderer/detail.js');
   assert.match(detail, /data-action="detail-start-dir"/, '详情要渲染工作目录输入框');
-  assert.match(detail, /selectedKind === 'foreground'/, '工作目录只对 foreground 模式开放');
+  assert.match(detail, /selectedItem\.surface === 'terminal'/, '工作目录只对终端界面开放');
 
   const app = readRepoFile('renderer/app.js');
   assert.match(app, /modal\.startDir = target\.value/, '输入要存进 modal.startDir');
@@ -202,6 +202,50 @@ test('详情启动区支持指定工作目录（一处装、多处干），且�
 
   const pal = readRepoFile('services/pal.js');
   assert.match(pal, /optionValue\(opts, 'dir', '--dir'\)/, 'start 要把 dir 拼成 CLI 的 --dir');
+});
+
+test('呈现界面单一权威：桌面端不选模式、不认机制；start 必带 --on desktop；列表走 interfaces', () => {
+  const app = readRepoFile('renderer/app.js');
+  const detail = readRepoFile('renderer/detail.js');
+  const helper = readRepoFile('renderer/components/interfaces.js');
+  const pal = readRepoFile('services/pal.js');
+  const main = readRepoFile('main.js');
+  const preload = readRepoFile('preload.js');
+
+  // 桌面端源码里不再有客户端能力 / 默认模式推导、旧命令、或对机制 kind 的判断
+  for (const [name, src] of [
+    ['renderer/app.js', app],
+    ['renderer/detail.js', detail],
+    ['renderer/components/interfaces.js', helper]
+  ]) {
+    assert.doesNotMatch(
+      src,
+      /desktopDefaultMode|desktopLaunchable|desktopStartMode|desktopUsable|--list-modes|pal\.modes\(/,
+      `${name} 不应再出现旧的模式策略 / 命令`
+    );
+    assert.doesNotMatch(
+      src,
+      /kind\s*:\s*['"](?:foreground|server|app)['"]/,
+      `${name} 不应判断宿主机制 kind`
+    );
+  }
+  assert.ok(!fs.existsSync(path.join(repoRoot, 'renderer/components/desktopModes.js')), '旧桌面端模式策略模块应已删除');
+
+  // 桌面端只发意图：start 一律 --on desktop；不指定界面就不带 --mode（由 CLI 选桌面默认）
+  assert.match(pal, /'start',\s*name,\s*'--on',\s*'desktop'/, 'start 必带 --on desktop');
+  assert.match(
+    pal,
+    /'interfaces',\s*requireName\(opts\.name, 'interfaces'\),\s*'--on',\s*'desktop',\s*'--json'/,
+    '界面表走 interfaces --on desktop --json'
+  );
+  // 旧协议形状不再兜底：shapeInterfaces 要求 client === 'desktop'
+  assert.match(pal, /data\.client !== 'desktop'/);
+  assert.doesNotMatch(pal, /legacy|旧 CLI/);
+
+  // IPC 面：interfaces（不是旧的 modes）
+  assert.match(preload, /\binterfaces:\s*\(name\)\s*=>\s*call\('interfaces', name\)/);
+  assert.doesNotMatch(preload, /\bmodes\s*:/);
+  assert.match(main, /^\s*interfaces,\s*$/m);
 });
 
 test('更新是真·一键：运行中实例更新后按原启动方式/工作目录自动重启', () => {

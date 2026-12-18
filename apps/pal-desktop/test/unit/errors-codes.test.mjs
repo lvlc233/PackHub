@@ -74,14 +74,17 @@ if (cmd === 'health') {
   process.exit(0);
 }
 
-if (cmd === 'start' && args.includes('--list-modes')) {
+if (cmd === 'interfaces') {
   process.stdout.write(JSON.stringify({
+    protocol: 1,
+    build: 'fake',
     harness: 'dsh',
     label: 'DSH',
-    defaultMode: 'web',
-    modes: [
-      { id: 'web', label: 'Web', kind: 'server', default: true, available: true },
-      { id: 'tui', label: '终端', kind: 'foreground', default: false, available: false, reason: '这个 home 不支持' }
+    client: 'desktop',
+    default: 'web',
+    interfaces: [
+      { id: 'web', label: 'Web', surface: 'web', ownership: 'managed', default: true, available: true },
+      { id: 'app', label: '桌面', surface: 'window', ownership: 'delegated', default: false, available: false, reason: '这个 home 不支持' }
     ]
   }));
   process.exit(0);
@@ -289,23 +292,24 @@ test('pal health --json 仍是 JSON 时照常解析（退出码 0）', WIN_ONLY,
   });
 });
 
-test('modes：pal start <name> --list-modes --json → §4.3 形状', WIN_ONLY, async () => {
+test('interfaces：pal interfaces <name> --on desktop --json → §3.3 形状', WIN_ONLY, async () => {
   const { mod } = await palApi();
   const log = path.join(process.env.TEMP || '.', `pal-fake-args-${process.pid}-${Date.now()}.log`);
   try {
     await withFakePal(FAKE_PAL, { PAL_FAKE_LOG: log }, async () => {
-      const modes = await mod.modes('demo');
-      assert.equal(modes.harness, 'dsh');
-      assert.equal(modes.defaultMode, 'web');
+      const table = await mod.interfaces('demo');
+      assert.equal(table.harness, 'dsh');
+      assert.equal(table.client, 'desktop');
+      assert.equal(table.default, 'web');
       assert.deepEqual(
-        modes.modes.map((mode) => mode.id),
-        ['web', 'tui']
+        table.interfaces.map((item) => item.id),
+        ['web', 'app']
       );
-      assert.equal(modes.modes[1].available, false);
-      assert.equal(modes.modes[1].reason, '这个 home 不支持');
+      assert.equal(table.interfaces[1].available, false);
+      assert.equal(table.interfaces[1].reason, '这个 home 不支持');
     });
     const calls = readLog(log);
-    assert.deepEqual(calls.at(-1), ['start', 'demo', '--list-modes', '--json'], '模式表挂在 start 上');
+    assert.deepEqual(calls.at(-1), ['interfaces', 'demo', '--on', 'desktop', '--json'], '桌面端走 interfaces --on desktop');
   } finally {
     fs.rmSync(log, { force: true });
   }

@@ -53,7 +53,7 @@ const PAL_METHODS = [
   'update',
   'remove',
   'adopt',
-  'modes',
+  'interfaces',
   'pickFile',
   'registries',
   // 任务书（CONTRACT §3.4）
@@ -512,6 +512,69 @@ if (command === 'list') {
   process.exit(0);
 }
 
+// 桌面端界面表：pal interfaces <name> --on desktop --json（CLI 是唯一权威，fake 只按契约回形状）。
+if (command === 'interfaces') {
+  const name = rest.find((a) => !a.startsWith('--')) || '';
+  appendLog({ ok: true, name, listInterfaces: true, command: 'interfaces' });
+  emit({
+    protocol: 1,
+    build: 'gate',
+    harness: 'dsh',
+    label: 'DSH',
+    client: 'desktop',
+    default: 'web',
+    interfaces: [
+      { id: 'web', label: '网页（web profile）', surface: 'web', ownership: 'managed', default: true, available: true },
+      { id: 'app', label: '桌面窗口（Electron app）', surface: 'window', ownership: 'delegated', default: false, available: true }
+    ]
+  });
+  process.exit(0);
+}
+
+// 宿主发现：pal hosts --json（桌面端宿主页的唯一数据源；七张卡与可用状态都来自这里）。
+if (command === 'hosts') {
+  appendLog({ ok: true });
+  const pairs = [
+    ['dsh', 'DSH'], ['claude-code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'],
+    ['workbody', 'Workbody'], ['hermes', 'Hermes'], ['antigravity', 'Antigravity']
+  ];
+  emit({
+    protocol: 1,
+    build: 'gate',
+    runtime: { node: process.version, platform: process.platform, arch: process.arch, pal: '0.0.1', home: '' },
+    hosts: pairs.map((pair) => ({
+      id: pair[0],
+      label: pair[1],
+      kind: 'host',
+      available: true,
+      commandPath: '/fake/bin/' + pair[0],
+      version: '1.0.0',
+      startable: true,
+      ...(pair[0] === 'codex'
+        ? {
+            desktop: {
+              defaultMode: 'app',
+              modes: [
+                { id: 'app', label: '桌面 app（ChatGPT）', kind: 'app', surface: 'window', ownership: 'delegated' }
+              ],
+              apps: [{ mode: 'app', ok: true, path: '/fake/chatgpt-desktop.exe', source: 'WindowsApps 执行别名 chatgpt-desktop.exe' }]
+            }
+          }
+        : {}),
+      ...(pair[0] === 'claude-code'
+        ? {
+            desktop: {
+              defaultMode: null,
+              modes: [],
+              apps: []
+            }
+          }
+        : {})
+    }))
+  });
+  process.exit(0);
+}
+
 if (command === 'start' || command === 'restart') {
   const name = rest.find((a) => !a.startsWith('--')) || '';
   const { state, inst } = find(name);
@@ -583,6 +646,8 @@ if (command === 'book') {
     }
   };
   const noBook = function () {
+    // 无任务书也是合法的“查过一次”：先记调用再按 CLI 的 not-found 退 1（门禁据此核对 --project 参数）
+    appendLog({ ok: false, action: 'status', project: project, code: 'not-found' });
     process.stderr.write('x 这个目录里没有任务书：' + project + '\n  装一个带任务书的包\ncode: not-found\n');
     process.exit(1);
   };
@@ -611,6 +676,7 @@ if (command === 'book') {
     const updated = Object.assign({}, view, {
       done: done,
       stages: normalized,
+      available: normalized.filter(function(s) { return s.status !== 'done'; }).map(function(s) { return s.id; }),
       complete: !next && normalized.length > 0
     });
     if (next) updated.current = next.id;
@@ -632,12 +698,6 @@ if (command === 'book') {
 if (command === 'install') {
   appendLog({ ok: true });
   emit('installed (fake)');
-  process.exit(0);
-}
-
-if (command === 'hosts') {
-  appendLog({ ok: true });
-  emit([]);
   process.exit(0);
 }
 
@@ -842,7 +902,7 @@ async function waitPageReady(ctx, page, { timeout = 20000 } = {}) {
         )}) || t.includes(${JSON.stringify(packName)}); })()`
       : `__gate.textOf(document.querySelector('[data-page="packs"]')).length > 40`,
     projects: `!!document.querySelector('[data-page="projects"]')`,
-    hosts: `__gate.deepAll('.host-card[data-host]').length === 6`,
+    hosts: `__gate.deepAll('.host-card[data-host]').length === 7`,
     settings: `(() => { const t = __gate.textOf(document.querySelector('[data-page="settings"]')); return t.includes(${JSON.stringify(
       ctx.home
     )}) || t.includes('PACKHUB_HOME'); })()`
@@ -861,7 +921,7 @@ async function waitPageReady(ctx, page, { timeout = 20000 } = {}) {
         if (!root) return false;
         if (document.querySelector('[data-testid="hosts-loading"],[data-testid="hosts-loading-note"]')) return false;
         const chips = [...root.querySelectorAll('.chip')].map((el) => el.textContent.trim());
-        return chips.some((text) => /探测到\\s*\\d+\\s*\\/\\s*6/.test(text) || /探测失败/.test(text));
+        return chips.some((text) => /探测到\\s*\\d+\\s*\\/\\s*7/.test(text) || /探测失败/.test(text));
       })()`,
       { timeout, label: '宿主探测结束（loading 消失 + 结论 chip 出现）' }
     ).catch(() => {});
@@ -1352,7 +1412,7 @@ function registerChecks({ add }) {
       if (!hitVersion) failures.push(`整合包页没有出现版本 ${packVersion}（页面文字: ${packsText.slice(0, 120)}）`);
     }
 
-    // 宿主：六张固定卡 + 状态 pill + 「探测到 N / 6」chip；loading 必须结束。
+    // 宿主：七张固定卡 + 状态 pill + 「探测到 N / 7」chip；loading 必须结束。
     // 是否真的探测到取决于本机 PATH，不作为硬断言；结构/状态与计数必须真实渲染。
     await gotoPage(ctx, 'hosts');
     mark('gotoHosts');
@@ -1394,12 +1454,12 @@ function registerChecks({ add }) {
     }
     if (hostsInfo.loading) failures.push('宿主页仍有 hosts-loading（探测未结束）');
     if (hostsInfo.loadingNote) failures.push('宿主页仍有 hosts-loading-note（探测未结束）');
-    if (!/探测到\s*\d+\s*\/\s*6/.test(hostsInfo.chip)) {
+    if (!/探测到\s*\d+\s*\/\s*7/.test(hostsInfo.chip)) {
       failures.push(
-        `宿主页缺少「探测到 N / 6」计数 chip（实际: ${JSON.stringify(hostsInfo.chip)}；全部 chip=${JSON.stringify(hostsInfo.chips)}）`
+        `宿主页缺少「探测到 N / 7」计数 chip（实际: ${JSON.stringify(hostsInfo.chip)}；全部 chip=${JSON.stringify(hostsInfo.chips)}）`
       );
     }
-    if (hostsInfo.count !== 6 || hostsInfo.loading || hostsInfo.loadingNote || !/探测到\s*\d+\s*\/\s*6/.test(hostsInfo.chip)) {
+    if (hostsInfo.count !== 7 || hostsInfo.loading || hostsInfo.loadingNote || !/探测到\s*\d+\s*\/\s*7/.test(hostsInfo.chip)) {
       failures.push(
         `宿主页采样快照: ${JSON.stringify({
           page: hostsInfo.page,
@@ -1418,7 +1478,7 @@ function registerChecks({ add }) {
       failures.push(`pal.hosts() 调用失败: ${err.message}`);
     }
     mark('apiHosts');
-    if (Array.isArray(apiHosts) && hostsInfo.count === 6) {
+    if (Array.isArray(apiHosts) && hostsInfo.count === 7) {
       const byId = new Map(apiHosts.map((host) => [String(host?.id ?? ''), host]));
       const pageById = new Map(hostsInfo.ids.map((id, index) => [id, hostsInfo.pills[index]]));
       const expected = EXPECTED_HOSTS.map((id) => {
@@ -1432,9 +1492,9 @@ function registerChecks({ add }) {
       if (mismatches.length) failures.push(`宿主状态与 pal.hosts() 不一致: ${JSON.stringify(mismatches)}`);
 
       const expectedKnown = EXPECTED_HOSTS.filter((id) => byId.has(id)).length;
-      const chipNumber = Number((hostsInfo.chip.match(/探测到\s*(\d+)\s*\/\s*6/) || [])[1]);
+      const chipNumber = Number((hostsInfo.chip.match(/探测到\s*(\d+)\s*\/\s*7/) || [])[1]);
       if (Number.isFinite(chipNumber) && chipNumber !== expectedKnown) {
-        failures.push(`「探测到 ${chipNumber} / 6」与 pal.hosts() 返回的 ${expectedKnown} 个已知宿主不一致`);
+        failures.push(`「探测到 ${chipNumber} / 7」与 pal.hosts() 返回的 ${expectedKnown} 个已知宿主不一致`);
       }
       const expectedAvailable = EXPECTED_HOSTS.filter((id) => byId.get(id)?.available === true).length;
       const pageAvailable = hostsInfo.pills.filter((pill) => pill === '可用').length;
@@ -1476,7 +1536,23 @@ function registerChecks({ add }) {
     const mode = ctx.opts.realPal ? '真实 CLI' : '假 pal 注入';
     await waitEnabled(ctx, startSel);
     await clickDeep(ctx, startSel);
-    if (!ctx.opts.realPal) await waitFakeCall(ctx, (c) => c.command === 'start' && (c.name === name || (c.argv || []).includes(name)), { label: `start ${name}` });
+    if (!ctx.opts.realPal) {
+      const calls = await waitFakeCall(ctx, (c) => c.command === 'start' && (c.name === name || (c.argv || []).includes(name)), { label: `start ${name}` });
+      const startCall = calls
+        .filter((c) => c.command === 'start' && (c.name === name || (c.argv || []).includes(name)))
+        .pop();
+      const argv = (startCall && startCall.argv) || [];
+      // 桌面端只发意图：start 必须带 --on desktop（用哪种界面 / 默认哪条由 CLI 回答）。
+      // 没选界面时可以不传 --mode；传了就必须是具体界面 id（不能是空串）。
+      const onAt = argv.indexOf('--on');
+      if (onAt < 0 || argv[onAt + 1] !== 'desktop') {
+        throw new Error(`桌面端启动必须带 --on desktop（呈现意图交给 CLI 解析）：${JSON.stringify(argv)}`);
+      }
+      const modeAt = argv.indexOf('--mode');
+      if (modeAt >= 0 && !argv[modeAt + 1]) {
+        throw new Error(`--mode 不能是空串（不给就不传，由 CLI 选桌面默认界面）：${JSON.stringify(argv)}`);
+      }
+    }
     await waitFor(
       ctx,
       `(() => { const c = __gate.deepOne('[data-testid="instance-card"]'); return c && c.getAttribute('data-status') === 'running'; })()`,
@@ -2362,7 +2438,9 @@ function registerChecks({ add }) {
         book: 'guide',
         title: '上手指南',
         about: '从零到一走一遍',
-        current: 'c',
+        current: 'd',
+        goals: ['d'],
+        available: ['d', 'c'],
         done: ['a', 'b'],
         total: 4,
         complete: false,
@@ -2376,9 +2454,9 @@ function registerChecks({ add }) {
             next: '运行生成器',
             track: 'main',
             evidence: [{ path: 'out/draft.md', minBytes: 10, contains: ['标题'] }],
-            status: 'current'
+            status: 'todo'
           },
-          { id: 'd', title: '收尾', status: 'todo' }
+          { id: 'd', title: '收尾', track: '交付', key: true, status: 'current' }
         ],
         html: path.join(root, '.packhub', 'book.html')
       };
@@ -2389,12 +2467,16 @@ function registerChecks({ add }) {
         `(() => { const el = __gate.deepOne('#modalRoot [data-testid="detail-book-current"]'); return !!el && __gate.visible(el); })()`,
         { timeout: 20000, label: '任务书当前步出现' }
       );
+      // 先选择另一章的非推荐任务，之后刷新和确认均应作用于用户选择。
+      await clickDeep(ctx, '#modalRoot [data-testid="detail-book-stage"][data-stage-id="c"]');
       const shown = await bookSections();
       for (const needle of [
         '上手指南',
         '从零到一走一遍',
         '2 / 4',
-        '当前步',
+        '所选任务',
+        '关键目标',
+        '交付',
         '写出初稿',
         '运行生成器',
         'out/draft.md',
@@ -2408,7 +2490,7 @@ function registerChecks({ add }) {
         }
       }
       const statuses = shown.stages.map((s) => `${s.id}:${s.status}`).join(',');
-      if (shown.stages.length !== 4 || statuses !== 'a:done,b:done,c:current,d:todo') {
+      if (shown.stages.length !== 4 || statuses !== 'a:done,b:done,c:todo,d:current') {
         throw new Error(`步骤状态不对：${statuses || '（无步骤）'}`);
       }
       if (!shown.stages[0].text.includes('证据核实')) throw new Error(`已完成步骤 a 缺「证据核实」：${shown.stages[0].text}`);

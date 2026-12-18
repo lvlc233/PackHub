@@ -13,7 +13,7 @@ const { spawn } = require('node:child_process');
 const { existsSync, readFileSync, statSync } = require('node:fs');
 const path = require('node:path');
 
-/** 各命令的超时（毫秒）。契约 §5：install/update 180s、remove/adopt 120s、modes 30s。 */
+/** 各命令的超时（毫秒）。契约 §5：install/update 180s、remove/adopt 120s、interfaces 30s。 */
 const TIMEOUTS = Object.freeze({
   list: 10000,
   start: 90000,
@@ -23,7 +23,8 @@ const TIMEOUTS = Object.freeze({
   update: 180000,
   remove: 120000,
   adopt: 120000,
-  modes: 30000,
+  interfaces: 30000,
+  hosts: 30000,
   health: 30000,
   book: 30000,
   bookConfirm: 30000,
@@ -46,7 +47,8 @@ const PAL_COMMANDS = new Set([
   'update',
   'remove',
   'adopt',
-  'modes',
+  'interfaces',
+  'hosts',
   'health',
   'version',
   'show',
@@ -89,6 +91,7 @@ const ERROR_CODES = new Set([
   'root-occupied',
   'not-startable',
   'core-unavailable',
+  'protocol-mismatch',
 ]);
 
 /**
@@ -220,10 +223,14 @@ function buildPalArgs(command, input = {}) {
     case 'list':
       return ['list', '--json'];
     case 'start': {
+      // 桌面端只发意图：`--on desktop` 说明「在桌面呈现」。用哪种界面 / 默认是哪条由 CLI 解析；
+      // 用户在界面上明确选了一条时才带 --mode（界面 id）。桌面端不自己挑模式、不省略客户端类型。
       const name = requireName(opts.name, 'start');
       return [
         'start',
         name,
+        '--on',
+        'desktop',
         ...optionValue(opts, 'mode', '--mode'),
         ...optionValue(opts, 'profile', '--profile'),
         ...optionValue(opts, 'restart', '--restart'),
@@ -251,9 +258,12 @@ function buildPalArgs(command, input = {}) {
       const host = requireName(opts.host, 'adopt 的 opts.host');
       return ['adopt', dir, '--host', host, ...optionValue(opts, 'name', '--name')];
     }
-    case 'modes':
-      // §4.3：pal start <name> --list-modes --json（只看模式表，不启动）
-      return ['start', requireName(opts.name, 'modes'), '--list-modes', '--json'];
+    case 'interfaces':
+      // §4.3：pal interfaces <name> --on desktop --json（只看桌面端能呈现的界面，不启动）
+      return ['interfaces', requireName(opts.name, 'interfaces'), '--on', 'desktop', '--json'];
+    case 'hosts':
+      // 宿主发现（只读）：CLI 是宿主表与探测的唯一来源，桌面端不再自己抄一份宿主表
+      return ['hosts', '--json'];
     case 'install': {
       const source = requireName(opts.source, 'install');
       const host = requireName(opts.host, 'install');
@@ -825,32 +835,114 @@ async function adopt(dir, options = {}) {
   return { ok: true, output: outputText(result.stdout, result.stderr) };
 }
 
-/** `pal start <name> --list-modes --json` 的形状（§4.3）：只认同名字段，坏形状报 parse。 */
-function shapeModes(data) {
-  if (!data || typeof data !== 'object' || !Array.isArray(data.modes)) {
+/**
+ * 桌面端认的 CLI JSON 协议版本。必须与 `packages/launcher/src/protocol.ts` 的 `PAL_PROTOCOL` 相等
+ * （contract-static 单测会从源码抓常量比对，改一处两边一起改）。
+ */
+const EXPECTED_PROTOCOL = 1;
+
+/**
+ * 协议握手：带 protocol 的 CLI JSON 回答必须和桌面端同版本；不一致抛 `protocol-mismatch`，
+ * 明确指向 `pnpm release:local`，不猜旧形状。`build` 是 CLI 的构建哈希（诊断用）。
+ */
+function assertProtocol(data, label) {
+  if (!data || typeof data !== 'object' || data.protocol !== EXPECTED_PROTOCOL) {
+    const got = data && typeof data === 'object' ? data.protocol : undefined;
     throw palError(
-      'parse',
-      'pal start --list-modes --json 的形状不对：缺 modes 数组',
-      'PAL 版本可能不匹配；先跑 pal --version 核对。',
+      'protocol-mismatch',
+      `${label}：PAL CLI 协议版本不匹配（桌面端要 v${EXPECTED_PROTOCOL}，CLI 给 ${
+        got === undefined ? '缺 protocol' : JSON.stringify(got)
+      }）`,
+      '在仓库里跑 pnpm release:local 后重开 PAL；核对两边身份：pal --version --json。',
     );
   }
+  return data;
+}
+
+/**
+ * `pal interfaces <name> --on desktop --json` 的形状（§4.3 / §3.3）：先握手 protocol，再校验形状。
+ * CLI 已经回答了「桌面端能呈现哪些界面、默认是哪条」——这里只校验并透传，
+ * 不在桌面端重新推导 surface/ownership 或默认值；形状不对就是协议不一致（parse）。
+ */
+function shapeInterfaces(data) {
+  assertProtocol(data, 'pal interfaces');
+  if (data.client !== 'desktop' || !Array.isArray(data.interfaces)) {
+    throw palError(
+      'parse',
+      'pal interfaces --on desktop --json 的形状不对：需要 { client: "desktop", interfaces: [...] }',
+      'PAL 与桌面端协议不一致：在仓库里跑 pnpm release:local 后重开 PAL。',
+    );
+  }
+  const list = data.interfaces
+    .filter((item) => item && typeof item.id === 'string')
+    .map((item) => ({
+      id: item.id,
+      label: typeof item.label === 'string' ? item.label : item.id,
+      surface: typeof item.surface === 'string' ? item.surface : '',
+      ownership: typeof item.ownership === 'string' ? item.ownership : '',
+      available: item.available !== false,
+      ...(typeof item.reason === 'string' ? { reason: item.reason } : {}),
+    }));
   return {
+    protocol: data.protocol,
+    build: typeof data.build === 'string' ? data.build : '',
     harness: typeof data.harness === 'string' ? data.harness : '',
     label: typeof data.label === 'string' ? data.label : '',
-    defaultMode: typeof data.defaultMode === 'string' ? data.defaultMode : null,
-    modes: data.modes
-      .filter((mode) => mode && typeof mode.id === 'string')
-      .map((mode) => ({ ...mode })),
+    client: 'desktop',
+    default: typeof data.default === 'string' ? data.default : null,
+    interfaces: list,
   };
 }
 
-/** 启动方式表：纯读，但和同一实例的启停排队，避免在启动过程里读到半张表。 */
-async function modes(name) {
-  const target = requireName(name, 'modes');
+/**
+ * `pal hosts --json` 的形状：宿主表、CLI 探测与桌面入口探测都来自 CLI 的同一份事实。
+ * 只保留界面会用到的字段；未知字段不往前带，坏形状报 parse。
+ */
+function shapeHosts(data) {
+  assertProtocol(data, 'pal hosts');
+  if (!Array.isArray(data.hosts)) {
+    throw palError(
+      'parse',
+      'pal hosts --json 的形状不对：缺 hosts 数组',
+      'PAL 版本可能不匹配；先跑 pal --version --json 核对。',
+    );
+  }
+  const hosts = data.hosts
+    .filter((host) => host && typeof host.id === 'string')
+    .map((host) => ({
+      id: host.id,
+      label: typeof host.label === 'string' ? host.label : host.id,
+      kind: host.kind === 'project' ? 'project' : 'host',
+      available: host.available === true,
+      ...(typeof host.homeDir === 'string' ? { homeDir: host.homeDir } : {}),
+      ...(typeof host.homeEnv === 'string' ? { homeEnv: host.homeEnv } : {}),
+      ...(typeof host.commandPath === 'string' ? { command: host.commandPath } : {}),
+      ...(typeof host.version === 'string' ? { version: host.version } : {}),
+      ...(typeof host.reason === 'string' ? { reason: host.reason } : {}),
+      ...(typeof host.probeError === 'string' ? { probeError: host.probeError } : {}),
+      ...(host.desktop && typeof host.desktop === 'object' ? { desktop: host.desktop } : {}),
+    }));
+  return {
+    protocol: data.protocol,
+    build: typeof data.build === 'string' ? data.build : '',
+    ...(data.runtime && typeof data.runtime === 'object' ? { runtime: data.runtime } : {}),
+    hosts,
+  };
+}
+
+/** 宿主发现：`pal hosts --json`（单一来源；桌面端宿主页读它）。 */
+async function hosts() {
+  const { data } = await runPal('hosts', {}, { timeoutMs: TIMEOUTS.hosts });
+  return shapeHosts(data);
+}
+
+/** 桌面端能呈现的界面表：纯读，和同一实例的启停排队，避免在启动过程里读到半张表。 */
+async function interfaces(name) {
+  const target = requireName(name, 'interfaces');
   const { data } = await serialize(`instance:${target}`, () =>
-    runPal('modes', { name: target }, { timeoutMs: TIMEOUTS.modes }),
+    runPal('interfaces', { name: target }, { timeoutMs: TIMEOUTS.interfaces }),
   );
-  return shapeModes(data);
+  return shapeInterfaces(data);
 }
 
 /** 书视图（`pal book --json`）的形状：只认同名字段，坏形状报 parse（不把半截数据画进详情）。 */
@@ -889,8 +981,16 @@ function shapeBook(data) {
       title: typeof stage.title === 'string' && stage.title ? stage.title : stage.id,
       status: stage.status,
     };
-    for (const key of ['purpose', 'next', 'track']) {
-      if (typeof stage[key] === 'string' && stage[key].trim()) out[key] = stage[key].trim();
+    for (const key of ['purpose', 'next', 'track', 'criterion']) {
+      if (text(stage[key])) out[key] = text(stage[key]);
+    }
+    if (stage.key === true) out.key = true;
+    for (const key of ['requires', 'resources', 'blockedBy', 'leadsTo']) {
+      if (stage[key] === undefined) continue;
+      if (!Array.isArray(stage[key]) || stage[key].some((id) => !text(id))) {
+        throw palError('parse', `任务 ${stage.id} 的 ${key} 格式错误`);
+      }
+      out[key] = stage[key].map(text);
     }
     if (evidence && evidence.length) out.evidence = evidence;
     if (stage.status === 'done' && (stage.by === 'evidence' || stage.by === 'confirm')) out.by = stage.by;
@@ -903,6 +1003,9 @@ function shapeBook(data) {
     complete: data.complete === true,
     stages,
   };
+  for (const key of ['available', 'goals']) {
+    if (Array.isArray(data[key])) view[key] = data[key].filter((id) => typeof id === 'string');
+  }
   const book = text(data.book);
   if (book) view.book = book;
   const title = text(data.title);
@@ -1017,6 +1120,8 @@ async function version() {
 
 module.exports = {
   TIMEOUTS,
+  EXPECTED_PROTOCOL,
+  assertProtocol,
   PAL_MISSING_HINT,
   PalCliError,
   palError,
@@ -1041,7 +1146,10 @@ module.exports = {
   update,
   remove,
   adopt,
-  modes,
+  interfaces,
+  shapeInterfaces,
+  hosts,
+  shapeHosts,
   shapeBook,
   book,
   bookConfirm,

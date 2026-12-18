@@ -19,7 +19,6 @@ const { fileURLToPath } = require('node:url');
 
 const pal = require('./services/pal');
 const records = require('./services/records');
-const hosts = require('./services/hosts');
 const dataHome = require('./services/dataHome');
 const core = require('./services/core');
 const scan = require('./services/scan');
@@ -307,9 +306,9 @@ async function adopt(dir, options) {
   return result;
 }
 
-/** 启动方式表：`pal start <name> --list-modes --json`（CONTRACT §4.3）。 */
-async function modes(name) {
-  return pal.modes(name);
+/** 桌面端能呈现的界面表：`pal interfaces <name> --on desktop --json`（CONTRACT §3.3）。 */
+async function interfaces(name) {
+  return pal.interfaces(name);
 }
 
 /**
@@ -359,8 +358,13 @@ async function health(name) {
   }
 }
 
+/**
+ * 宿主页数据：`pal hosts --json`。宿主表 / CLI 探测 / 桌面入口探测的单一来源是 CLI
+ * （kernel 注册表 + launcher 平台探测层），桌面端不再维护第二张宿主表。
+ */
 async function hosts_() {
-  return hosts.discoverAll();
+  const data = await pal.hosts();
+  return data.hosts;
 }
 
 async function packs() {
@@ -580,7 +584,7 @@ const METHOD_TABLE = Object.freeze({
   remove,
   install,
   adopt,
-  modes,
+  interfaces,
   book,
   bookConfirm,
   health,

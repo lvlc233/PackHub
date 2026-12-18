@@ -10,7 +10,7 @@ v3 相对 v2 的变化：状态词表与 CLI 对齐、health 返回对象、错�
 
 把 PAL Desktop 做成**能操作的本机 agent 环境控制面**，不是 CLI 的只读译本：
 
-- 数据来自真实 PAL：`pal list --json`、`pal health --json`、`pal start --list-modes --json`、实例根记录。
+- 数据来自真实 PAL：`pal list --json`、`pal health --json`、`pal interfaces <name> --on desktop --json`、实例根记录。
 - 动作走真实 CLI：`install / start / stop / restart / update / remove / adopt`，全部经主进程子进程。
 - 六个页面都有写动作；没有“只能看”的一级页。
 - 找不到 PAL / 没有实例 / 命令失败时，界面给可行动的原因与下一步，不装成功、不假装。
@@ -60,13 +60,17 @@ CLI 的实际输出是数组 `[ {id,name,status,ok,checks,...} ]`；`services/pa
 - `pal health` 有 fail 时退出码 1；主进程允许非零退出但只认 stdout JSON。
 - 界面结论：全 ok → “健康检查通过”；有 warn → “N 项需要留意”；有 fail → “N 项失败”；命令跑不起来才显示“检查不了”。
 
-### 3.3 Modes（`pal start <name> --list-modes --json`）
+### 3.3 Interfaces（`pal interfaces <name> --on desktop --json`）
 
 ```
-{ harness, label, defaultMode, modes: [{ id, label, kind, default, available, reason? }] }
+{ protocol, build, harness, label, client: "desktop", default,
+  interfaces: [{ id, label, surface, ownership, default, available, reason? }] }
 ```
 
-详情 sheet 的“启动方式”只列 available 的模式；启动时把 id 传给 `pal.start(name, { mode })`。
+- 握手：`protocol` 必须等于桌面端 `services/pal.js` 的 `EXPECTED_PROTOCOL`（= launcher `protocol.ts` 的 `PAL_PROTOCOL`）；不一致抛 `protocol-mismatch`（不猜旧形状）；`build` 是 CLI 构建哈希（诊断用）。
+- CLI 是唯一权威：列表只含桌面客户端（没有终端）能呈现的界面（`web` / `window`），每条带固有的 `surface` / `ownership`；`default` 是这台 home 上桌面端实际会用的界面（没有 = null）。桌面端不判断 surface、不推导默认、不做旧形状兜底（缺 `client: "desktop"` 或 `interfaces` 报 `parse`，提示跑 `release:local`）。
+- 详情 sheet 的“启动方式”列 CLI 给的可用界面；启动时只在用户明确选过界面时把 id 传给 `pal.start(name, { mode })`，否则不发 `--mode`。
+- 卡片上的“启动”不预读界面表：一律发 `pal start <name> --on desktop`（由 CLI 选桌面默认界面）；宿主只有终端界面时 CLI 退 2 并给 `pal run <实例>` 的修法；详情页读到空界面表时禁用启动并显示同一修法。
 
 ### 3.4 任务书（`pal book --project <root> --json`）
 
@@ -93,6 +97,23 @@ BookView = { apiVersion, book?, title?, about?, current?, done: string[], total,
 - `output` 是完整 stdout+stderr（≤4MB），只用于“完整输出”区，不进 toast。
 - 错误码与下一步：already-running → 刷新/按钮变停止；not-running → 刷新/按钮变启动；port-in-use → 换端口/停占用者；harness-missing → 去宿主页；unknown-instance/not-found → 刷新；record-corrupt → 打开目录；busy → 等当前操作；timeout → 看日志/重试；pal-missing → 装 PAL/指定 PAL_BIN。
 
+### 3.6 宿主发现（`pal hosts --json`）
+
+```
+{ protocol, build,
+  runtime: { node, platform, arch, pal, home },
+  hosts: [{ id, label, kind, homeDir?, homeEnv?, executable?, available, commandPath?, version?,
+            reason?, probeError?, startable,
+            desktop?: { defaultMode: string|null,
+                        modes: [{ id, label, kind, surface, ownership }],
+                        apps: [{ mode, ok, path?, source?, reason?, tried?: [{path, source}] }] } }] }
+```
+
+- `protocol` / `build` 与 interfaces 同一套握手（`protocol-mismatch`）；`build` 是 CLI 构建哈希。
+- 宿主表、CLI 探测、桌面端能力与桌面 app 入口探测的**唯一来源是 CLI**（kernel 注册表 + launcher 平台探测层）；桌面端不再维护第二张宿主表和自己的 PATH 探测。
+- `hosts()` 把 `commandPath` 映射成 `command` 给界面；`desktop` 原样透传。宿主页卡片的「桌面入口」行显示 `apps[0]` 的发现来源（`source`，路径放在 hint 里）或未发现原因；没有 app 模式的宿主显示「无（仅终端模式）」。
+- `pal health --hosts --json` 与它同源（`hostDiscovery()`）；`pal hosts` 不体检实例、始终退出 0。
+
 ---
 
 ## 4. 主进程 / IPC（`window.pal` 唯一全局对象）
@@ -106,12 +127,12 @@ BookView = { apiVersion, book?, title?, about?, current?, done: string[], total,
 | `update(name)` | `pal update --home <name>` | 同上；超时 180s |
 | `remove(name, {keepData?})` | `pal remove <name> --yes [--keep-data]` | 同上；超时 120s |
 | `install(source, {host, name?, target?, dir?, root?, profile?})` | 默认 managed；`attached` → `--home <dir>`；`project` → `--project <dir>`；`root`/`profile` 按需 | `{ok, output}`；超时 180s |
-| `modes(name)` | `pal start <name> --list-modes --json` | §3.3 |
+| `interfaces(name)` | `pal interfaces <name> --on desktop --json` | §3.3 |
 | `book(name)` | `pal book --project <实例 root> --json` | `{exists:true, view: BookView} \| {exists:false}`；超时 30s |
 | `bookConfirm(name, stage, {note?})` | `pal book confirm <stage> --project <实例 root> [--note] --json` | `{ok, view: BookView}`；超时 30s |
 | `adopt(dir, {host, name?})` | `pal adopt <dir> --host <host> [--name]` | `{ok, output}`；超时 120s |
 | `health(name)` | `pal health <name> --json` | §3.2（对象） |
-| `hosts()` | 本地探测 | `[{id,label,available,version?,command?,reason?,probeError?}]` |
+| `hosts()` | `pal hosts --json` | `[{id,label,kind,available,version?,command?,reason?,probeError?,desktop?}]`；§3.6 |
 | `packs()` | 由 list 聚合 | `[{name,version,count,instances}]` |
 | `pickDirectory({title?})` / `pickFile({title?, filters?})` | 系统对话框 | `string \| null` |
 | `scanProject(dir)` | 本地扫描 | `{candidates, summary, problems}` |
@@ -123,7 +144,7 @@ BookView = { apiVersion, book?, title?, about?, current?, done: string[], total,
 实现要求：
 
 - CLI 定位：`PAL_BIN` → PATH 的 `pal` → `pal-missing`（hint 含装法）。
-- 超时：list 10s、start 90s、stop 60s、restart 120s、install/update 180s、remove/adopt 120s、health 30s、modes 30s、book/bookConfirm 30s、version 10s。
+- 超时：list 10s、start 90s、stop 60s、restart 120s、install/update 180s、remove/adopt 120s、health 30s、interfaces 30s、hosts 30s、book/bookConfirm 30s、version 10s。
 - 任务书调用必须显式 `--project <实例 root>`（实例名/id → root 由主进程按实例记录解析）；同一安装根的 book/bookConfirm 在主进程串行化。
 - 同一实例的 start/stop/restart/update/remove 串行化；安装按来源/名字串行化。
 - 解析 JSON 失败报 `parse`；不得把 stderr 当成功结果。

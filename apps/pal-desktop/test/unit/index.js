@@ -13,3 +13,4 @@ import './logs.test.mjs';
 import './datahome.test.mjs';
 import './contract-static.test.mjs';
 import './book.test.mjs';
+import './interfaces.test.mjs';

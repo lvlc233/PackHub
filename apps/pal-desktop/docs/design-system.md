@@ -19,7 +19,7 @@
 | 安装 `install-form/target/source/source-kind/host/name/pick/submit/output/receipt/error` | installFlow.js |
 | 整合包 `pack-row`（data-pack）、`packs-loading` | packs.js |
 | 项目 `project-candidate`（data-kind）、`projects-loading` | projects.js |
-| 宿主 `.host-card[data-host]` × 6、`hosts-loading`、`hosts-loading-note`、`host-install` | hosts.js |
+| 宿主 `.host-card[data-host]` × 7（含「桌面入口」来源行）、`hosts-loading`、`hosts-loading-note`、`host-install` | hosts.js（数据来自 `pal hosts --json`） |
 | 弹层在 `#modalRoot` 内、`role="dialog"` `aria-modal="true"`、焦点陷阱/Esc/还焦 | app.js |
 | 正文对比度 ≥4.5，次要 ≥3，字号 ≥12px；1440×900 与 1080×720 无横向溢出 | styles.css |
 

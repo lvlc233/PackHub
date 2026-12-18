@@ -13,6 +13,7 @@
 import { ROUTES, PAGE_TITLE, fmt, normalizeTheme, state, instanceById } from './state.js';
 import * as html from './components/html.js';
 import * as detail from './detail.js';
+import { selectedInterfaceId, usableInterfaces } from './components/interfaces.js';
 import './components/dock.js';
 import './components/card.js';
 
@@ -809,6 +810,8 @@ function modeForStart(instance) {
   return '';
 }
 
+
+
 function clearActionRecord(instanceId) {
   const modal = sheetModal();
   if (!modal || modal.instId !== instanceId) return;
@@ -834,14 +837,20 @@ async function runInstanceAction(kind, instance, opts = {}) {
   paintCards();
   repaintSheet();
   try {
-    const mode = kind === 'start' ? opts.mode ?? modeForStart(instance) : '';
-    // 工作目录只对前台模式（tui）传；app / server 传 --dir 会被 CLI 退 2。
     const modal = sheetModal();
-    const modes = modal && modal.extras && modal.extras.modes;
-    const modeList = modes && modes.status === 'ok' ? modes.modes || [] : [];
-    const chosen = modeList.find((m) => m && m.id === mode);
-    const isForeground = modes && modeList.length ? chosen?.kind === 'foreground' : true;
-    const dir = kind === 'start' && isForeground && modal ? String(modal.startDir || '').trim() : '';
+    // 桌面端只发意图：`pal.start` 一律带 `--on desktop`，不指定界面时由 CLI 选桌面默认界面；
+    // 用户在详情里明确选过界面才带 --mode（界面 id）。这里不读模式表、不判断哪一种界面能不能起。
+    // 工作目录只对终端界面有意义；桌面端拿到的界面都是 web / window，正常不会带 --dir。
+    const mode = kind === 'start' ? opts.mode ?? modeForStart(instance) : '';
+    const interfaceInfo = modal && modal.extras ? modal.extras.interfaces : null;
+    const chosen =
+      mode && interfaceInfo && interfaceInfo.status === 'ok'
+        ? usableInterfaces(interfaceInfo).find((item) => item && item.id === mode)
+        : null;
+    const dir =
+      kind === 'start' && chosen && chosen.surface === 'terminal' && modal
+        ? String(modal.startDir || '').trim()
+        : '';
     const params = {};
     if (mode) params.mode = mode;
     if (dir) params.dir = dir;
@@ -904,9 +913,10 @@ function openDetail(instance) {
     extras: {
       health: { status: 'loading' },
       log: { status: 'loading', root: instance.root || '' },
-      modes: { status: 'loading' },
+      interfaces: { status: 'loading' },
       book: { status: 'loading' },
       bookConfirm: '',
+      bookSelected: '',
       bookBusy: false,
       bookAction: null,
       bookSeq: 0,
@@ -941,17 +951,20 @@ async function loadDetailExtras(modal) {
     modal.extras.log = log;
     paintDetailRegion('detail-log', detail.logSection(buildCtx(), log));
   });
-  const modesTask = fetchModes(ref, instance).then((modes) => {
+  const interfacesTask = fetchInterfaces(ref).then((interfaces) => {
     if (state.modal !== modal) return;
-    modal.extras.modes = modes;
-    if (!modal.mode && modes.status === 'ok') modal.mode = modes.defaultMode || instance.launchMode || '';
+    modal.extras.interfaces = interfaces;
+    if (!modal.mode && interfaces.status === 'ok') {
+      // CLI 已给出桌面默认界面；记录里上次用过的界面可用时优先显示它
+      modal.mode = selectedInterfaceId(interfaces, '', instance.launchMode);
+    }
     const current = instanceById(modal.instId);
     if (current && state.modal === modal) {
       paintDetailRegion('detail-overview', detail.overviewSection(buildCtx(), current, modal));
     }
   });
   const bookTask = loadBookInto(modal);
-  await Promise.all([healthTask, logTask, modesTask, bookTask]);
+  await Promise.all([healthTask, logTask, interfacesTask, bookTask]);
 }
 
 function paintDetailRegion(name, markup) {
@@ -996,16 +1009,20 @@ async function fetchLog(ref, root) {
   }
 }
 
-async function fetchModes(ref, instance) {
-  if (!pal || typeof pal.modes !== 'function') {
-    return { status: 'unsupported', modes: [], defaultMode: instance?.launchMode || '' };
+/** 桌面端能呈现的界面表：CLI `pal interfaces <name> --on desktop --json` 的唯一答案。 */
+async function fetchInterfaces(ref) {
+  if (!pal || typeof pal.interfaces !== 'function') {
+    return { status: 'unsupported', interfaces: [], default: null, reason: '主进程未提供 pal.interfaces(name)。' };
   }
   try {
-    const data = await pal.modes(ref);
-    const modes = Array.isArray(data?.modes) ? data.modes : [];
-    return { status: 'ok', modes, defaultMode: data?.defaultMode || instance?.launchMode || '' };
+    const data = await pal.interfaces(ref);
+    return {
+      status: 'ok',
+      interfaces: Array.isArray(data?.interfaces) ? data.interfaces : [],
+      default: typeof data?.default === 'string' ? data.default : null
+    };
   } catch (error) {
-    return { status: 'error', reason: normalizeError(error).message, modes: [], defaultMode: instance?.launchMode || '' };
+    return { status: 'error', interfaces: [], default: null, reason: normalizeError(error).message };
   }
 }
 
@@ -1068,14 +1085,41 @@ async function refreshDetailBook() {
   await loadBookInto(modal);
 }
 
-function requestBookConfirm() {
+function pickBookTask(id) {
   const modal = sheetModal();
   if (!modal || modal.extras.bookBusy) return;
   const book = modal.extras.book;
-  const view = book && book.status === 'ok' && book.exists ? book.view : null;
-  const current = view && typeof view.current === 'string' ? view.current.trim() : '';
-  if (!current) return;
-  modal.extras.bookConfirm = current;
+  if (!book?.view?.stages.some((s) => s.id === id)) return;
+  modal.extras.bookSelected = id;
+  modal.extras.bookConfirm = '';
+  modal.extras.bookAction = null;
+  paintDetailRegion('detail-book', detail.bookSection(buildCtx(), book, modal));
+  const panel = els.modalRoot.querySelector('[data-testid="detail-book-current"]');
+  panel?.scrollIntoView({ block: 'nearest' });
+}
+
+async function copyBookTask() {
+  const modal = sheetModal();
+  if (!modal || modal.extras.bookBusy) return;
+  const view = modal.extras.book?.view;
+  const task = detail.selectedBookTask(view, modal.extras.bookSelected);
+  if (!detail.canCompleteTask(view, task)) return;
+  const bookArg = /^[a-z][a-z0-9-]*$/.test(view.book || '') ? ` --book ${view.book}` : '';
+  try {
+    await navigator.clipboard.writeText(`请协助我完成「${task.title}」。先用 pal book show ${task.id}${bookArg} --json 查看任务要求，按本包的做法和资源处理。只做这项任务，缺少材料先问我，人工确认由我决定。`);
+    toast('已复制任务说明', 'success');
+  } catch {
+    toast('无法写入剪贴板', 'error');
+  }
+}
+
+function requestBookConfirm() {
+  const modal = sheetModal();
+  if (!modal || modal.extras.bookBusy) return;
+  const view = modal.extras.book?.view;
+  const current = detail.selectedBookTask(view, modal.extras.bookSelected);
+  if (!detail.canCompleteTask(view, current)) return;
+  modal.extras.bookConfirm = current.id;
   modal.extras.bookAction = null;
   repaintSheet();
 }
@@ -1101,8 +1145,9 @@ async function confirmBookStep() {
   if (!instance) return;
   const book = modal.extras.book;
   const view = book && book.status === 'ok' && book.exists ? book.view : null;
-  const stageId = String(modal.extras.bookConfirm || (view && view.current) || '').trim();
-  if (!stageId) return;
+  const stageId = modal.extras.bookConfirm;
+  const selected = detail.selectedBookTask(view, modal.extras.bookSelected);
+  if (!stageId || stageId !== selected?.id || !detail.canCompleteTask(view, selected)) return;
   if (!pal || typeof pal.bookConfirm !== 'function') {
     modal.extras.bookAction = { status: 'error', message: '主进程未提供 pal.bookConfirm()' };
     modal.extras.bookConfirm = '';
@@ -1124,10 +1169,12 @@ async function confirmBookStep() {
     }
     if (state.modal === modal) {
       modal.extras.book = { status: 'ok', exists: true, view: nextView };
+      modal.extras.bookSelected = '';
       modal.extras.bookConfirm = '';
       modal.extras.bookAction = null;
     }
-    toast(`已确认当前步：${bookStageTitle(view, stageId)}`, 'success');
+    const unlocked = nextView.stages.filter((s) => nextView.available?.includes(s.id) && !view.available?.includes(s.id));
+    toast(`已确认「${bookStageTitle(view, stageId)}」${unlocked.length ? `，可以开始${unlocked.map((s) => s.title).join('、')}` : ''}`, 'success');
   } catch (error) {
     const normalized = normalizeError(error);
     if (state.modal === modal) {
@@ -1634,6 +1681,12 @@ async function handleAction(element, event) {
       return;
     case 'detail-refresh-book':
       await refreshDetailBook();
+      return;
+    case 'detail-book-pick':
+      pickBookTask(element.dataset.stageId);
+      return;
+    case 'detail-book-copy':
+      await copyBookTask();
       return;
     case 'detail-book-confirm':
       requestBookConfirm();
